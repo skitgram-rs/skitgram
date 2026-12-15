@@ -137,7 +137,7 @@ pub fn anchor_regression(ui: &MainWindow, mut frame: impl FnMut(f32)) {
 /// media tap. No worker, network, player or external application is started.
 pub fn viewer_regression(ui: &MainWindow, mut frame: impl FnMut(u64) -> u64) -> serde_json::Value {
     use crate::Recorder;
-    let (tx, rx) = mpsc::sync_channel(16);
+    let (tx, rx) = mpsc::channel();
     let channel = PIPE.with_borrow(|p| p.as_ref().unwrap().upgrade().unwrap());
     channel.borrow_mut().sender = Some(tx);
     let mut feed = Feed::new(8, "photo");
@@ -222,7 +222,7 @@ pub fn viewer_regression(ui: &MainWindow, mut frame: impl FnMut(u64) -> u64) -> 
 
 pub fn lists_regression(ui: &MainWindow, mut frame: impl FnMut()) {
     use slint::platform::WindowEvent;
-    let (tx, _rx) = mpsc::sync_channel(16);
+    let (tx, _rx) = mpsc::channel();
     let channel = PIPE.with_borrow(|p| p.as_ref().unwrap().upgrade().unwrap());
     channel.borrow_mut().sender = Some(tx);
     let g = ui.global::<Telegram>();

@@ -1752,7 +1752,7 @@ pub fn smoke() -> Result<(), &'static str> {
                     return Err("close timeout");
                 }
             }
-            let (tx, rx) = mpsc::sync_channel(16);
+            let (tx, rx) = mpsc::channel();
             let (out, updates) = mpsc::channel();
             let db = dir.clone();
             let worker = std::thread::spawn(move || {

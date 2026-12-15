@@ -172,20 +172,23 @@ fn time_label(ts: i64, short: bool) -> String {
 }
 use std::{cell::RefCell, rc::Rc, thread::JoinHandle};
 
+/// User commands are never dropped: the queue has no capacity limit, so
+/// `send` fails only after the TDLib worker has stopped. Lossy scroll state
+/// goes through `reports` instead and is coalesced there.
 #[derive(Default)]
 struct Channel {
     reports: history::Reports,
-    sender: Option<SyncSender<Command>>,
+    sender: Option<mpsc::Sender<Command>>,
     worker: Option<JoinHandle<()>>,
 }
 impl Channel {
     fn stop(&mut self) {
         if let Some(tx) = self.sender.take() {
-            let _ = tx.try_send(Command::Stop);
+            let _ = tx.send(Command::Stop);
         }
     }
     fn send(&self, c: Command) -> bool {
-        self.sender.as_ref().is_some_and(|s| s.try_send(c).is_ok())
+        self.sender.as_ref().is_some_and(|s| s.send(c).is_ok())
     }
 }
 pub struct Session(Rc<RefCell<Channel>>);
@@ -717,7 +720,7 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
         let dir = base.join("SkitGram").join("account-1");
         #[cfg(feature = "public-client")]
         let dir = dir.join(app_credentials().0.to_string());
-        let (tx, rx) = mpsc::sync_channel(16);
+        let (tx, rx) = mpsc::channel();
         let mut ch = pipe.borrow_mut();
         ch.sender = Some(tx);
         ch.reports = Default::default();
@@ -1381,4 +1384,23 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
         }
     });
     Session(channel)
+}
+
+#[cfg(test)]
+mod command_queue {
+    use super::*;
+
+    #[test]
+    fn user_commands_survive_a_busy_worker() {
+        let (tx, rx) = mpsc::channel();
+        let channel = Channel {
+            sender: Some(tx),
+            ..Default::default()
+        };
+        // The old bounded queue held 16 commands and dropped the rest.
+        assert!((0..100).all(|_| channel.send(Command::Refresh)));
+        assert_eq!(rx.try_iter().count(), 100);
+        drop(rx);
+        assert!(!channel.send(Command::Refresh));
+    }
 }
