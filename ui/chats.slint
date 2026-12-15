@@ -226,7 +226,7 @@ component Pill inherits GlassSurface {
     in property <string> label;
     in property <bool> disabled;
     in property <bool> destructive;
-    in property <length> type-size: Metrics.mobile ? 17px : 19px;
+    in property <length> type-size: Metrics.phone ? 17px : 19px;
     callback tapped;
     height: Metrics.action-height;
     engaged: hit.pressed;
@@ -251,7 +251,7 @@ component RoundButton inherits GlassSurface {
 }
 
 global ChatMetrics {
-    out property <length> row: Metrics.mobile ? 76px : 86px;
+    out property <length> row: Metrics.phone ? 76px : 86px;
 }
 
 export component ChatRow inherits Rectangle {
@@ -266,7 +266,7 @@ export component ChatRow inherits Rectangle {
     height: ChatMetrics.row;
     min-width: 0px;
     property <length> inset: root.width < 400px ? 13px : 18px;
-    property <length> avatar-size: Metrics.mobile ? 54px : root.width < 400px ? 60px : 68px;
+    property <length> avatar-size: Metrics.phone ? 54px : root.width < 400px ? 60px : 68px;
     property <length> start: face.x + face.width + 12px;
     property <length> right: root.inset + (root.editing && root.entry.pinned ? 40px : 0px);
     background: root.entry.marked || root.active ? #182c40 : hit.pressed ? #262628 :
@@ -298,30 +298,30 @@ export component ChatRow inherits Rectangle {
         }
     }
     time := Text {
-        x: parent.width - root.right - self.width; y: Metrics.mobile ? 7px : 12px;
+        x: parent.width - root.right - self.width; y: Metrics.phone ? 7px : 12px;
         width: self.preferred-width; height: 21px;
-        text: root.entry.time; color: #99999f; font-size: Metrics.mobile ? 13px : 15px; vertical-alignment: center;
+        text: root.entry.time; color: #99999f; font-size: Metrics.phone ? 13px : 15px; vertical-alignment: center;
     }
     if root.entry.read_status != "" && (root.editing || !root.entry.pinned || root.entry.unread_count == ""): Image {
-        x: time.x - 20px; y: Metrics.mobile ? 8px : 13px; width: 18px; height: 18px;
+        x: time.x - 20px; y: Metrics.phone ? 8px : 13px; width: 18px; height: 18px;
         source: root.entry.read_status == "✓" ? @image-url("icons/check.svg") : @image-url("icons/read.svg");
         colorize: Palette.accent;
     }
     badge:=Image {
         visible:root.entry.category==1 || root.entry.category==2;
         source:root.entry.category==2 ? @image-url("icons/broadcast.svg") : @image-url("icons/people.svg");
-        width:16px;height:16px;x:root.start;y:Metrics.mobile ? 9px : 14px;
+        width:16px;height:16px;x:root.start;y:Metrics.phone ? 9px : 14px;
     }
     ColoredTitle {
-        x: root.start + (badge.visible ? 23px : 0px); y: Metrics.mobile ? 5px : 10px; height: 24px;
+        x: root.start + (badge.visible ? 23px : 0px); y: Metrics.phone ? 5px : 10px; height: 24px;
         width: max(0px, time.x - self.x - (root.entry.read_status != "" || root.entry.pinned ? 23px : 6px));
-        text: root.entry.title; size: Metrics.mobile ? 17px : 18px;
+        text: root.entry.title; size: Metrics.phone ? 17px : 18px;
     }
     preview := Rectangle {
         clip: true;
-        x: root.start; y: Metrics.mobile ? 29px : 35px; height: min(parent.height - self.y - 2px, 2 * line.preferred-height);
+        x: root.start; y: Metrics.phone ? 29px : 35px; height: min(parent.height - self.y - 2px, 2 * line.preferred-height);
         width: parent.width - root.start - root.right - (!root.editing && (root.entry.pinned || root.badge != "") ? 38px : 0px);
-        property <length> size: Metrics.mobile ? 15px : 17px;
+        property <length> size: Metrics.phone ? 15px : 17px;
         property <bool> typing: !root.folder && root.entry.typing != "";
         property <length> tile-size: !self.typing && root.entry.media_kind > 0 ? min(line.preferred-height,self.height / 2) : 0px;
         property <length> start: self.tile-size > 0px ? self.tile-size + 6px : 0px;
@@ -351,14 +351,14 @@ export component ChatRow inherits Rectangle {
     }
     if !root.editing && root.entry.unread_count != "": Rectangle {
         width: max(23px, count.preferred-width + 12px); height: 23px;
-        x: parent.width - root.inset - self.width; y: Metrics.mobile ? 40px : 46px;
+        x: parent.width - root.inset - self.width; y: Metrics.phone ? 40px : 46px;
         background: root.folder ? #68686b : #368aef; border-radius: 12px;
         count := Text { text: root.badge; color: root.folder ? black : white; font-size: 14px; font-weight: 600;
             horizontal-alignment: center; vertical-alignment: center; }
     }
     if !root.editing && root.entry.pinned: Image {
         x: root.entry.unread_count == "" ? parent.width - root.inset - 19px : time.x - 22px;
-        y: root.entry.unread_count == "" ? (Metrics.mobile ? 42px : 48px) : (Metrics.mobile ? 8px : 13px);
+        y: root.entry.unread_count == "" ? (Metrics.phone ? 42px : 48px) : (Metrics.phone ? 8px : 13px);
         width: 19px; height: 19px; source: @image-url("icons/pin.svg"); colorize: #838386;
     }
     Rectangle { x: root.start; y: parent.height - 1px; width: parent.width - self.x; height: 1px; background: #28282a; }
@@ -404,7 +404,7 @@ export component ChatsPage inherits Rectangle {
     in property <bool> loading;
     in property <length> status-inset;
     property <float> header-shade: clamp(-list.viewport-y / 32px, 0, 1);
-    property <length> header: root.status-inset + (Metrics.mobile ? 62px : 86px);
+    property <length> header: root.status-inset + (Metrics.phone ? 62px : 86px);
     property <length> extra: 160px + (root.searching || root.query != "" || root.filter != 0 ? 44px : 0px);
 
     // A clamped Flickable cannot report overscroll. Track only outward gestures
@@ -662,7 +662,7 @@ export component ChatsPage inherits Rectangle {
                         property <bool> spinner: self.connecting && !root.compact;
                         property <bool> mini: !self.connecting && root.width >= 335px && !root.expanded && !root.archive && root.selected-count == 0;
                         property <length> stack: self.mini ? (root.width < 400px ? 42px : 68px) : 0px;
-                        property <length> available: max(0px,parent.width - 2*root.side - Metrics.edit-width - 2*Metrics.action-height - (Metrics.mobile ? 16px : 20px));
+                        property <length> available: max(0px,parent.width - 2*root.side - Metrics.edit-width - 2*Metrics.action-height - (Metrics.phone ? 16px : 20px));
                         width: self.spinner ? 44px : self.connecting ? self.available : self.stack + caption.preferred-width;
                         x: self.connecting ? root.side + Metrics.edit-width + 4px + (self.available - self.width)/2 : max(root.editing ? 112px : 0px, (parent.width - self.width) / 2 - (!root.editing && !root.archive && root.width < 400px ? 10px : 0px));
                         y: Metrics.action-top; height: Metrics.action-height;
@@ -689,7 +689,7 @@ export component ChatsPage inherits Rectangle {
                         TouchArea { clicked => { root.expand(!root.expanded); } }
                     }
                     if !root.archive && !root.editing: RoundButton {
-                        x: parent.width - root.side - 2 * Metrics.action-height - (Metrics.mobile ? 8px : 12px); y: Metrics.action-top;
+                        x: parent.width - root.side - 2 * Metrics.action-height - (Metrics.phone ? 8px : 12px); y: Metrics.action-top;
                         marker: root.marker; icon: @image-url("icons/story.svg"); tapped => { root.story(); }
                     }
                     if !root.archive && !root.editing: RoundButton {

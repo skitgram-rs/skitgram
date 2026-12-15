@@ -93,6 +93,8 @@ export component MainWindow inherits Window {
     // Update after resize, without feeding layout constraints back into the OS window.
     changed width => { root.compact = root.width < root.pane-breakpoint; }
     changed pane-breakpoint => { root.compact = root.width < root.pane-breakpoint; }
+    changed compact => { Metrics.narrow = root.compact; }
+    init => { Metrics.narrow = root.compact; }
     in-out property <int> active-tab: 0;
     in-out property <bool> detail-open: false;
     in-out property <int> detail-kind: 0;
@@ -668,7 +670,7 @@ export component MainWindow inherits Window {
         if (root.show-toolbar && !root.chat-editing): MainToolbar {
             x: (root.master-width - self.width) / 2;
             y: parent.height - self.height - Metrics.toolbar-gap;
-            width: min(440px, root.master-width - (Metrics.mobile ? 24px : 40px));
+            width: min(440px, root.master-width - (Metrics.phone ? 24px : 40px));
             active-tab: root.active-tab;
             unread: root.active-unread-count;
             marker: root.glass-marker;

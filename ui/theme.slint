@@ -1,17 +1,21 @@
 export global Metrics {
     in property <bool> mobile;
+    // Narrow desktop window: laid out and sized exactly as on a phone.
+    in-out property <bool> narrow;
+    // Phone look (sizes, fonts). mobile alone means touch behaviour.
+    out property <bool> phone: mobile || narrow;
     in property <int> gesture;
     in property <bool> touching;
     in property <length> touch-y;
     in property <float> release-speed;
-    out property <length> toolbar-height: mobile ? 60px : 70px;
-    out property <length> toolbar-gap: mobile ? 8px : 22px;
-    out property <length> action-top: mobile ? 8px : 16px;
-    out property <length> action-height: mobile ? 44px : 50px;
-    out property <length> edit-width: mobile ? 66px : 76px;
-    out property <length> menu-row: mobile ? 52px : 60px;
-    out property <length> group-gap: mobile ? 21px : 27px;
-    out property <length> fact-row: mobile ? 63px : 73px;
+    out property <length> toolbar-height: phone ? 60px : 70px;
+    out property <length> toolbar-gap: phone ? 8px : 22px;
+    out property <length> action-top: phone ? 8px : 16px;
+    out property <length> action-height: phone ? 44px : 50px;
+    out property <length> edit-width: phone ? 66px : 76px;
+    out property <length> menu-row: phone ? 52px : 60px;
+    out property <length> group-gap: phone ? 21px : 27px;
+    out property <length> fact-row: phone ? 63px : 73px;
 }
 
 // Graphics quality, chosen from the device class at start and overridable in

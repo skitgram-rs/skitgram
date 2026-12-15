@@ -792,7 +792,7 @@ export component TelegramPage inherits Rectangle {
             // Keep the bar mounted throughout both legs of navigation.
             x: (root.master - self.width)/2;
             y: parent.height - self.height - Metrics.toolbar-gap + root.toolbar-offset * (self.height + Metrics.toolbar-gap + root.navigation-inset + 12px);
-            width: min(440px,root.master - (Metrics.mobile ? 24px : 40px));
+            width: min(440px,root.master - (Metrics.phone ? 24px : 40px));
             active-tab: Telegram.tab; unread: Telegram.unread;
             select(index) => { Telegram.navigate(index); }
         }

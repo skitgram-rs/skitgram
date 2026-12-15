@@ -1,7 +1,7 @@
 //! Same scene as ui_shot, drawn by the real desktop renderer (winit + femtovg,
 //! OpenGL) so gradients, rounded clips and paths look as on a GPU.
 //! Run under a display, e.g. `xvfb-run -s "-screen 0 1700x2700x24"`.
-//! Usage: ui_shot_gl <out.png> [compact|wide] [graphics level 0..2]
+//! Usage: ui_shot_gl <out.png> [compact|narrow|wide] [graphics level 0..2]
 //! Env as in ui_shot: SHOT_LIST, SHOT_SETTINGS, SHOT_DRAG="x0,y,x1", SHOT_RELEASE.
 use skitgram_core::{
     telegram::live::{bind, lab},
@@ -16,12 +16,14 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let out = args[0].clone();
-    let compact = args.get(1).map_or(true, |s| s == "compact");
+    let mode = args.get(1).map_or("compact", |s| s.as_str());
+    let compact = mode == "compact";
     let level: i32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(-1);
     let ui = MainWindow::new().unwrap();
     let _session = bind(&ui, None);
     ui.global::<skitgram_core::Metrics>().set_mobile(compact);
-    let (width, height) = if compact { (1179, 2556) } else { (1600, 1000) };
+    // narrow: a phone-sized desktop window (no touch), as on Windows.
+    let (width, height) = match mode { "compact" => (1179, 2556), "narrow" => (500, 1060), _ => (1600, 1000) };
     ui.window().set_size(slint::PhysicalSize::new(width, height));
     if level >= 0 {
         lab::set_graphics(&ui, level);

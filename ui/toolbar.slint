@@ -31,18 +31,18 @@ component NavDestination inherits Rectangle {
             HorizontalLayout {
                 alignment: center;
                 Rectangle {
-                    width: Metrics.mobile ? 26px : 30px; height: self.width;
+                    width: Metrics.phone ? 26px : 30px; height: self.width;
                     Image {
-                        width: Metrics.mobile ? 26px : 30px; height: self.width;
+                        width: Metrics.phone ? 26px : 30px; height: self.width;
                         source: [@image-url("icons/chats.svg"), @image-url("icons/phone.svg"),
                             @image-url("icons/gear.svg"), @image-url("icons/person.svg"), @image-url("icons/person.svg")][root.tab-index];
                         colorize: root.is-active ? #409cff : #fafafa;
                     }
                     if (root.tab-index == 0 && root.unread != ""): Rectangle {
-                        x: Metrics.mobile ? 20px : 24px; y: -5px; height: 20px;
+                        x: Metrics.phone ? 20px : 24px; y: -5px; height: 20px;
                         width: max(20px, count.preferred-width + 8px);
                         border-radius: 10px; background: #ff453a;
-                        count := Text { text: root.unread; color: white; font-size: Metrics.mobile ? 11px : 12px; font-weight: 700;
+                        count := Text { text: root.unread; color: white; font-size: Metrics.phone ? 11px : 12px; font-weight: 700;
                             horizontal-alignment: center; vertical-alignment: center; }
                     }
                 }
@@ -50,7 +50,7 @@ component NavDestination inherits Rectangle {
             Text {
                 text: root.label; wrap: no-wrap; overflow: elide;
                 color: root.is-active ? #409cff : #fafafa;
-                font-size: Metrics.mobile ? 11px : 12px; font-weight: 600;
+                font-size: Metrics.phone ? 11px : 12px; font-weight: 600;
                 horizontal-alignment: center;
             }
         }

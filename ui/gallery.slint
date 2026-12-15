@@ -97,7 +97,7 @@ export component GalleryPage inherits Rectangle {
     property <float> reveal: root.settled || (Vault.has-user && Vault.has-full && !Vault.waiting-channel) ? 1 : 0;
     animate reveal {duration:185ms;easing:ease-out;}
     property <float> pull:clamp((Vault.large ? 1 : 0) + (stretch.current-position.y - stretch.pressed-position.y)/max(120px,content.width*0.52),0,1);
-    property <float> expansion:!Metrics.mobile ? 0 : stretch.swiping ? root.pull : Vault.large ? 1 : 0;
+    property <float> expansion:!Metrics.phone ? 0 : stretch.swiping ? root.pull : Vault.large ? 1 : 0;
     animate expansion {duration:stretch.swiping ? 0ms : 245ms;easing:ease-out;}
     property <float> viewer:Vault.panel==20 ? 1 : 0;
     animate viewer {duration:235ms;easing:ease-out;}
@@ -130,7 +130,7 @@ export component GalleryPage inherits Rectangle {
     if Vault.themed: Rectangle {
         y:min(0px,scroll.viewport-y);height:self.tail + root.top + (root.mine ? 388px : 469px) + (Vault.song=="" ? -48px : 0px) + root.expansion*(content.width - 246px - root.top);
         // Keep the color behind the name, then ease the fade over the channel card.
-        property <length> tail: Metrics.mobile ? 0px : 72px;
+        property <length> tail: Metrics.phone ? 0px : 72px;
         background:@linear-gradient(180deg,Vault.top 0%,Vault.bottom 78%,Vault.bottom 100%);
         if Vault.symbol.width>0: Rectangle {
             y:0px;height:parent.height - parent.tail;
@@ -141,7 +141,7 @@ export component GalleryPage inherits Rectangle {
             }
         }
         Rectangle {
-            height:Metrics.mobile ? parent.height * 0.2 : min(218px,parent.height * 0.48);
+            height:Metrics.phone ? parent.height * 0.2 : min(218px,parent.height * 0.48);
             y:parent.height - self.height;
             background:@linear-gradient(180deg,#00000000 0%,#0000000b 12.5%,#00000028 25%,#00000051 37.5%,#00000080 50%,#000000ae 62.5%,#000000d7 75%,#000000f4 87.5%,#000000ff 100%);
         }

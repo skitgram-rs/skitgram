@@ -165,7 +165,7 @@ export component Bubble inherits Rectangle {
     in property <bool> group-chat: true;
     property <bool> named: root.group-chat && root.msg.show_sender && !root.mine && !root.joins-before;
     in property <int> text-offset;
-    property <length> type-size: (Metrics.mobile ? 17px : root.compact ? 20px : 17px) + root.text-offset * 1px;
+    property <length> type-size: (Metrics.phone ? 17px : root.compact ? 20px : 17px) + root.text-offset * 1px;
     property <bool> has-face: !root.compact || (root.group-chat && !root.mine);
     property <bool> reply: root.msg.reply_name != "";
     property <length> reply-y: root.named ? 26px : 7px;
@@ -214,7 +214,7 @@ export component Bubble inherits Rectangle {
         property <bool> framed: root.msg.caption != "" && !root.msg.sticker;
         property <length> pad: self.framed ? 2px : 0px;
         property <float> aspect: root.round-note || (root.msg.kind>0 && root.msg.media_ratio==0) ? 1 : root.msg.media_ratio > 0 ? root.msg.media_ratio / 10000.0 : root.msg.thumb.width / max(1,root.msg.thumb.height);
-        property <length> limit: root.round-note ? 244px : root.msg.sticker ? (root.compact ? 192px : 220px) : (Metrics.mobile ? 390px : 690px);
+        property <length> limit: root.round-note ? 244px : root.msg.sticker ? (root.compact ? 192px : 220px) : (Metrics.phone ? 390px : 690px);
         width: min(root.width - root.inset - 12px, root.width * 0.88, self.limit, max(root.reply ? 235px : self.framed ? 190px : 90px,self.limit * self.aspect));
         height: picture.y + picture.height + (self.framed ? caption.preferred-height + 16px : 0px);
         x: root.right ? parent.width - root.inset - self.width : root.inset;
@@ -293,7 +293,7 @@ export component Bubble inherits Rectangle {
         opacity:root.mine ? min(1,root.phase*4) : root.phase;
         transform-scale:root.mine ? 0.89 + root.phase*0.11 : 0.75 + root.phase*0.25;
         visible: !root.media && !root.bare;
-        width: root.file-card ? min(root.maximum,root.msg.kind==5 ? (Metrics.mobile ? 246px : 342px) : 292px) : min(root.maximum, max(root.reply ? 260px : 0px, root.named ? name.preferred-width + 24px : 0px,
+        width: root.file-card ? min(root.maximum,root.msg.kind==5 ? (Metrics.phone ? 246px : 342px) : 292px) : min(root.maximum, max(root.reply ? 260px : 0px, root.named ? name.preferred-width + 24px : 0px,
             natural.preferred-width + root.stamp-width + 30px));
         x: root.right ? parent.width - root.inset - self.width : root.inset;
         y: parent.height - self.height + (root.mine ? 62px : 6px)*(1 - root.phase);
@@ -335,7 +335,7 @@ export component Bubble inherits Rectangle {
             }
             if root.msg.kind==5 && !root.active-note: wavebox:=Rectangle {
                 x:53px;width:max(0px,parent.width - 57px);height:22px;y:1px;
-                property <int> n:clamp(floor(self.width / (Metrics.mobile ? 4px : 3px)),1,90);
+                property <int> n:clamp(floor(self.width / (Metrics.phone ? 4px : 3px)),1,90);
                 for peak[i] in Recorder.waveform(root.msg.wave,wavebox.n): Rectangle {
                     y:parent.height - self.height;width:2px;height:2px + peak*20px;border-radius:1px;background:#ffffffa8;
                     x:i*parent.width/parent.n;
@@ -490,7 +490,7 @@ component Composer inherits Rectangle {
     property <length> line-height: measure.preferred-height;
     measure := Text { visible: false; text: "Mg"; font-size: input.font-size; }
     in property <length> available-height;
-    property <length> limit: max(root.line-height, min((Metrics.mobile ? 5 : 14) * root.line-height, root.available-height - root.quote - 130px));
+    property <length> limit: max(root.line-height, min((Metrics.phone ? 5 : 14) * root.line-height, root.available-height - root.quote - 130px));
     function reveal(y: length) {
 
         input-scroll.viewport-y = clamp(input-scroll.viewport-y,
@@ -552,7 +552,7 @@ component Composer inherits Rectangle {
         pad := TouchArea { clicked => { input.focus(); } }
         if root.draft == "": Text {
             x: 15px; y: root.quote; height: parent.height - root.quote; width: parent.width - root.extension - 60px;
-            text: "Сообщение"; color: Palette.secondary; font-size: Metrics.mobile ? 17px : 19px;
+            text: "Сообщение"; color: Palette.secondary; font-size: Metrics.phone ? 17px : 19px;
             vertical-alignment: center; overflow: elide;
         }
         input-scroll := Flickable {
@@ -570,7 +570,7 @@ component Composer inherits Rectangle {
                 page-height: input-scroll.height;
                 text <=> root.draft;
                 single-line: false; wrap: word-wrap;
-                font-size: Metrics.mobile ? 17px : 19px; color: white;
+                font-size: Metrics.phone ? 17px : 19px; color: white;
                 vertical-alignment: center;
                 text-cursor-width: 2px;
                 selection-background-color: Palette.accent;
@@ -872,7 +872,7 @@ export component Conversation inherits Rectangle {
 
     }
     Rectangle {
-        y: 0px; height: root.status-inset + (Metrics.mobile ? 68px : 78px);
+        y: 0px; height: root.status-inset + (Metrics.phone ? 68px : 78px);
         background: @linear-gradient(180deg, #000000c2, #00000069 66%, #00000000);
     }
     if root.compact && Pick.count == 0: BackButton {
@@ -888,12 +888,12 @@ export component Conversation inherits Rectangle {
         marker: root.marker; border-radius: 25px;
         ColoredTitle {
             x: 12px; y: 3px; width: parent.width - 24px; height: 24px;
-            text: root.title; size: Metrics.mobile ? 16px : 18px; centered:true;
+            text: root.title; size: Metrics.phone ? 16px : 18px; centered:true;
         }
         Text {
-            x: 6px; width: parent.width - 12px; overflow: elide; y: Metrics.mobile ? 23px : 26px; height: 19px;
+            x: 6px; width: parent.width - 12px; overflow: elide; y: Metrics.phone ? 23px : 26px; height: 19px;
             text: root.live ? root.subtitle : root.chat-id == -1 ? "личные заметки" : "в сети";
-            color: #7ac5ff; font-size: Metrics.mobile ? 12px : 14px; font-weight: 500;
+            color: #7ac5ff; font-size: Metrics.phone ? 12px : 14px; font-weight: 500;
             horizontal-alignment: center; vertical-alignment: center;
         }
         engaged: press2.pressed;

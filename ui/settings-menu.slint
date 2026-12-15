@@ -15,7 +15,7 @@ component MenuItem inherits Rectangle {
     }
     Text {
         x: 69px; width: parent.width - 106px; text: root.title; color: white;
-        font-size: Metrics.mobile ? 16px : parent.width < 350px ? 18px : 20px; font-weight: 500; vertical-alignment: center; overflow: elide;
+        font-size: Metrics.phone ? 16px : parent.width < 350px ? 18px : 20px; font-weight: 500; vertical-alignment: center; overflow: elide;
     }
     Text { x: parent.width - 27px; text: "›"; font-size: 24px; color: #69696e; vertical-alignment: center; }
     if root.divider: Rectangle {
