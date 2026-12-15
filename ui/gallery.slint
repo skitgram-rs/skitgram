@@ -1,0 +1,431 @@
+import { GlassMenu } from "glass-menu.slint";
+import { Avatar, ColoredTitle, ChatScroll } from "chats.slint";
+import { GlassSurface, BackButton, Palette, Metrics } from "theme.slint";
+
+export struct Tile { date:int, sender:string, portrait:image, key:string, sid:int, pic:image, title:string, albums:string, hidden:bool, video:bool }
+export struct Album { key:string, title:string }
+export global Vault {
+    in-out property <int> epoch;
+    in-out property <bool> has-user;
+    in-out property <bool> has-full;
+    callback share(image);
+    pure callback fade(image,bool,float) -> image;
+    in-out property <bool> waiting-channel;
+    in-out property <int> owner;
+    in-out property <bool> posting;
+    in-out property <bool> premium;
+    in-out property <bool> silent;
+    in-out property <bool> previews;
+    in-out property <bool> themed;
+    in-out property <image> symbol;
+    in-out property <string> symbol-key;
+    in-out property <color> ink;
+    in-out property <image> logo;
+    in-out property <string> logo-key;
+    in-out property <string> last-post;
+    in-out property <string> post-time;
+    in-out property <string> members;
+    in-out property <bool> muted;
+    in-out property <color> top;
+    in-out property <color> bottom;
+    in-out property <string> status;
+    in-out property <string> handle;
+    in-out property <string> phone;
+    in-out property <string> bio;
+    in-out property <string> birthday;
+    in-out property <string> song;
+    in-out property <string> channel;
+    in-out property <string> results;
+    in-out property <string> error;
+    in-out property <string> badge-key;
+    in-out property <image> badge;
+    in-out property <[Tile]> photos;
+    in-out property <[Tile]> stories;
+    in-out property <[Tile]> gifts;
+    in-out property <[Tile]> archive;
+    in-out property <[Album]> albums;
+    in-out property <int> gift-count;
+    in-out property <bool> more-photos;
+    in-out property <bool> more-stories;
+    in-out property <bool> more-gifts;
+    in-out property <bool> more-archive;
+    in-out property <bool> large;
+    in-out property <int> panel;
+    callback request(string,string);
+    pure callback toggle(string,int) -> string;
+    pure callback marked(string,int) -> bool;
+    pure callback subset([Tile],string) -> [Tile];
+}
+component Button inherits GlassSurface {
+    in property <string> label;
+    in property <image> icon;
+    callback tap;
+    height: Metrics.action-height; width: self.height;
+    engaged: area.pressed;
+    if root.icon.width > 0: Image { source:root.icon; width:22px; height:22px; colorize:white; }
+    Text { text:root.label; color:white; font-size:16px; font-weight:600; vertical-alignment:center; horizontal-alignment:center; overflow:elide; }
+    area := TouchArea { clicked => { root.tap(); } }
+}
+component Line inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    padding-left:16px; padding-right:16px; padding-top:10px; padding-bottom:11px; spacing:3px;
+    Text { text:root.label; color: #ffffff99; font-size:14px; }
+    Text { text:root.value; color:white; font-size:17px; wrap:word-wrap; }
+}
+export component GalleryPage inherits Rectangle {
+    in property <length> top;
+    in property <length> bottom;
+    in property <int> owner;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <image> photo;
+    in property <string> initials;
+    in property <string> phone;
+    in property <string> handle;
+    in property <string> birthday;
+    in property <string> bio;
+    callback post;
+    callback edit;
+    callback back;
+    callback call;
+    property <bool> mine: owner == 0;
+    property <int> tab;
+    property <int> index;
+    property <bool> settled;
+    Timer {interval:380ms;running:!root.settled;triggered=>{root.settled=true;}}
+    property <float> reveal: root.settled || (Vault.has-user && Vault.has-full && !Vault.waiting-channel) ? 1 : 0;
+    animate reveal {duration:185ms;easing:ease-out;}
+    property <float> pull:clamp((Vault.large ? 1 : 0) + (stretch.current-position.y - stretch.pressed-position.y)/max(120px,content.width*0.52),0,1);
+    property <float> expansion:!Metrics.mobile ? 0 : stretch.swiping ? root.pull : Vault.large ? 1 : 0;
+    animate expansion {duration:stretch.swiping ? 0ms : 245ms;easing:ease-out;}
+    property <float> viewer:Vault.panel==20 ? 1 : 0;
+    animate viewer {duration:235ms;easing:ease-out;}
+    property <image> first-photo:Vault.photos.length>0 && Vault.photos[0].pic.width>0 ? Vault.photos[0].pic : root.photo;
+    property <image> empty-photo;
+    property <image> current-photo:root.index==0 ? root.first-photo : Vault.photos.length>root.index ? Vault.photos[root.index].pic : root.empty-photo;
+    function view() {if root.first-photo.width>0 || Vault.photos.length>0 {root.index=0;Vault.panel=20;}}
+    property <int> album;
+    property <bool> reverse;
+    property <string> selected;
+    property <string> draft;
+    property <int> viewing;
+    property <bool> compact: scroll.viewport-y < -150px;
+    property <bool> sticky: scroll.viewport-y + tabs.y + content.y <= root.top + 68px;
+    property <color> card: Vault.premium && !Vault.themed ? #07142648 : Palette.group;
+    property <[Tile]> rows: tab == 1 ? (reverse ? Vault.subset(Vault.gifts,"reverse") : Vault.gifts) : tab == 2 ? Vault.archive : album > 0 ? Vault.subset(Vault.stories,Vault.albums[album - 1].key) : Vault.stories;
+    property <length> side: (content.width - 16px)/3;
+    property <string> count: Vault.gift-count + (mod(Vault.gift-count,100) >= 11 && mod(Vault.gift-count,100) <= 14 ? " подарков" : mod(Vault.gift-count,10)==1 ? " подарок" : mod(Vault.gift-count,10)>=2 && mod(Vault.gift-count,10)<=4 ? " подарка" : " подарков");
+    property <string> status: root.subtitle != "" ? root.subtitle : Vault.status=="" ? "…" : Vault.status;
+    init => { Vault.owner=root.owner; Vault.request("open",""); }
+    function close() { if Vault.panel!=0 { Vault.panel=0; } else if Vault.large { Vault.large=false; } else { root.back(); } }
+    function move(step:int) { if step>0 && root.index>=Vault.photos.length - 3 && Vault.more-photos {Vault.request("more","photos");}root.index=clamp(root.index + step,0,max(0,Vault.photos.length - 1)); }
+    function choose(i:int) {
+        if i==2 && Vault.archive.length==0 { Vault.request("archive",""); }
+        root.tab=i; Vault.error="";
+        if root.sticky { scroll.viewport-y=root.top + 68px - tabs.y - content.y; }
+    }
+    background: Vault.premium && !Vault.themed ? @linear-gradient(165deg,Vault.top,Vault.bottom) : Palette.canvas;
+    clip:true;
+    if Vault.themed: Rectangle {
+        y:min(0px,scroll.viewport-y);height:self.tail + root.top + (root.mine ? 388px : 469px) + (Vault.song=="" ? -48px : 0px) + root.expansion*(content.width - 246px - root.top);
+        // Keep the color behind the name, then ease the fade over the channel card.
+        property <length> tail: Metrics.mobile ? 0px : 72px;
+        background:@linear-gradient(180deg,Vault.top 0%,Vault.bottom 78%,Vault.bottom 100%);
+        if Vault.symbol.width>0: Rectangle {
+            y:0px;height:parent.height - parent.tail;
+            for n in 42: Image {
+                width:24px;height:24px;source:Vault.symbol;colorize:Vault.ink;opacity:0.21;
+                x:(mod(n,6) + 0.3 + mod(floor(n/6),2)*0.46)*parent.width/6 - 12px;
+                y:(floor(n/6)+0.4)*parent.height/8;
+            }
+        }
+        Rectangle {
+            height:Metrics.mobile ? parent.height * 0.2 : min(218px,parent.height * 0.48);
+            y:parent.height - self.height;
+            background:@linear-gradient(180deg,#00000000 0%,#0000000b 12.5%,#00000028 25%,#00000051 37.5%,#00000080 50%,#000000ae 62.5%,#000000d7 75%,#000000f4 87.5%,#000000ff 100%);
+        }
+    }
+    stretch := SwipeGestureHandler {
+        enabled:Metrics.mobile && ((root.first-photo.width>0 && scroll.viewport-y>=-1px) || self.swiping);
+        handle-swipe-down:!Vault.large && (self.pressed-position.y<=root.top + 200px || self.swiping);
+        handle-swipe-up:Vault.large;
+        swiped=>{if abs(self.current-position.y - self.pressed-position.y)>44px {Vault.large=self.current-position.y>self.pressed-position.y;}}
+    scroll := ChatScroll {
+        width:100%; height:100%; viewport-width:self.width; viewport-height:content.preferred-height;
+        content := VerticalLayout {
+            y:0px; x:(parent.width - self.width)/2; width:min(parent.width - 32px,510px); height:self.preferred-height;
+            padding-top:root.top;padding-bottom:42px + root.bottom; spacing:12px;
+            Rectangle {
+                height:185px + root.expansion*(content.width - 246px - root.top);
+                Rectangle {
+                    width:118px + root.expansion*(content.width + 32px - 118px);height:self.width;
+                    y:65px - root.expansion*(65px + root.top);
+                    if root.expansion==0 || root.first-photo.width==0: Rectangle {
+                        opacity:1 - root.expansion;
+                        Avatar { width:100%;height:100%;uid:root.owner;photo:root.photo;initials:root.initials; }
+                    }
+                    if root.expansion>0: Rectangle {
+                        Image {width:100%;height:100%;source:Vault.fade(root.first-photo,root.width>544px,round(root.expansion*36)/36);image-fit:cover;}
+                        Rectangle {opacity:root.expansion;background:@linear-gradient(180deg,#0002 0%,transparent 42%,#0004 69%,transparent 100%);}
+                    }
+                    TouchArea {
+                        clicked=>{root.view();}
+                        scroll-event(e)=>{if Metrics.mobile && scroll.viewport-y>=-1px && (e.delta-y>0px || Vault.large) {Vault.large=e.delta-y>0px;return accept;}return reject;}
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing:3px;
+                Rectangle {
+                    height:34px;
+                    property <length> extra:Vault.badge.width>0 ? 34px : 0px;
+                    title-text:=Text { visible:false;x:(parent.width - self.width - parent.extra)/2;width:min(parent.width - parent.extra,self.preferred-width);text:root.title;font-size:27px;font-weight:700;color:white;vertical-alignment:center;overflow:elide; }
+                    ColoredTitle {x:title-text.x;width:title-text.width;height:parent.height;size:27px;text:root.title;centered:true;}
+                    if Vault.badge.width>0: Image { x:title-text.x + title-text.width + 5px;width:29px;height:29px;source:Vault.badge;image-fit:contain; }
+                }
+                Text { text:root.status; font-size:16px;color:#ffffffbb;horizontal-alignment:center;overflow:elide; }
+            }
+            if Vault.song!="": Rectangle { height:36px;
+                GlassSurface { width:min(parent.width,music.preferred-width + 52px);height:30px;tint:#ffffff1a;
+                    for h[i] in [7,14,10,5]: Rectangle {x:12px + 4px*i;width:2px;height:h*1px;border-radius:1px;background:white;}
+                    music := Text { x:32px;width:parent.width - 44px;text:Vault.song;color:white;horizontal-alignment:center;vertical-alignment:center;overflow:elide;font-size:14px; }
+                }
+            }
+            if !root.mine: HorizontalLayout {
+                height:78px;spacing:4px;
+                for name[i] in ["Звонок",Vault.muted || Vault.silent ? "Без звука" : "Звук","Поиск","Ещё"]: Rectangle {
+                    Button {y:0px;width:50px;height:50px;tint:Vault.premium ? #ffffff18 : Palette.glass;
+                        icon:i==0 ? @image-url("icons/phone.svg") : i==1 ? @image-url("icons/bell.svg") : i==2 ? @image-url("icons/search.svg") : @image-url("icons/more.svg");
+                        tap=>{ if i==0 {root.call();}else if i==1 {Vault.panel=7;}else if i==2 {root.draft="";Vault.results="";Vault.panel=2;}else{Vault.panel=3;} }
+                    }
+                    Text {y:55px;text:name;color:white;font-size:12px;horizontal-alignment:center;}
+                }
+            }
+            if Vault.channel!="": VerticalLayout {
+                spacing:7px;
+                HorizontalLayout {
+                    padding-left:14px;padding-right:14px;
+                    Text {text:"КАНАЛ";font-size:13px;font-weight:600;color:white;}
+                    Text {text:Vault.members;font-size:13px;color:white;horizontal-alignment:right;}
+                }
+                Rectangle {height:84px;background:root.card;border-radius:22px;
+                    Rectangle {x:12px;width:56px;height:56px;clip:true;border-radius:28px;background:#ffffff16;
+                        if Vault.logo.width>0: Image {width:100%;height:100%;source:Vault.logo;image-fit:cover;}
+                        if Vault.logo.width==0: Image {width:26px;height:26px;source:@image-url("icons/chats.svg");}
+                    }
+                    ColoredTitle {x:80px;y:10px;width:parent.width - 146px;height:22px;text:Vault.channel;size:17px;}
+                    Text {x:parent.width - 66px;y:12px;width:52px;text:Vault.post-time;font-size:14px;color:#ffffff99;horizontal-alignment:right;}
+                    Text {x:80px;y:33px;width:parent.width - 94px;height:41px;text:Vault.last-post;wrap:word-wrap;overflow:elide;font-size:15px;color:#ffffffaa;}
+                    TouchArea {clicked=>{Vault.request("channel","");root.back();}}
+                }
+            }
+            Rectangle {
+                background:root.card;border-radius:22px;height:facts.preferred-height;
+                facts := VerticalLayout {
+                    if root.phone!="": Line {label:"мобильный";value:root.phone;}
+                    if root.handle!="": Line {label:"имя пользователя";value:root.handle;}
+                    if root.birthday!="": Line {label:"день рождения";value:root.birthday;}
+                    if root.bio!="": Line {label:"о себе";value:root.bio;}
+                }
+            }
+            tabs := Rectangle {height:48px;}
+            if root.tab==0: HorizontalLayout {
+                height:36px;spacing:6px;
+                Button {height:35px;width:root.mine ? (content.width - 6px)/2 : content.width;label:root.album==0 ? "Все истории" : Vault.albums[root.album - 1].title;
+                    tap=>{root.album=mod(root.album + 1,Vault.albums.length + 1);}
+                }
+                if root.mine: Button {height:35px;width:(content.width - 6px)/2;label:"+ Альбом";tap=>{root.selected="";root.draft="";if Vault.archive.length==0 {Vault.request("archive","");}Vault.panel=4;}}
+            }
+            if Vault.error!="": Text {text:Vault.error;color:#ffad86;horizontal-alignment:center;wrap:word-wrap;}
+            grid := Rectangle {
+                height:ceil(root.rows.length/3)*(root.side + 8px);
+                for tile[i] in root.rows: Rectangle {
+                    width:root.side;height:root.side;x:mod(i,3)*(self.width + 8px);y:floor(i/3)*(self.height + 8px);
+                    background:root.card;border-radius:14px;clip:true;border-width:1px;border-color:#ffffff14;
+                    if tile.pic.width>0: Image {width:parent.width * (root.tab==1 ? 0.83 : 1);height:self.width;source:tile.pic;image-fit:root.tab==1 ? contain : cover;}
+                    if tile.pic.width==0: Text {text:tile.title=="" ? "…" : tile.title;font-size:21px;color:white;overflow:elide;horizontal-alignment:center;vertical-alignment:center;}
+                    if tile.portrait.width>0: Image { x:5px;y:5px;width:21px;height:21px;source:tile.portrait; }
+                    if tile.video || tile.hidden: Text {y:parent.height - 21px;x:6px;text:tile.video ? "Видео" : "Скрыт";color:white;font-size:12px;}
+                    TouchArea {clicked=>{root.viewing=i;Vault.panel=1;}}
+                }
+            }
+            if root.rows.length==0: Text {text:root.tab==1 ? "Нет подарков" : "Нет историй";color:#ffffffaa;horizontal-alignment:center;height:56px;}
+            if root.tab==1 ? Vault.more-gifts : root.tab==2 ? Vault.more-archive : Vault.more-stories: Button {
+                width:content.width;label:"Показать ещё";tap=>{Vault.request("more",root.tab==1 ? "gifts" : root.tab==2 ? "archive" : "stories");}
+            }
+            if root.tab==1 && root.rows.length>0: Text {text:"Нажмите на подарок, чтобы рассмотреть его поближе.";color:#ffffffaa;wrap:word-wrap;horizontal-alignment:center;font-size:14px;}
+        }
+    }
+    }
+    if root.reveal<1: Rectangle {background:Palette.canvas;opacity:1 - root.reveal;TouchArea {}}
+    if root.compact: Rectangle {
+        y:0px;height:root.top + (root.sticky ? 148px : 98px);
+        background:@linear-gradient(180deg,#000a,#0006 52%,transparent);
+    }
+    GlassSurface {
+        opacity:root.reveal;y:max(root.top + 68px,scroll.viewport-y + tabs.y);width:content.width;height:46px;
+        property <length> track:self.width - 6px;
+        property <length> first:self.track*(root.mine ? 0.35 : 0.43);
+        property <length> second:self.track*(root.mine ? 0.43 : 0.57);
+        property <length> third:root.mine ? self.track - self.first - self.second : 0px;
+        property <int> active:drag.pressed ? (drag.mouse-x < 3px + first ? 0 : !root.mine || drag.mouse-x < 3px + first + second ? 1 : 2) : root.tab;
+        lens:=Rectangle {
+            width:parent.active==0 ? parent.first : parent.active==1 ? parent.second : parent.third;
+            x:drag.pressed ? clamp(drag.mouse-x - self.width/2,1px,parent.width - self.width - 1px) : 3px + (root.tab==0 ? 0px : root.tab==1 ? parent.first : parent.first + parent.second);
+            y:drag.pressed ? -2px : 3px;height:parent.height - 2*self.y;border-radius:self.height/2;
+            background:drag.pressed ? #535359de : #09090bcd;border-color:drag.pressed ? #ffffff60 : transparent;border-width:1px;
+            animate x {duration:drag.pressed ? 0ms : 165ms;easing:ease-out;}
+            animate width,y,background {duration:130ms;easing:ease-out;}
+        }
+        for name[i] in ["Публикации","Подарки","Архив"]: Rectangle {
+            visible:root.mine || i<2;x:3px + (i==0 ? 0px : i==1 ? parent.first : parent.first + parent.second);
+            width:i==0 ? parent.first : i==1 ? parent.second : parent.third;
+            property <length> icon:clamp(self.width*0.115,11px,20px);
+            property <length> extra:i==1 ? min(3,Vault.gifts.length)*self.icon + 2px : 0px;
+            label:=Text { x:(parent.width - self.width - parent.extra)/2;width:min(parent.width - parent.extra,self.preferred-width);text:name;font-size:clamp(content.width/(root.mine ? 25 : 21),11px,16px);font-weight:600;color:white;vertical-alignment:center;overflow:elide;}
+            if i==1: Rectangle {
+                x:label.x + label.width + 2px;width:parent.extra;property <length> thumb:parent.icon;
+                for j in 3: Image { x:j*parent.thumb;width:parent.thumb;height:self.width;source:j<Vault.gifts.length ? Vault.gifts[j].pic : @image-url("icons/more.svg");visible:j<Vault.gifts.length;image-fit:contain; }
+            }
+        }
+        drag:=TouchArea {
+            pointer-event(e)=>{if e.kind==PointerEventKind.up && e.button==PointerEventButton.left {
+                root.choose(self.mouse-x < 3px + parent.first ? 0 : !root.mine || self.mouse-x < 3px + parent.first + parent.second ? 1 : 2);
+            }}
+        }
+    }
+    if root.compact: GlassSurface {y:root.top + 10px;width:min(240px,parent.width - 152px);height:Metrics.action-height;
+        VerticalLayout { alignment:center;
+            Text {text:root.title;color:white;horizontal-alignment:center;font-size:16px;font-weight:600;overflow:elide;}
+            Text {text:root.tab==1 ? root.count : root.status;color:#ffffffbb;font-size:13px;horizontal-alignment:center;overflow:elide;}
+        }
+    }
+    BackButton {x:12px;y:root.top + 10px;tapped=>{root.close();}}
+    if root.mine && !root.compact: Button {x:parent.width - self.width - 12px;y:root.top + 10px;width:Metrics.edit-width;label:"Изм.";tap=>{root.edit();}}
+    if root.mine && !root.compact: Button {x:parent.width - self.width - Metrics.edit-width - 20px;y:root.top + 10px;icon:@image-url("icons/story.svg");tap=>{root.post();}}
+    if root.compact && root.tab==1: Button {x:parent.width - self.width - 12px;y:root.top + 10px;icon:@image-url("icons/contact-sort.svg");tap=>{Vault.panel=6;}}
+    if Vault.panel==3: GlassMenu {
+        top:root.top;bottom:root.bottom;anchor:root.width*0.84;
+        labels:["Изменить обои","Начать секретный чат","Отправить контакт","Отправить подарок","Автоудаление","Запретить копирование","Пожаловаться","Удалить переписку","Заблокировать"];
+        icons:[@image-url("icons/menu-4.svg"),@image-url("icons/menu-5.svg"),@image-url("icons/menu-6.svg"),@image-url("icons/menu-7.svg"),@image-url("icons/menu-8.svg"),@image-url("icons/menu-9.svg"),@image-url("icons/menu-10.svg"),@image-url("icons/menu-11.svg"),@image-url("icons/menu-12.svg")];split:4;danger:8;
+        close=>{Vault.panel=0;}
+        choose(i)=>{root.action=i;Vault.panel=i==4 ? 11 : 10;}
+    }
+    if Vault.panel==7: GlassMenu {
+        top:root.top;bottom:root.bottom;anchor:root.width*0.4;
+        labels:["Выключить на время…",Vault.silent ? "Включить звук" : "Выключить звук","Настроить",Vault.muted ? "Вкл. уведомления" : "Выкл. уведомления"];
+        icons:[@image-url("icons/menu-0.svg"),@image-url("icons/menu-1.svg"),@image-url("icons/menu-2.svg"),@image-url("icons/menu-3.svg")];split:1;danger:Vault.muted ? -1 : 3;
+        close=>{Vault.panel=0;}
+        choose(i)=>{
+            Vault.panel=i==0 ? 8 : i==2 ? 9 : 0;
+            if i==1 {Vault.request("sound",Vault.silent ? "on" : "off");}
+            if i==3 {Vault.request("mute",Vault.muted ? "0" : "2147483647");}
+        }
+    }
+    if Vault.panel==8 || Vault.panel==9 || Vault.panel==11: GlassMenu {
+        top:root.top;bottom:root.bottom;anchor:root.width/2;
+        labels:Vault.panel==8 ? ["На 1 час","На 8 часов","На сутки","На неделю"] : Vault.panel==9 ? [Vault.previews ? "Скрыть текст уведомлений" : "Показывать текст уведомлений","Включить звук","Выключить звук"] : ["Отключить","Через сутки","Через неделю","Через месяц"];
+        close=>{Vault.panel=0;}
+        choose(i)=>{
+            if Vault.panel==8 {Vault.request("mute",["3600","28800","86400","604800"][i]);}
+            else if Vault.panel==9 {Vault.request(i==0 ? "preview" : "sound",i==0 ? (Vault.previews ? "off" : "on") : i==1 ? "on" : "off");}
+            else {Vault.request("ttl",["0","86400","604800","2678400"][i]);}
+            Vault.panel=0;
+        }
+    }
+    property <int> action;
+    if Vault.panel==10: GlassMenu {
+        top:root.top;bottom:root.bottom;anchor:root.width/2;
+        labels:root.action==1 || root.action==5 || root.action>=7 ? [["","Начать секретный чат?","","","","Запретить копирование?","","Удалить историю у меня?","Заблокировать контакт?"][root.action],"Отмена"] : ["Пока недоступно","Закрыть"];
+        danger:root.action>=7 ? 0 : -1;
+        close=>{Vault.panel=0;}
+        choose(i)=>{if i==0 {Vault.request("extra","" + root.action);}Vault.panel=0;}
+    }
+    if Vault.panel==1 || Vault.panel==2 || Vault.panel==4 || Vault.panel==6: Rectangle {
+        background:#000c;
+        TouchArea {clicked=>{Vault.panel=0;}}
+        Rectangle {
+            width:min(parent.width - 48px,480px);height:min(parent.height - 30px,box.preferred-height + 36px);
+            background:#1d1d20;border-radius:24px;clip:true;
+            TouchArea {}
+            ChatScroll {
+                viewport-width:self.width;viewport-height:box.preferred-height + 36px;
+                box := VerticalLayout {
+                    x:16px;y:18px;width:parent.width - 32px;height:self.preferred-height;spacing:12px;
+                    if Vault.panel==1: Image {height:min(root.height*0.52,box.width);source:root.rows[root.viewing].pic;image-fit:contain;}
+                    if Vault.panel==1: Text {text:root.rows[root.viewing].title;color:white;wrap:word-wrap;horizontal-alignment:center;}
+
+                    if Vault.panel==6: Button {width:box.width;label:"Порядок Telegram";tap=>{root.reverse=false;Vault.panel=0;}}
+                    if Vault.panel==6: Button {width:box.width;label:"Сначала старые";tap=>{root.reverse=true;Vault.panel=0;}}
+                    if Vault.panel==2 || Vault.panel==4: Text {text:Vault.panel==2 ? "Поиск по сообщениям" : "Название альбома";color:white;font-weight:600;font-size:18px;}
+                    if Vault.panel==2 || Vault.panel==4: Rectangle {height:44px;background:#ffffff13;border-radius:14px;
+                        TextInput {x:12px;width:parent.width - 24px;text<=>root.draft;single-line:true;color:white;vertical-alignment:center;font-size:17px;}
+                    }
+                    if Vault.panel==2 && root.draft!="": Button {width:box.width;label:"Найти";tap=>{Vault.results="Поиск…";Vault.request("search",root.draft);}}
+                    if Vault.panel==2: Text {text:Vault.results;color:white;wrap:word-wrap;}
+                    if Vault.panel==4: Text {text:"Выберите истории из архива";color:Palette.secondary;}
+                    if Vault.panel==4: VerticalLayout {
+                        for row[i] in Vault.archive: Rectangle {height:54px;background:Vault.marked(root.selected,row.sid) ? #3388ff66 : transparent;border-radius:8px;
+                            Image {x:0px;width:48px;height:48px;source:row.pic;image-fit:cover;}
+                            Text {x:58px;width:parent.width - 64px;text:row.title=="" ? "История " + (i + 1) : row.title;color:white;overflow:elide;vertical-alignment:center;}
+                            TouchArea {clicked=>{root.selected=Vault.toggle(root.selected,row.sid);}}
+                        }
+                    }
+                    if Vault.panel==4 && Vault.more-archive: Button {width:box.width;label:"Показать ещё";tap=>{Vault.request("more","archive");}}
+                    if Vault.panel==4 && root.selected!="" && root.draft!="": Button {width:box.width;label:"Создать альбом";tap=>{Vault.request("name",root.draft);Vault.request("album",root.selected);}}
+                    if Vault.error!="": Text {text:Vault.error;color:#ffad86;wrap:word-wrap;}
+                    Button {width:box.width;label:"Закрыть";tap=>{Vault.panel=0;}}
+                }
+            }
+        }
+    }
+
+    if root.viewer>0: Rectangle {
+        background:#000;opacity:root.viewer;
+        TouchArea {clicked=>{Vault.panel=0;}}
+        SwipeGestureHandler {
+            handle-swipe-left:true;handle-swipe-right:true;handle-swipe-down:true;
+            swiped=>{
+                if self.current-position.y - self.pressed-position.y > abs(self.current-position.x - self.pressed-position.x){Vault.panel=0;}
+                else{root.move(self.current-position.x<self.pressed-position.x ? 1 : -1);}
+            }
+            Rectangle {
+                width:min(parent.width,max(100px,parent.height - root.top - root.bottom - 180px))*(0.68 + root.viewer*0.32);
+                height:self.width;
+                if root.current-photo.width>0: Image {source:root.current-photo;image-fit:contain;width:100%;height:100%;}
+                if root.current-photo.width==0: Text {text:"Загрузка…";horizontal-alignment:center;color:white;}
+                TouchArea { clicked=>{root.move(self.mouse-x<self.width/2 ? -1 : 1);} }
+            }
+        }
+        BackButton {x:12px;y:root.top + 10px;tapped=>{Vault.panel=0;}}
+        GlassSurface {
+            engaged:name-touch.pressed;
+            name-touch:=TouchArea {}
+            width:min(270px,parent.width - 136px);height:Metrics.action-height;y:root.top + 10px;
+            VerticalLayout {
+                alignment:center;
+                Text {text:root.title;color:white;font-size:16px;font-weight:600;horizontal-alignment:center;overflow:elide;}
+                if Vault.photos.length>root.index && Vault.photos[root.index].title!="": Text {text:Vault.photos[root.index].title;color:#fffb;font-size:12px;horizontal-alignment:center;}
+            }
+        }
+        Flickable {
+            width:min(parent.width - 32px,540px);height:46px;y:parent.height - root.bottom - 119px;
+            viewport-height:self.height;viewport-width:max(self.width,Vault.photos.length*38px);
+            viewport-x:clamp(self.width/2 - root.index*38px - 19px,self.width - self.viewport-width,0px);
+            for item[i] in Vault.photos: Rectangle {
+                x:max(0px,(parent.width - Vault.photos.length*38px)/2) + i*38px;
+                width:36px;height:root.index==i ? 44px : 34px;
+                animate height {duration:160ms;easing:ease-out;}
+                background:#242428;border-width:root.index==i ? 2px : 0px;border-color:white;border-radius:5px;
+                Image {width:32px;height:parent.height - 4px;source:item.pic;image-fit:cover;}
+                TouchArea {clicked=>{root.move(i - root.index);}}
+            }
+        }
+        if root.current-photo.width>0: Button {
+            width:132px;x:15px;y:parent.height - root.bottom - self.height - 12px;
+            label:Metrics.mobile ? "Поделиться" : "Копировать";
+            tap=>{Vault.share(root.current-photo);}
+        }
+    }
+}

@@ -1,0 +1,83 @@
+export global Metrics {
+    in property <bool> mobile;
+    in property <int> gesture;
+    in property <bool> touching;
+    in property <length> touch-y;
+    in property <float> release-speed;
+    out property <length> toolbar-height: mobile ? 60px : 70px;
+    out property <length> toolbar-gap: mobile ? 8px : 22px;
+    out property <length> action-top: mobile ? 8px : 16px;
+    out property <length> action-height: mobile ? 44px : 50px;
+    out property <length> edit-width: mobile ? 66px : 76px;
+    out property <length> menu-row: mobile ? 52px : 60px;
+    out property <length> group-gap: mobile ? 21px : 27px;
+    out property <length> fact-row: mobile ? 63px : 73px;
+}
+
+export global Palette {
+    out property <color> glass: #252529de;
+    out property <color> canvas: #000000;
+    out property <color> group: #1c1c1e;
+    out property <color> secondary: #a1a1a6;
+    out property <color> divider: #38383a;
+    out property <color> accent: #409cff;
+    out property <color> rim: #ffffff29;
+}
+
+// Match the 60px single-row capsule and keep the same radius for taller groups.
+export component GroupCard inherits Rectangle {
+    min-width: 0px;
+    min-height: 56px;
+    background: Palette.group;
+    border-radius: min(Metrics.menu-row / 2, self.height / 2, self.width / 2);
+    @children
+}
+
+// Grow the material, not the hit target or the IME's coordinate system.
+export component GlassSurface inherits Rectangle {
+    in property <bool> engaged;
+    in property <color> tint: Palette.glass;
+    in property <color> marker;
+    in property <bool> highlighted;
+    in property <length> radius: self.height / 2;
+    property <float> pressure: self.engaged ? 1 : 0;
+    animate pressure { duration: root.engaged ? 105ms : 185ms; easing: ease-out; }
+    Rectangle {
+        property <length> outset: min(2px,root.height * 0.04) * root.pressure;
+        x: -min(3px,root.width * 0.04) * root.pressure;
+        y: -self.outset;
+        width: root.width - 2 * self.x;
+        height: root.height + 2 * self.outset;
+        border-radius: root.radius + self.outset;
+        background: root.tint;
+        border-width: 1px;
+        border-color: root.marker == #55D6F5 ? root.marker : root.engaged ? #ffffff60 : root.highlighted ? #ffffff38 : Palette.rim;
+        animate border-color { duration: 135ms; }
+        Rectangle {
+            border-radius: parent.border-radius;
+            background: root.tint == #fafafa ? #00000020 : #ffffff27;
+            opacity: root.pressure;
+        }
+    }
+    @children
+}
+
+export component BackButton inherits GlassSurface {
+    in property<bool> next;
+    in property <string> unread;
+    callback tapped;
+    height: Metrics.action-height;
+    width: root.unread == "" ? self.height : root.unread == "99+" ? 88px : 80px;
+    engaged: hit.pressed;
+    Image {
+        x: root.unread == "" ? (parent.width - self.width)/2 : 10px;
+        width: 28px; height: 28px;source:root.next ? @image-url("icons/media-next.svg") : @image-url("icons/back.svg");
+    }
+    if root.unread != "": Rectangle {
+        x: 34px; width: parent.width - 47px; height: 22px;
+        border-radius: 11px; background: white;
+        Text { text: root.unread; color: #141414; font-size: 15px; font-weight: 700;
+            horizontal-alignment: center; vertical-alignment: center; }
+    }
+    hit := TouchArea { clicked => { root.tapped(); } }
+}

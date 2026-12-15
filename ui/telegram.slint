@@ -1,0 +1,861 @@
+import { GalleryPage, Vault } from "gallery.slint";
+import { MainToolbar } from "toolbar.slint";
+import { GlassSurface, BackButton, Palette, Metrics } from "theme.slint";
+import { ProfilePage, Account } from "profile.slint";
+import { SettingsMenu } from "settings-menu.slint";
+import { ChatScroll, ListItem, ChatRow, Avatar, ChatsPage, ChatAction } from "chats.slint";
+import { MessageItem, Conversation, Pick } from "conversation.slint";
+
+export global Telegram {
+    in-out property <int> epoch;
+    in-out property <int> tab;
+    in-out property <int> revision;
+    in-out property <bool> prepend;
+    in-out property <bool> read-enabled: true;
+    in-out property <string> unread;
+    in-out property <string> query;
+    in-out property <string> draft;
+    in-out property <string> initials;
+    in-out property <string> connection;
+    in-out property <string> subtitle;
+    in-out property <string> my-name;
+    in-out property <string> username;
+    in-out property <image> photo;
+    in-out property <image> my-photo;
+    callback send(int,string) -> bool;
+    callback seen(int,int) -> bool;
+    callback toggle-read;
+    in-out property <bool> legacy;
+    in-out property <bool> editing;
+    in-out property <bool> saving;
+    in-out property <bool> profile-ready;
+    in-out property <bool> chat-edit;
+    in-out property <bool> archive;
+    in-out property <bool> list-loading;
+    in-out property <bool> expanded;
+    in-out property <bool> picker;
+    in-out property <bool> confirm-key;
+    in-out property <bool> confirm-photo;
+    in-out property <bool> peek;
+    in-out property <int> filter-id;
+    in-out property <int> marked;
+    in-out property <int> archived;
+    in-out property <int> archive-badge;
+    in-out property <bool> archive-known;
+    in-out property <int> section: -1;
+    in-out property <int> origin;
+    in-out property <string> archived-title;
+    in-out property <string> folder-title;
+    in-out property <string> section-name;
+    in-out property <string> sessions;
+    in-out property <string> storage;
+    in-out property <string> phone;
+    in-out property <string> premium;
+    in-out property <string> letter;
+    in-out property <[string]> folders;
+    in-out property <[string]> alerts;
+    in-out property <[ListItem]> contacts;
+    in-out property <[ListItem]> calls;
+    in-out property <[ListItem]> recent;
+    in-out property <Account> account;
+
+    in-out property <int> text-offset;
+    callback resize-text(int);
+    callback save(Account);
+    callback choose;
+    callback upload;
+    callback remove-key;
+    callback toggle-alert(int);
+    in-out property <bool> group-chat;
+    in-out property <bool> peer-open;
+    in-out property <int> saved-id;
+    in-out property <string> peer-info;
+    callback peer(int);
+    callback open-saved;
+    in-out property <bool> call-info;
+    in-out property <ListItem> call-details;
+    in-out property <bool> call-edit;
+    in-out property <bool> missed-only;
+    in-out property <bool> call-sheet;
+    in-out property <bool> call-confirm;
+    in-out property <bool> link-pending;
+    in-out property <string> call-link;
+    in-out property <int> chosen;
+    in-out property <int> log-count;
+    callback directory-action(string,int);
+    pure callback matches-name(string,string) -> bool;
+    callback load-people;
+    callback add-by-name(string);
+    in-out property <bool> adding;
+    in-out property <[string]> contact-letters;
+    pure callback letter-offset(string) -> int;
+    callback load-calls;
+    callback find-contacts;
+    callback open-user(int);
+    callback change-list(int);
+    callback batch(ChatAction,int,int);
+    callback dismiss;
+    changed query => { self.filter(); }
+    changed filter-id => { self.filter(); }
+    public function navigate(i:int) {
+        if Pick.count > 0 { Pick.act("cancel"); }
+        if self.saving { return; }
+        self.dismiss();
+        self.editing = false;
+        if i == 3 && self.tab != 3 { self.origin = self.tab; }
+        self.adding=false; self.call-info=false;
+        self.tab = i;
+        self.section = -1;
+        if self.call-edit { self.directory-action("reset",0); self.call-edit=false; }
+        if i == 1 { self.missed-only=false; self.load-calls(); }
+        if i == 4 { self.load-people(); }
+    }
+    public function settings-page(id:int,title:string){
+        self.navigate(2);self.section=id;self.section-name=title;self.settings();
+    }
+    callback settings;
+    in-out property <string> devices;
+    in-out property <string> ttl;
+    in-out property <string> privacy;
+    changed tab => { if self.tab == 2 && self.ready { self.settings(); } }
+    callback chat-window(int,int,int,int);
+    in-out property<int> directory-revision;
+    callback directory-band(bool,bool,bool,string,int,int);
+    callback filter();
+    in-out property <string> phase;
+    in-out property <bool> available;
+    in-out property <bool> opened;
+    in-out property <bool> ready;
+    in-out property <bool> busy;
+    in-out property <bool> secret;
+    in-out property <bool> more;
+    in-out property <bool> confirm-logout;
+    in-out property <string> heading;
+    in-out property <string> description;
+    in-out property <string> hint;
+    in-out property <string> notice;
+    in-out property <string> title;
+    in-out property <int> selected;
+    in-out property <[ListItem]> rows;
+    in-out property <[MessageItem]> messages;
+    callback start();
+    callback submit(string);
+    callback select(int,string);
+    callback refresh();
+    callback logout();
+    callback back();
+}
+
+component Action inherits GlassSurface {
+    in property <length> type-size: 16px;
+    in property <string> label;
+    in property <bool> primary;
+    in property <bool> danger;
+    callback clicked;
+    height: 44px;
+    tint: root.primary ? #2582eb : Palette.glass;
+    engaged: touch.pressed;
+    Text { text: root.label; font-size: root.type-size; font-weight: 600; color: root.danger ? #ff6961 : white; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+component SelectionBar inherits Rectangle {
+    in property <length> sidebar;
+    property <length> edge: root.width < 380px ? 6px : 12px;
+    property <length> gap: 8px;
+    property <length> slot: max(0px,(root.width - 2 * (root.edge + root.gap))/3);
+    property <length> side: min(120px,root.slot);
+    property <length> middle: min(138px,root.slot);
+    property <length> lower: root.edge + root.side + root.gap;
+    property <length> size: clamp(root.slot/7.2,12px,16px);
+    Rectangle {
+        y: Metrics.action-top; height: Metrics.action-height;
+        Action { x: root.edge; height: parent.height; width: root.side; type-size: root.size; label: "Отмена"; clicked => { Pick.act("cancel"); } }
+        GlassSurface {
+            x: clamp((root.width - root.sidebar - self.width)/2,root.lower,root.width - root.lower - self.width);
+            width: root.middle; height: parent.height;
+            Text { text: "Выбрано " + Pick.count; font-size: root.size; font-weight: 600; color: white; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+        }
+        Action { x: parent.width - self.width - root.edge; height: parent.height; width: root.side; type-size: root.size; label: "Переслать"; clicked => { Pick.panel=1; } }
+    }
+    clipboard := TextInput { visible: false; read-only: true; single-line: false; }
+    HorizontalLayout {
+        x: (parent.width - self.width)/2; width: min(440px,parent.width - 30px); height: 44px; spacing: 9px;
+        y: parent.height - self.height - Metrics.toolbar-gap;
+        Action { label: "Удалить"; danger: true; clicked => { Pick.panel=2; } }
+        Action { type-size: min(16px,root.width / 25); label: "Скопировать"; clicked => {
+            clipboard.text=Pick.act("copy");
+            if clipboard.text != "" {clipboard.select-all(); clipboard.copy(); clipboard.text=""; Pick.act("cancel");}
+        } }
+        Action { type-size: min(16px,root.width / 25); label: Pick.count == 1 ? "Ответить" : "Поделиться";
+            clicked => { if Pick.count == 1 {Pick.act("reply");} else { Telegram.notice="Поделиться пока недоступно"; } }
+        }
+    }
+    if Pick.panel > 0: Rectangle {
+        background: #000a;
+        TouchArea { clicked => { Pick.panel=0; } }
+        Rectangle {
+            width: min(380px,parent.width - 20px); height: min(parent.height - 16px,Pick.panel == 1 ? 460px : 190px);
+            border-radius: 24px; background: Palette.group; clip: true;
+            TouchArea {}
+            Text { height: 58px; y: 0px; x: 10px; width: parent.width - 20px;
+                text: Pick.panel == 1 ? "Переслать в чат" : Pick.panel == 2 ? "Удалить у меня · " + Pick.count + "?" : "Переслать в «" + Pick.destination + "»?";
+                color: white; font-weight: 600; font-size: 17px; overflow: elide; horizontal-alignment: center; vertical-alignment: center; }
+            if Pick.panel == 1: ChatScroll {
+                y: 58px; height: parent.height - 118px; viewport-width: self.width; viewport-height: targets.preferred-height;
+                targets := VerticalLayout {
+                    width: parent.width - 20px; x: 10px; height: self.preferred-height; spacing: 4px;
+                    for row in Telegram.rows: Action {
+                        label: row.title;
+                        clicked => { Pick.target=row.id; Pick.destination=row.title; Pick.panel=3; }
+                    }
+                }
+            }
+            if Pick.panel != 1: Action {
+                width: parent.width - 24px; y: 66px; primary: Pick.panel == 3; danger: Pick.panel == 2;
+                label: Pick.panel == 2 ? "Удалить у меня" : "Переслать";
+                clicked => { Pick.act(Pick.panel == 2 ? "delete" : "forward"); }
+            }
+            Action { y: parent.height - 54px; width: parent.width - 24px; label: "Отмена"; clicked => { Pick.panel=0; } }
+        }
+    }
+}
+
+component Login inherits FocusScope {
+    function send() {
+        if !Telegram.busy && field.text != "" {
+            root.focus();
+            Telegram.submit(field.text);
+            field.text = "";
+        }
+    }
+    ChatScroll {
+        viewport-width: self.width;
+        viewport-height: max(self.height, form.preferred-height + 16px);
+        form := VerticalLayout {
+            y: max(0px, (root.height - self.height) * 0.25);
+            x: (parent.width - self.width)/2;
+            width: min(420px, parent.width - 36px);
+            height: self.preferred-height; padding-top: 24px;
+            spacing: 16px;
+            Text { text: Telegram.heading; color: white; font-size: 25px; font-weight: 700; wrap: word-wrap; horizontal-alignment: center; }
+            Text { text: Telegram.description; color: Palette.secondary; font-size: 16px; wrap: word-wrap; horizontal-alignment: center; }
+            Rectangle {
+                height: Telegram.hint == "" ? 0px : 54px;
+                visible: Telegram.hint != "";
+                background: Palette.group; border-radius: 18px;
+                border-width: field.has-focus ? 1px : 0px; border-color: Palette.accent;
+                if field.text == "": Text { x: 16px; text: Telegram.hint; font-size: 17px; color: Palette.secondary; vertical-alignment: center; }
+                field := TextInput {
+                    x: 16px; width: parent.width - 32px; height: parent.height;
+                    single-line: true; color: white; font-size: 17px;
+                    enabled: !Telegram.busy && Telegram.hint != "";
+                    vertical-alignment: center;
+                    input-type: Telegram.secret ? password : text;
+                    accepted => { root.send(); }
+                }
+            }
+            if Telegram.hint != "": Action {
+                label: Telegram.busy ? "Подождите…" : "Продолжить";
+                primary: true;
+                clicked => { root.send(); }
+            }
+        }
+    }
+}
+
+
+component ValueRow inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    height: 54px;
+    HorizontalLayout {
+        padding-left: 16px; padding-right: 16px; spacing: 10px;
+        Text { text: root.label; font-size: 15px; color: white; vertical-alignment: center; wrap: word-wrap; }
+        Text { text: root.value; font-size: 15px; color: Palette.secondary; horizontal-alignment: right; vertical-alignment: center; }
+    }
+}
+component CallSwitch inherits GlassSurface {
+    height: Metrics.action-height;
+    property <length> track: self.width - 6px;
+    property <length> first: self.track * 0.38;
+    property <length> split: 3px + root.first;
+    property <float> phase: hit.pressed ? clamp((hit.mouse-x - 3px - root.first/2)/(root.track/2),0,1) : Telegram.missed-only ? 1 : 0;
+    animate phase { duration: hit.pressed ? 0ms : 165ms; easing: ease-out; }
+    Rectangle {
+        x: 3px + root.phase * root.first; y: hit.pressed ? -2px : 3px;
+        height: parent.height - 2 * self.y; width: root.first + root.phase * (root.track - 2 * root.first);
+        border-radius: self.height/2; background: hit.pressed ? #535359dd : #09090bde;
+        border-width: 1px; border-color: hit.pressed ? #ffffff55 : transparent;
+        animate y,background { duration: 135ms; easing: ease-out; }
+    }
+    for name[i] in ["Все","Пропущ."]: Text {
+        x: 3px + i * root.first; width: i == 0 ? root.first : root.track - root.first; text: name;
+        font-size: clamp(root.track/10,11px,16px); font-weight: 600; color: white;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    hit := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                if Telegram.missed-only != (self.mouse-x >= root.split) {
+                    Telegram.directory-action("reset",0);
+                    Telegram.missed-only = self.mouse-x >= root.split;
+                }
+            }
+        }
+    }
+}
+component Directory inherits Rectangle {
+    // A row's y is computed by its owning layout. Tracking y on the
+    // repeated item during layout would recursively instantiate the list.
+    property<int> band-start:max(0,floor(-list.viewport-y / 62px));
+    property<int> band-length:max(1,ceil(list.height / 62px));
+    property<{start:int,n:int,revision:int,query:string,indexed:bool,missed:bool}> demand:{
+        start: root.band-start,n:root.band-length,revision:Telegram.directory-revision,
+        query:root.query,indexed:root.indexed,missed:root.missed
+    };
+    function request-portraits(){
+        Telegram.directory-band(root.calls,root.missed,root.indexed,root.query,root.band-start,root.band-length);
+    }
+    changed demand => { root.request-portraits(); }
+    init => { root.request-portraits(); }
+    in property <bool> calls;
+    in property <bool> picker;
+    in property <bool> sheet;
+    property <bool> by-status;
+    property <bool> edit: root.calls && Telegram.call-edit;
+    property <length> side: root.width < 380px ? 9px : 15px;
+    property <length> bar: Metrics.action-height;
+    property <[ListItem]> entries: root.calls ? Telegram.calls : Telegram.contacts;
+    property <string> query;
+    property <bool> indexed: root.sheet && root.query == "" && Telegram.contact-letters.length > 0;
+    property <bool> linked: root.sheet && Telegram.call-link != "";
+    property <bool> missed: root.calls && Telegram.missed-only;
+    changed missed => { list.rewind(); }
+    changed query => { list.rewind(); }
+    background: black; clip: true;
+    TouchArea {}
+    Rectangle {
+        x: root.side; y: Metrics.action-top; height: root.bar; width: parent.width - 2 * root.side;
+        if root.calls: Rectangle {
+            property <length> left: root.edit ? root.bar : 65px;
+            property <length> right: root.edit ? min(116px,parent.width * 0.32) : root.bar;
+            Action { x: 0px; width: parent.left; height: root.bar; primary: root.edit;
+                label: root.edit ? "✓" : "Изм."; type-size: root.edit ? 24px : 16px;
+                clicked => { Telegram.directory-action("reset",0); Telegram.call-edit = !Telegram.call-edit; }
+            }
+            CallSwitch {
+                width: min(172px,parent.width - (root.edit ? parent.left + parent.right : 2 * max(parent.left,parent.right)) - 14px);
+                x: clamp((parent.width - self.width)/2,parent.left + 7px,parent.width - self.width - parent.right - 7px);
+            }
+            Action { x: parent.width - self.width; width: parent.right; height: root.bar;
+                label: root.edit ? (Telegram.log-count > 0 ? "Удалить " + Telegram.log-count : "Удалить все") : "";
+                danger: root.edit; type-size: root.width < 380px ? 12px : 14px;
+                if !root.edit: Image { source: @image-url("icons/call-add.svg"); width: 22px; height: 22px; }
+                clicked => {
+                    if root.edit {
+                        if Telegram.log-count == 0 { Telegram.directory-action("all",0); }
+                        if Telegram.log-count > 0 { Telegram.call-confirm=true; }
+                    } else { Telegram.directory-action("new",0); }
+                }
+            }
+        }
+        if !root.calls: Rectangle {
+            Action { x: 0px; width: root.bar; height: root.bar;
+                label: root.sheet || root.picker ? "×" : ""; type-size: 25px;
+                if !root.sheet && !root.picker: Image {
+                    source: @image-url("icons/contact-sort.svg"); width: 23px; height: 23px;
+                    colorize: root.by-status ? Palette.accent : white;
+                }
+                clicked => {
+                    if root.sheet || root.picker { Telegram.back(); }
+                    else { root.by-status = !root.by-status; Telegram.directory-action("sort",root.by-status ? 1 : 0); list.viewport-y=0px; }
+                }
+            }
+            Text { text: root.sheet ? "Новый звонок" : "Контакты"; font-size: 19px; font-weight: 700;
+                color: white; horizontal-alignment: center; vertical-alignment: center; }
+            if root.sheet && Telegram.chosen > 0 && !root.linked: Action {
+                x: parent.width - self.width; width: root.bar; height: root.bar; primary: true;
+                label: Telegram.link-pending ? "…" : "✓"; type-size: 24px;
+                clicked => { Telegram.directory-action("link",0); }
+            }
+            if !root.sheet && !root.picker: Action {
+                x: parent.width - self.width; width: root.bar; height: root.bar; label: "";
+                Image { source: @image-url("icons/contact-add.svg"); width: 23px; height: 23px; }
+                clicked => { Telegram.adding=true; }
+            }
+        }
+    }
+    search := Rectangle {
+        visible: !root.calls; x: root.side; width: parent.width - 2 * root.side;
+        y: Metrics.action-top + root.bar + 10px; height: root.calls ? 0px : 42px;
+        background: Palette.group; border-radius: 21px;
+        if root.query == "" && !entry.has-focus: Text {
+            text: "Поиск"; color: Palette.secondary; horizontal-alignment: center; vertical-alignment: center;
+        }
+        entry := TextInput { x: 15px; width: parent.width - 55px; text <=> root.query;
+            font-size: 16px; color: white; vertical-alignment: center; single-line: true; }
+        if root.query != "": Rectangle { width: 40px; x: parent.width - self.width;
+            Text { text: "×"; color: Palette.secondary; font-size: 22px; horizontal-alignment: center; vertical-alignment: center; }
+            TouchArea { clicked => { root.query=""; } }
+        }
+    }
+    if root.sheet: Rectangle {
+        y: search.y + search.height + 5px; x: root.side; width: parent.width - 2 * root.side; height: 48px;
+        Action { width: parent.width; label: root.linked ? "Скопировать ссылку" : Telegram.link-pending ? "Создание…" : "Создать ссылку на звонок";
+            clicked => {
+                if root.linked { link.text=Telegram.call-link; link.select-all(); link.copy(); Telegram.notice="Ссылка скопирована"; }
+                else { Telegram.directory-action("link",0); }
+            }
+        }
+        link := TextInput { visible: false; read-only: true; }
+    }
+    list := ChatScroll {
+        y: search.y + search.height + (root.sheet ? 58px : 4px);
+        height: max(0px,parent.height - self.y - (root.sheet && Telegram.chosen > 0 ? 70px : 0px));
+        viewport-width: self.width; viewport-height: max(self.height,rows.preferred-height);
+        rows := VerticalLayout {
+            width: list.width;
+            if !root.calls && !root.sheet && !root.picker && root.query == "": Rectangle {
+                height: 50px;
+                Image { x: root.side + 5px; width: 25px; height: 25px; source: @image-url("icons/contact-invite.svg"); colorize: Palette.accent; }
+                Text { text: "Пригласить"; x: root.side + 44px; font-size: 17px; color: Palette.accent; vertical-alignment: center; }
+                invite := TextInput { visible: false; read-only: true; }
+                TouchArea { clicked => {
+                    invite.text="https://telegram.org/dl"; invite.select-all(); invite.copy();
+                    Telegram.notice="Ссылка на Telegram скопирована";
+                } }
+            }
+            if root.calls && !root.missed && !root.edit: Rectangle {
+                height: 52px;
+                Image { x: root.side + 3px; width: 25px; height: 25px; source: @image-url("icons/call-add.svg"); colorize: Palette.accent; }
+                Text { x: root.side + 44px; text: "Новый звонок"; color: Palette.accent; font-size: 17px; vertical-alignment: center; }
+                TouchArea { clicked => { Telegram.directory-action("new",0); } }
+            }
+            if root.calls && !root.missed: Text {
+                x: 16px; height: 32px; text: "   НЕДАВНИЕ ЗВОНКИ"; color: Palette.secondary; font-size: 13px; vertical-alignment: center;
+            }
+            for item[i] in root.entries: Rectangle {
+                property <bool> shown: root.calls ? (!root.missed || item.missed) : root.query == "" || Telegram.matches-name(item.title,root.query);
+                property <bool> heading: root.indexed && (i == 0 || root.entries[max(0,i - 1)].initials != item.initials);
+                visible: self.shown; height: self.shown ? (self.heading ? 86px : 62px) : 0px;
+                Text { visible: parent.heading;
+                    x: root.side; y: 1px; height: 22px; color: Palette.secondary;
+                    text: item.initials; font-size: 13px; vertical-alignment: center;
+                }
+                Rectangle { y: parent.height - 62px; height: 62px; width: parent.width - (root.indexed ? 18px : 0px); x: 0px;
+                background: tap.pressed ? #ffffff10 : transparent;
+                if root.sheet || root.edit: Rectangle {
+                    x: root.side; width: 22px; height: 22px; border-radius: 11px;
+                    background: item.marked ? Palette.accent : root.edit ? #ff453a : transparent;
+                    border-color: item.marked || root.edit ? transparent : #67676b; border-width: 1px;
+                    Text { text: item.marked ? "✓" : root.edit ? "−" : ""; color: white; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                if root.calls && !root.edit && item.outgoing-call: Image {
+                    source: @image-url("icons/call-out.svg"); width: 16px; height: 16px;
+                    x: root.side; colorize: #68686e;
+                }
+                face := Avatar {
+                    x: root.side + (root.sheet || root.edit ? 35px : root.calls ? 24px : 0px); width: 43px; height: 43px;
+                    initials: item.initials; photo: item.photo; uid: item.id;
+                }
+                Rectangle {
+                    x: face.x + face.width + 12px; width: parent.width - self.x - root.side - (root.calls && !root.edit ? 31px : 0px);
+                    Text { x: 0px; y: 9px; height: 22px; width: parent.width - (root.calls ? 62px : 0px);
+                        text: item.title; color: item.missed ? #ff453a : white; font-size: 17px; font-weight: 600; overflow: elide; }
+                    Text { x: 0px; y: 32px; height: 20px; width: parent.width - (root.calls ? 60px : 0px);
+                        text: item.preview; color: item.online ? Palette.accent : Palette.secondary; font-size: 14px; overflow: elide; }
+                    if root.calls: Text { width: 58px; x: parent.width - self.width; height: parent.height; text: item.time; horizontal-alignment: right; vertical-alignment: center; color: Palette.secondary; font-size: 14px; }
+                    Rectangle { y: parent.height - 1px; height: 1px; background: Palette.divider; }
+                }
+                }
+                tap := TouchArea {
+                    clicked => {
+                        if root.sheet { Telegram.directory-action("select",i); }
+                        else if root.edit { Telegram.directory-action("mark",i); }
+                        else if root.calls { Telegram.navigate(0); Telegram.select(item.id,item.title); }
+                        else { Telegram.open-user(item.id); }
+                    }
+                }
+                if root.calls && !root.edit: Rectangle {
+                    width: 40px; x: parent.width - root.side - 31px;
+                    Image { source: @image-url("icons/call-info.svg"); width: 23px; height: 23px; colorize: Palette.accent; }
+                    TouchArea { clicked => { Telegram.call-details=item; Telegram.call-info=true; } }
+                }
+            }
+            if root.entries.length == 0: ValueRow { label: root.calls ? "Нет звонков" : "Нет контактов"; }
+            Rectangle { height: root.sheet ? 12px : 115px; }
+        }
+    }
+    if root.indexed: Rectangle {
+        x: parent.width - 23px; width: 23px;
+        height: min(list.height,Telegram.contact-letters.length * 17px);
+        y: list.y + (list.height - self.height)/2;
+        for letter[i] in Telegram.contact-letters: Text {
+            height: parent.height / max(1,Telegram.contact-letters.length);
+            y: i * self.height; text: letter; font-size: min(12px,self.height);
+            font-weight: 600; color: Palette.accent; horizontal-alignment: center;
+        }
+        TouchArea {
+            clicked => {
+                let idx = clamp(floor(self.mouse-y / max(1px,self.height) * Telegram.contact-letters.length),0,Telegram.contact-letters.length - 1);
+                list.viewport-y = min(0px,max(list.height - list.viewport-height,-1px * Telegram.letter-offset(Telegram.contact-letters[idx])));
+            }
+        }
+    }
+    if root.sheet && Telegram.chosen > 0: Action {
+        x: root.side; y: parent.height - 58px; width: parent.width - 2 * root.side; primary: true;
+        label: (root.linked ? "Отправить ссылку · " : "Создать ссылку · ") + Telegram.chosen;
+        clicked => { Telegram.directory-action(root.linked ? "invite" : "link",0); }
+    }
+    if Telegram.adding && !root.calls && !root.sheet: Rectangle {
+        background: #000a;
+        TouchArea { clicked => { Telegram.adding=false; } }
+        Rectangle {
+            width: min(parent.width - 22px,350px); height: 180px; background: Palette.group; border-radius: 22px;
+            TouchArea {}
+            Text { y: 17px; height: 24px; text: "Добавить контакт"; horizontal-alignment: center; color: white; font-size: 18px; font-weight: 600; }
+            Rectangle {
+                x: 16px; width: parent.width - 32px; height: 44px; y: 55px; border-radius: 14px; background: #ffffff10;
+                if username.text=="": Text { x: 12px; text: "@username"; color: Palette.secondary; vertical-alignment: center; }
+                username := TextInput { x: 12px; width: parent.width - 24px; color: white; single-line: true; vertical-alignment: center; }
+            }
+            HorizontalLayout { x: 14px; y: 118px; width: parent.width - 28px; spacing: 9px;
+                Action { label: "Отмена"; clicked => { Telegram.adding=false; } }
+                Action { label: "Добавить"; primary: true; clicked => { Telegram.add-by-name(username.text); Telegram.adding=false; } }
+            }
+        }
+    }
+    if root.calls && Telegram.call-info: Rectangle {
+        background: #000a;
+        TouchArea { clicked => { Telegram.call-info=false; } }
+        Rectangle {
+            width: min(330px, parent.width - 32px); height: 190px; border-radius: 23px; background: Palette.group;
+            TouchArea {}
+            Avatar { y: 12px; width: 50px; height: 50px; uid: Telegram.call-details.id; initials: Telegram.call-details.initials; photo: Telegram.call-details.photo; }
+            Text { y: 71px; height: 23px; width: parent.width - 28px; text: Telegram.call-details.title; overflow: elide; font-size: 18px; font-weight: 600; color: white; horizontal-alignment: center; }
+            Text { y: 99px; height: 22px; text: Telegram.call-details.preview + " · " + Telegram.call-details.time; color: Palette.secondary; font-size: 14px; horizontal-alignment: center; }
+            HorizontalLayout { x: 12px; y: 133px; width: parent.width - 24px; spacing: 8px;
+                Action { label: "Закрыть"; clicked => { Telegram.call-info=false; } }
+                Action { label: "Открыть чат"; primary: true; clicked => { Telegram.navigate(0); Telegram.select(Telegram.call-details.id,Telegram.call-details.title); } }
+            }
+        }
+    }
+    if root.edit && Telegram.call-confirm: Rectangle {
+        background: #000a;
+        TouchArea { clicked => { Telegram.call-confirm=false; } }
+        Rectangle {
+            width: min(parent.width - 28px,340px); height: 175px; background: Palette.group; border-radius: 24px;
+            TouchArea {}
+            Text { x: 16px; y: 12px; width: parent.width - 32px; height: 88px;
+                text: "Удалить записи о звонках (" + Telegram.log-count + ")? Они также исчезнут из вашей истории чатов.";
+                wrap: word-wrap; font-size: 16px; color: white; horizontal-alignment: center; vertical-alignment: center; }
+            HorizontalLayout { x: 14px; y: 113px; width: parent.width - 28px; spacing: 10px;
+                Action { label: "Отмена"; clicked => { Telegram.call-confirm=false; } }
+                Action { label: "Удалить"; danger: true; clicked => { Telegram.directory-action("delete",0); } }
+            }
+        }
+    }
+}
+component Details inherits Rectangle {
+    in property <length> sidebar;
+    property <length> edge: root.sidebar == 0px ? Metrics.action-height + 20px : 12px;
+    if root.sidebar == 0px: BackButton { x: 12px; y: 10px; tapped => { Telegram.back(); } }
+    Text {
+        width: min(self.preferred-width, max(0px,parent.width - 2 * root.edge));
+        x: max(root.edge,(parent.width - root.sidebar - self.width)/2);
+        y: 10px; height: Metrics.action-height; text: Telegram.section-name; font-size: 18px; font-weight: 700; color: white; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+    ChatScroll {
+        y: 74px; height: max(0px,parent.height - self.y); viewport-width: self.width; viewport-height: content.preferred-height + 36px;
+        content := VerticalLayout {
+            x: (parent.width - self.width)/2; height: self.preferred-height; width: min(parent.width - 28px,550px); spacing: 12px;
+            if Telegram.section == 0: VerticalLayout {
+                spacing: 14px;
+                Text { text: "Так выглядят сообщения в переписке"; color: white; font-size: 17px + Telegram.text-offset * 1px; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    for name[i] in ["Мельче","Обычно","Крупнее"]: Action {
+                        label: name; primary: Telegram.text-offset == (i - 1)*2;
+                        clicked => { Telegram.resize-text((i - 1)*2); }
+                    }
+                }
+            }
+            if Telegram.section == 1: VerticalLayout {
+                spacing: 10px;
+                Action { label: "Все чаты"; clicked => { Telegram.navigate(0); Telegram.folder-title=""; Telegram.change-list(0); } }
+                for name[i] in Telegram.folders: Action { label: name; clicked => { Telegram.navigate(0); Telegram.folder-title=name; Telegram.change-list(i+1); } }
+            }
+            if Telegram.section == 2: VerticalLayout {
+                spacing: 10px;
+                for name[i] in ["Личные чаты","Группы","Каналы"]: Action {
+                    label: name + "   ·   " + (Telegram.alerts.length > i ? Telegram.alerts[i] : "…");
+                    clicked => { Telegram.toggle-alert(i); }
+                }
+            }
+            if Telegram.section == 3: VerticalLayout {
+                spacing: 10px;
+                ValueRow { label: "Видимость номера"; value: Telegram.privacy; }
+                ValueRow { label: "Удаление при неактивности"; value: Telegram.ttl; }
+                Action { label: Telegram.read-enabled ? "Автопрочтение включено" : "Автопрочтение выключено"; clicked => { Telegram.toggle-read(); } }
+                if Telegram.legacy: Action { label: "Снять пароль локальной базы"; danger: true; clicked => { Telegram.confirm-key=true; } }
+            }
+            if Telegram.section == 4 || Telegram.section == 5: Text {
+                text: Telegram.section == 4 ? Telegram.storage : Telegram.sessions;
+                color: white; font-size: 16px; wrap: word-wrap;
+            }
+            if Telegram.section == 5: Action { label: "Выйти на этом устройстве"; danger: true; clicked => { Telegram.confirm-logout=true; } }
+            if Telegram.section == 6: ValueRow { label: "Язык интерфейса"; value: "Русский"; }
+            if Telegram.section == 7: ValueRow { label: "Telegram Premium"; value: Telegram.premium; }
+        }
+    }
+}
+
+component AccountPane inherits Rectangle {
+    in property <length> top;
+    in property <length> bottom;
+    in property <bool> compact;
+    in property <length> master;
+    if !root.compact: ChatScroll {
+        x: 0px; width: root.master; viewport-width: self.width; viewport-height: menu.preferred-height + 120px;
+        menu := VerticalLayout {
+            height: self.preferred-height; width: root.master; padding: 14px; spacing: 20px;
+            Text { text: Telegram.tab == 3 ? "Другие настройки" : "Настройки"; font-size: 24px; font-weight: 700; color: white; }
+            SettingsMenu {
+                section: Telegram.section; show-profile: Telegram.tab != 3;
+                select(i) => { Telegram.navigate(i); }
+                saved => { Telegram.open-saved(); }
+                settings(i,title) => { Telegram.settings-page(i,title); }
+            }
+            Action { label: "Выйти"; danger: true; clicked => { Telegram.confirm-logout=true; } }
+        }
+    }
+    Rectangle {
+        x: root.compact ? 0px : root.master; width: parent.width - self.x;
+        if Telegram.section >= 0: Details { sidebar: root.compact ? 0px : root.master; }
+        if Telegram.section < 0: ProfilePage {
+            top:root.top;bottom:root.bottom;
+            account <=> Telegram.account; editing <=> Telegram.editing; photo: Telegram.my-photo; phone: Telegram.phone;
+            live: true; loaded: Telegram.profile-ready; saving: Telegram.saving; initials: Telegram.letter;
+            bottom-inset: self.overview ? Metrics.toolbar-height + Metrics.toolbar-gap + 12px : 16px;
+            overview: root.compact && Telegram.tab == 2;
+            show-back: root.compact || Telegram.tab == 3;
+            commit(a) => { Telegram.save(a); }
+            back => { Telegram.back(); }
+            select(i) => { Telegram.navigate(i); }
+            saved => { Telegram.open-saved(); }
+            settings(i,title) => { Telegram.settings-page(i,title); }
+            dismiss-input => { Telegram.dismiss(); }
+            choose-photo => { Telegram.choose(); }
+            sign-out => { Telegram.confirm-logout=true; }
+        }
+    }
+}
+export component TelegramPage inherits Rectangle {
+    in property <bool> keyboard-visible;
+    in property <length> status-inset;
+    in property <length> navigation-inset;
+    in property <bool> compact;
+    in property <length> master;
+    property <bool> chat-open: Telegram.tab == 0 && Telegram.selected != 0;
+    background: black;
+    TouchArea {}
+    if !Telegram.ready: Rectangle {
+        if !Telegram.opened: Action { y: 14px; width: 150px; label: "Войти"; clicked => { Telegram.start(); } }
+        if Telegram.opened: Text { y: 12px; height: 44px; text: "SkitGram"; color: white; font-size: 19px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+        if Telegram.opened: Login { y: 66px; width: parent.width; height: max(0px,parent.height - 66px); }
+    }
+    property <float> tab-position: root.tab-index;
+    animate tab-position { duration: 300ms; easing: cubic-bezier(0.23,0.78,0.24,1); }
+    property <int> tab-index: [2,1,3,3,0][Telegram.tab];
+    property <int> last-index;
+    property <int> span: 1;
+    changed tab-index => {
+        root.span = max(1,abs(root.tab-index - root.last-index));
+        root.last-index = root.tab-index;
+    }
+    property <float> lag: clamp((root.tab-index - root.tab-position)/root.span,-1,1);
+    property <bool> hide-toolbar: Telegram.chat-edit || Telegram.editing || (root.compact && (root.chat-open || Telegram.tab == 3 || Telegram.section >= 0));
+    property <float> toolbar-offset: root.hide-toolbar || Telegram.call-sheet || Telegram.call-edit ? 1 : 0;
+    animate toolbar-offset { duration: 345ms; easing: cubic-bezier(0.35,0,0.25,1); }
+    property <bool> departing: !root.chat-open;
+    property <float> push: root.compact && root.chat-open ? 1 : 0;
+    animate push { duration: 330ms; easing: cubic-bezier(0.24,0.72,0.22,1); }
+    property <int> route: Telegram.section + (Telegram.archive ? 20 : 0)
+        + (Telegram.editing ? 40 : 0) + (Telegram.peer-open ? 60 : 0);
+    property <int> previous-route: -1;
+    property <duration> start: -1s;
+    property <int> direction: 1;
+    changed route => {
+        root.direction = root.route >= root.previous-route ? 1 : -1;
+        root.previous-route = root.route;
+        root.start = animation-tick();
+        transition.restart();
+    }
+    transition := Timer { interval: 195ms; running: false; triggered => { self.stop(); } }
+    property <float> remaining: transition.running ? clamp(1 - (animation-tick() - root.start)/190ms,0,1) : 0;
+    property <length> shift: root.direction * 44px * root.remaining * root.remaining;
+    if Telegram.ready: Rectangle {
+        clip: (Telegram.tab != 0 && Telegram.tab != 3 && Telegram.tab != 2) || Telegram.confirm-logout || (root.status-inset == 0px && root.navigation-inset == 0px);
+        page := Rectangle {
+            x: abs(root.lag) > 0.001 ? root.lag * min(root.width * 0.19,100px) : root.shift;
+            width: parent.width; height: parent.height;
+            opacity: 1 - 0.45 * max(abs(root.lag),root.remaining);
+        inbox := ChatsPage {
+            loading: Telegram.list-loading;
+            status-inset: root.status-inset;
+            x: root.push * root.master * (root.departing ? 0.08 : -0.22); y: -root.status-inset; width: root.master;
+            transform-scale-x: 100% - root.push * 6%;
+            transform-scale-y: self.transform-scale-x;
+            opacity: 1 - root.push * 0.42;
+            height: parent.height + root.status-inset + root.navigation-inset;
+            visible: Telegram.tab == 0;
+            connection: Telegram.connection; compact: root.compact;
+            live: true; items: Telegram.rows; contacts: Telegram.recent;
+            active-id: root.compact ? 0 : Telegram.selected;
+            selected-count: Telegram.marked; archive-count: Telegram.archived; archive-badge: Telegram.archive-badge;
+            archive-preview: Telegram.archived-title; initials: Telegram.letter; my-photo: Telegram.my-photo;
+            bottom-inset: Metrics.toolbar-height + Metrics.toolbar-gap + 12px + root.navigation-inset;
+            expanded <=> Telegram.expanded; archive-peek <=> Telegram.peek;
+            editing <=> Telegram.chat-edit; archive <=> Telegram.archive;
+            query <=> Telegram.query; filter <=> Telegram.filter-id; folder-title: Telegram.folder-title;
+            open(id,title,unread) => { Telegram.select(id,title); }
+            compose => { Telegram.find-contacts(); }
+            my-profile => { Telegram.navigate(3); }
+            action(kind,id,delta) => { Telegram.batch(kind,id,delta); }
+            archive-changed(value) => { Telegram.folder-title=""; Telegram.change-list(value ? -1 : 0); }
+            demand(a,b,screen,n) => { Telegram.chat-window(a,b,screen,n); }
+        }
+        if Telegram.tab == 0 && Telegram.folder-title != "" && !Telegram.archive && (!root.compact || !root.chat-open): Action {
+            width: min(root.master - 32px,300px); x: (root.master - self.width)/2; y: parent.height - Metrics.toolbar-gap - Metrics.toolbar-height - 54px;
+            label: Telegram.folder-title + "  ×"; clicked => { Telegram.folder-title="";Telegram.change-list(0); }
+        }
+        if Telegram.tab == 0 && !root.compact && !root.chat-open: Text {
+            x: root.master; width: parent.width - self.x; text: "Выберите чат"; color: Palette.secondary;
+            font-size: 18px; horizontal-alignment: center; vertical-alignment: center;
+        }
+        if Telegram.tab == 1 || Telegram.tab == 4: Directory {
+            width: min(parent.width,690px); x: (parent.width - self.width)/2;
+            calls: Telegram.tab == 1;
+        }
+        if Telegram.tab == 2 || Telegram.tab == 3: AccountPane { top:root.status-inset; bottom:root.navigation-inset;compact: root.compact; master: root.master; }
+        Conversation {
+            x: root.compact ? (root.departing ? -1 : 1) * (1 - root.push) * parent.width : root.master;
+            width: root.compact ? parent.width : parent.width - root.master;
+            status-inset: root.status-inset;
+            y: -root.status-inset;
+            height: parent.height + root.status-inset + root.navigation-inset;
+            navigation-inset: root.navigation-inset; keyboard-visible: root.keyboard-visible;
+            visible: Telegram.tab == 0 && (root.chat-open || root.push > 0);
+            compact: root.compact; sidebar: root.compact ? 0px : root.master;
+            my-photo: Telegram.my-photo; my-letter: Telegram.letter; group-chat: Telegram.group-chat; text-offset: Telegram.text-offset; live: true; shown: Telegram.tab==0 && root.chat-open && !Telegram.peer-open && !Telegram.confirm-logout;
+            chat-id: Telegram.selected == Telegram.saved-id ? -1 : Telegram.selected; title: Telegram.title;
+            subtitle: Telegram.connection != "" ? Telegram.connection : Telegram.selected == Telegram.saved-id ? "личные заметки" : Telegram.subtitle;
+            profile => {
+                if Telegram.selected == Telegram.saved-id { Telegram.navigate(3); }
+                else {
+                    Telegram.dismiss(); Telegram.peer-info="Загрузка…";
+                    Telegram.peer-open=true; Telegram.peer(Telegram.selected);
+                }
+            }
+            photo: Telegram.photo; initials: Telegram.initials; unread: Telegram.unread;
+            draft <=> Telegram.draft; items: Telegram.messages;
+            more: Telegram.more; revision: Telegram.revision; prepend: Telegram.prepend;
+            read-enabled: Telegram.read-enabled;
+            back => { Telegram.back(); }
+            history-handle:Telegram.selected;
+            seen(rev) => { return Telegram.seen(Telegram.selected,rev); }
+            deliver(text) => { return Telegram.send(Telegram.selected,text); }
+        }
+        }
+
+        Rectangle {
+            x: 0px; width: root.width; height: parent.height;
+        MainToolbar {
+            // Keep the bar mounted throughout both legs of navigation.
+            x: (root.master - self.width)/2;
+            y: parent.height - self.height - Metrics.toolbar-gap + root.toolbar-offset * (self.height + Metrics.toolbar-gap + root.navigation-inset + 12px);
+            width: min(440px,root.master - (Metrics.mobile ? 24px : 40px));
+            active-tab: Telegram.tab; unread: Telegram.unread;
+            select(index) => { Telegram.navigate(index); }
+        }
+        }
+    }
+    if root.compact && root.push > 0 && root.push < 1: TouchArea {}
+    if root.chat-open && Pick.count > 0: SelectionBar {
+        x: root.compact ? 0px : root.master;
+        width: parent.width - self.x;
+        sidebar: self.x;
+    }
+    if Telegram.peer-open: Rectangle {
+        x: root.shift; width: root.width; opacity: 1 - root.remaining * 0.5;
+        background: #000a;
+        TouchArea { clicked => { Telegram.back(); } }
+        Rectangle {
+            width: root.compact ? parent.width : min(470px,parent.width - 24px);
+            property <length> top: root.compact && !Telegram.group-chat ? root.status-inset : 0px;
+            property <length> bottom:root.compact && !Telegram.group-chat ? root.navigation-inset : 0px;
+            y:root.compact ? -self.top : (parent.height - self.height)/2;
+            height: root.compact ? parent.height + self.top + self.bottom : min(830px,parent.height - 24px);
+            background: black; border-radius: root.compact ? 0px : 30px; clip: true;
+            TouchArea {}
+            if !Telegram.group-chat: GalleryPage {
+                top:parent.top;bottom:parent.bottom;owner:Telegram.selected;title:Telegram.title;photo:Telegram.photo;initials:Telegram.initials;
+                subtitle:Telegram.subtitle;phone:Vault.phone;handle:Vault.handle;bio:Vault.bio;birthday:Vault.birthday;
+                back=>{Telegram.back();}
+                call=>{Telegram.back();Telegram.directory-action("new",0);}
+            }
+            if Telegram.group-chat: ChatScroll {
+                viewport-width: self.width; viewport-height: details.preferred-height + 50px;
+                details := VerticalLayout {
+                    x: 16px; width: parent.width - 32px; height: self.preferred-height; padding-top: 21px; spacing: 14px;
+                    Rectangle { height: 128px;
+                        Avatar { width: 128px; height: 128px; photo: Telegram.photo; initials: Telegram.initials; uid: Telegram.selected; }
+                    }
+                    Text { text: Telegram.title; horizontal-alignment: center; wrap: word-wrap; font-size: 24px; font-weight: 700; color: white; }
+                    Text { text: Telegram.subtitle; horizontal-alignment: center; color: Palette.secondary; font-size: 16px; }
+                    Rectangle { background: Palette.group; border-radius: 22px; height: info.preferred-height + 32px;
+                        info := Text { x: 16px; width: parent.width - 32px; text: Telegram.peer-info; color: white; font-size: 17px; wrap: word-wrap; }
+                    }
+                    Action { label: "Написать"; primary: true; clicked => { Telegram.back(); } }
+                }
+            }
+            if Telegram.group-chat && root.compact: BackButton { x: 12px; y: 12px; tapped => { Telegram.back(); } }
+            if Telegram.group-chat && !root.compact: Action { x: 12px; y: 12px; width: 44px; label: "×"; clicked => { Telegram.back(); } }
+        }
+    }
+    if Telegram.picker: Directory { picker: true; }
+    property <float> sheet-progress: Telegram.call-sheet ? 1 : 0;
+    animate sheet-progress { duration: 285ms; easing: cubic-bezier(0.22,0.78,0.25,1); }
+    if Telegram.call-sheet || root.sheet-progress > 0: Rectangle {
+        background: #000c;
+        TouchArea { clicked => { Telegram.back(); } }
+        Directory {
+            sheet: true; width: root.compact ? parent.width : min(590px,parent.width); height: root.compact ? parent.height : min(820px,parent.height);
+            x: (parent.width - self.width)/2;
+            y: parent.height - (parent.height + self.height)/2 * root.sheet-progress;
+        }
+    }
+    Timer { interval: 3800ms; running: Telegram.notice != "" && Telegram.ready; triggered => { Telegram.notice = ""; } }
+    if Telegram.notice != "": Rectangle {
+        width: min(440px, parent.width - 28px); height: 46px; y: Telegram.ready ? 78px : 60px;
+        background: #2a2520fa; border-radius: 20px;
+        Text { x: 12px; width: parent.width - 24px; text: Telegram.notice; font-size: 14px; color: #ffc078; wrap: word-wrap; horizontal-alignment: center; vertical-alignment: center; }
+        TouchArea { clicked => { Telegram.notice = ""; } }
+    }
+    if Telegram.confirm-logout || Telegram.confirm-key || Telegram.confirm-photo: Rectangle {
+        background: #000a;
+        TouchArea { clicked => { Telegram.confirm-logout = false; Telegram.confirm-key = false; Telegram.confirm-photo = false; } }
+        Rectangle {
+            width: min(parent.width - 32px, 360px); height: Vault.posting && Telegram.confirm-photo ? 224px : 170px; border-radius: 26px; background: Palette.group;
+            VerticalLayout {
+                padding: 18px; spacing: 14px;
+                Text { text: Telegram.confirm-key ? "Снять защиту базы? Для открытия чатов на этом устройстве больше не потребуется пароль." : Telegram.confirm-photo ? (Vault.posting ? "Опубликовать фото по центру истории для контактов на 24 часа и оставить в публикациях профиля?" : "Установить выбранное фото профиля в Telegram?") : "Завершить сеанс Telegram на этом устройстве?"; wrap: word-wrap; font-size: 18px; color: white; horizontal-alignment: center; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    Action { label: "Отмена"; clicked => { Telegram.confirm-logout = false; Telegram.confirm-key = false; Telegram.confirm-photo = false; } }
+                    Action { label: Telegram.confirm-key ? "Снять" : Telegram.confirm-photo ? (Vault.posting ? "Опубликовать" : "Установить") : "Выйти"; danger: !Telegram.confirm-photo; clicked => { if Telegram.confirm-key { Telegram.remove-key(); } else if Telegram.confirm-photo { Telegram.upload(); } else { Telegram.logout(); } Telegram.confirm-logout = false; Telegram.confirm-key = false; Telegram.confirm-photo = false; } }
+                }
+            }
+        }
+    }
+}

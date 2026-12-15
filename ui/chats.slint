@@ -1,0 +1,782 @@
+import { GlassSurface, BackButton, Palette, Metrics } from "theme.slint";
+
+export struct TitlePart { label:string, icon:image }
+export global Emoji { pure callback parts(string)->[TitlePart]; }
+export component ColoredTitle inherits Rectangle {
+    in property<string> text;
+    in property<length> size;
+    in property<bool> centered;
+    in property<color> ink:white;
+    in property<int> weight:650;
+    clip:true;
+    in property<[TitlePart]> parts:Emoji.parts(root.text);
+    if root.parts.length==0: Text {
+        x:0px;y:0px;width:root.width;height:root.height;
+        text:root.text;horizontal-alignment:root.centered ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+        font-size:root.size;font-weight:root.weight;color:root.ink;vertical-alignment:center;overflow:elide;
+    }
+    if root.parts.length>0: Rectangle {
+        width:root.width;height:root.height;x:0px;
+        property<bool> truncated:runs.preferred-width>root.width;
+        Rectangle {
+            clip:true;x:0px;width:max(0px,root.width - (parent.truncated ? dots.preferred-width : 0px));height:root.height;
+            runs:=HorizontalLayout {
+                width:self.preferred-width;height:root.height;
+                x:root.centered ? max(0px,(root.width - self.width)/2) : 0px;
+                for run in root.parts: Rectangle {
+                    width:run.icon.width>0 ? root.size + 2px : label.preferred-width;
+                    label:=Text {x:0px;width:parent.width;height:root.height;text:run.label;font-size:root.size;font-weight:root.weight;color:root.ink;vertical-alignment:center;}
+                    if run.icon.width>0: Image {source:run.icon;width:parent.width;height:parent.width;}
+                }
+            }
+        }
+        dots:=Text {visible:parent.truncated;text:"…";color:root.ink;font-size:root.size;x:root.width - self.width;vertical-alignment:center;}
+    }
+}
+export component ChatScroll inherits Flickable {
+    private property <length> sample-y;
+    private property <duration> sample-time: -1s;
+    callback moved();
+    // Wheel detents accumulate into one short interpolation. Leave small
+    // touchpad deltas and direct dragging to the platform.
+    private property <length> target;
+    private property <length> from;
+    private property <duration> started;
+    private property <bool> gliding;
+    private property <int> glide-gesture;
+    private property <duration> travel: 145ms;
+    private property <bool> kinetic;
+    private property <length> coast;
+    private property <float> last-fraction;
+    private property <duration> tick: root.gliding ? animation-tick() : 0ms;
+    private property <duration> last-tick;
+    private property <int> aligned-gesture: -1;
+    private property <length> aligned-y;
+    private property <length> aligned-touch;
+    // Slint resets the press origin on a viewport-height change and omits the
+    // corresponding flicked() if the resulting position did not move. Follow
+    // the captured pointer for this sample too. Never capture taps or swipes.
+    private property <bool> tracking: Metrics.mobile && Metrics.touching && root.aligned-gesture==Metrics.gesture;
+    private property <length> tracked-touch: root.tracking ? Metrics.touch-y : 0px;
+    function follow-touch() {
+        let next=clamp(root.aligned-y + (Metrics.touch-y - root.aligned-touch),
+            min(0px,root.height - root.viewport-height),0px);
+        if root.viewport-y!=next {
+            root.viewport-y=next;
+            root.moved();
+        }
+    }
+    changed tracked-touch => { if root.tracking { root.follow-touch(); } }
+    // Keep an ongoing drag or fling in the same coordinate system as the
+    // anchored row when a history page or a corrected height moves the origin.
+    public function rewind() {
+        root.gliding = false;
+        root.kinetic = false;
+        root.sample-time = -1s;
+        root.aligned-gesture = -1;
+        root.sample-y = 0px;
+        root.viewport-y = 0px;
+    }
+    public function align(y:length) {
+        let new-y=clamp(y,min(0px,root.height - root.viewport-height),0px);
+        let change=new-y - root.viewport-y;
+        root.sample-y+=change;
+        root.from+=change;
+        root.target=clamp(root.target + change,min(0px,root.height - root.viewport-height),0px);
+        root.viewport-y=new-y;
+        if root.tracking {root.aligned-y+=change;}
+    }
+    public function wheel(delta: length) -> bool {
+        if Metrics.mobile || abs(delta) < 24px { root.gliding = false; return false; }
+        root.kinetic = false;
+        root.travel = 145ms;
+        root.from = root.viewport-y;
+        root.target = clamp((root.gliding ? root.target : root.from) + delta,
+            min(0px, root.height - root.viewport-height), 0px);
+        root.started = animation-tick();
+        root.gliding = root.from != root.target;
+        if root.gliding { root.moved(); }
+        return root.gliding;
+    }
+    changed tick => {
+        if root.gliding {
+            if root.kinetic {
+                // A long frame must not spend the entire remaining fling.
+                // Keep the release velocity but drop time beyond two 60 Hz ticks.
+                let gap=root.tick - root.last-tick;
+                root.started+=max(0ms,gap - 33ms);
+                root.last-tick=root.tick;
+            }
+            let progress=clamp((root.tick - root.started)/root.travel,0,1);
+            if root.kinetic {
+                if root.glide-gesture != Metrics.gesture || root.viewport-height <= root.height {
+                    root.gliding = false;
+                    return;
+                }
+                // Integrate only this frame's distance. A page may have shifted
+                // the origin since release, or changed the available travel.
+                let left = 1 - progress;
+                let fraction = 1 - left * left * left;
+                let next = root.viewport-y + root.coast * (fraction - root.last-fraction);
+                root.last-fraction = fraction;
+                root.viewport-y = clamp(next,root.height - root.viewport-height,0px);
+                if next != root.viewport-y { root.gliding = false; }
+            } else {
+                root.viewport-y = root.target + (root.from - root.target) * (1 - progress) * (1 - progress);
+            }
+            root.moved();
+            if progress >= 1 { root.gliding = false; }
+        }
+    }
+    TouchArea {
+        width: root.viewport-width; height: root.viewport-height;
+        scroll-event(e) => { if root.wheel(e.delta-y) { return accept; } return reject; }
+    }
+    @children
+    flicked => {
+        self.gliding = false;
+        if Metrics.mobile {
+            // Flickable schedules a second animation just before reporting
+            // release. Cancel it even for a slow drag or a cancelled touch.
+            if Metrics.touching {
+                if self.tracking {self.follow-touch();}
+                else {
+                    self.aligned-y=self.viewport-y;
+                    self.aligned-touch=Metrics.touch-y;
+                    self.aligned-gesture=Metrics.gesture;
+                }
+            }
+            if !Metrics.touching {
+                self.aligned-gesture=-1;
+                let current = self.viewport-y;
+                self.viewport-y = current;
+                let speed = Metrics.release-speed * 1px;
+                if abs(speed) > 0.13px && self.viewport-height > self.height {
+                    self.travel = clamp(340ms + 195ms * (abs(speed) / 1px),370ms,840ms);
+                    self.coast = speed * (self.travel / 3ms);
+                    self.last-fraction = 0;
+                    self.kinetic = true;
+                    self.glide-gesture = Metrics.gesture;
+                    self.started = animation-tick();
+                    self.last-tick = self.started;
+                    self.gliding = true;
+                }
+            }
+        } else if self.viewport-y == self.sample-y {
+            if animation-tick() - self.sample-time > 115ms {
+                self.viewport-y = self.sample-y;
+            }
+            self.sample-time = -1s;
+        } else {
+            self.sample-time = animation-tick();
+            self.sample-y = self.viewport-y;
+        }
+        self.moved();
+    }
+}
+
+export struct PreviewLines { first: string, second: string }
+export global PreviewLayout {
+    pure callback split(string,float,float) -> PreviewLines;
+}
+export struct ListItem {
+    missed: bool, outgoing-call: bool, log-key: string,
+    typing: string, online: bool,
+    tile: image, tile_id: int, media_kind: int, author: string,
+    photo: image,
+    id: int,
+    pinned: bool,
+    marked: bool,
+    initials: string,
+    title: string,
+    preview: string,
+    time: string,
+    unread_count: string,
+    read_status: string,
+    peer_badge: string,
+    archived: bool,
+    saved: bool,
+    category: int,
+}
+
+export enum ChatAction { toggle, reorder, read, archive, delete, clear }
+
+export component Avatar inherits Rectangle {
+    in property <image> photo;
+    in property <int> uid;
+    in property <string> initials;
+    property <int> tone: mod(abs(root.uid), 7);
+    border-radius: self.width / 2;
+    if root.photo.width == 0 || root.uid == -1: Image {
+        width: 100%; height: 100%;
+        source: [@image-url("icons/tone-0.svg"), @image-url("icons/tone-1.svg"), @image-url("icons/tone-2.svg"), @image-url("icons/tone-3.svg"), @image-url("icons/tone-4.svg"), @image-url("icons/tone-5.svg"), @image-url("icons/tone-6.svg"), @image-url("icons/tone-7.svg")][root.uid == -1 ? 7 : root.tone];
+    }
+    if root.uid == -1: Image {
+        source: @image-url("icons/bookmark.svg");
+        width: parent.width * 0.56; height: self.width;
+    }
+    if root.photo.width > 0 && root.uid != -1: Image { source: root.photo; width: 100%; height: 100%; }
+    if root.uid != -1 && root.photo.width == 0: Text {
+        text: root.initials; color: white; font-size: parent.width * 0.41; font-weight: 600;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+}
+
+component Pill inherits GlassSurface {
+    in property <string> label;
+    in property <bool> disabled;
+    in property <bool> destructive;
+    in property <length> type-size: Metrics.mobile ? 17px : 19px;
+    callback tapped;
+    height: Metrics.action-height;
+    engaged: hit.pressed;
+    Text {
+        text: root.label;
+        font-size: root.type-size; font-weight: 600;
+        color: root.disabled ? #929294 : root.destructive ? #ff6159 : white;
+        vertical-alignment: center; horizontal-alignment: center;
+    }
+    hit := TouchArea { enabled: !root.disabled; clicked => { root.tapped(); } }
+}
+
+component RoundButton inherits GlassSurface {
+    in property <image> icon;
+    in property <bool> primary;
+    callback tapped;
+    width: Metrics.action-height; height: self.width;
+    tint: root.primary ? #fafafa : Palette.glass;
+    engaged: hit.pressed;
+    Image { source: root.icon; width: 24px; height: 24px; colorize: root.primary ? #151517 : white; }
+    hit := TouchArea { clicked => { root.tapped(); } }
+}
+
+global ChatMetrics {
+    out property <length> row: Metrics.mobile ? 76px : 86px;
+}
+
+export component ChatRow inherits Rectangle {
+    in property <ListItem> entry;
+    in property <bool> editing;
+    in property <bool> active;
+    in property <bool> folder;
+    in property <string> unread-titles;
+    property <string> badge: root.entry.unread_count;
+    callback activate;
+
+    height: ChatMetrics.row;
+    min-width: 0px;
+    property <length> inset: root.width < 400px ? 13px : 18px;
+    property <length> avatar-size: Metrics.mobile ? 54px : root.width < 400px ? 60px : 68px;
+    property <length> start: face.x + face.width + 12px;
+    property <length> right: root.inset + (root.editing && root.entry.pinned ? 40px : 0px);
+    background: root.entry.marked || root.active ? #182c40 : hit.pressed ? #262628 :
+        root.folder || root.entry.pinned ? Palette.group : Palette.canvas;
+
+    if root.editing: Rectangle {
+        x: 12px; width: 28px; height: 28px; border-radius: 14px;
+        border-width: 1.5px; border-color: root.entry.marked ? Palette.accent : #636366;
+        background: root.entry.marked ? #2788f3 : transparent;
+        if root.entry.marked: Image { source: @image-url("icons/check.svg"); width: 21px; height: 21px; }
+    }
+    face := Rectangle {
+        x: root.inset + (root.editing ? 40px : 0px);
+        width: root.avatar-size; height: self.width;
+        if !root.folder: Avatar {
+            width: parent.width; height: self.width;
+            uid: root.entry.saved ? -1 : root.entry.id; initials: root.entry.initials; photo: root.entry.photo;
+        }
+        Rectangle {
+            width: 15px; height: 15px; border-radius: 7.5px;
+            x: parent.width - self.width; y: parent.height - self.height;
+            background: white; border-width: 2px; border-color: root.background;
+            opacity: root.entry.online && !root.entry.saved && !root.folder ? 1 : 0;
+            animate opacity { duration: 200ms; easing: ease-out; }
+        }
+        if root.folder: Rectangle {
+            border-radius: self.width / 2; background: #606063;
+            Image { source: @image-url("icons/archive.svg"); width: parent.width * 0.58; height: self.width; colorize: #090909; }
+        }
+    }
+    time := Text {
+        x: parent.width - root.right - self.width; y: Metrics.mobile ? 7px : 12px;
+        width: self.preferred-width; height: 21px;
+        text: root.entry.time; color: #99999f; font-size: Metrics.mobile ? 13px : 15px; vertical-alignment: center;
+    }
+    if root.entry.read_status != "" && (root.editing || !root.entry.pinned || root.entry.unread_count == ""): Image {
+        x: time.x - 20px; y: Metrics.mobile ? 8px : 13px; width: 18px; height: 18px;
+        source: root.entry.read_status == "✓" ? @image-url("icons/check.svg") : @image-url("icons/read.svg");
+        colorize: Palette.accent;
+    }
+    badge:=Image {
+        visible:root.entry.category==1 || root.entry.category==2;
+        source:root.entry.category==2 ? @image-url("icons/broadcast.svg") : @image-url("icons/people.svg");
+        width:16px;height:16px;x:root.start;y:Metrics.mobile ? 9px : 14px;
+    }
+    ColoredTitle {
+        x: root.start + (badge.visible ? 23px : 0px); y: Metrics.mobile ? 5px : 10px; height: 24px;
+        width: max(0px, time.x - self.x - (root.entry.read_status != "" || root.entry.pinned ? 23px : 6px));
+        text: root.entry.title; size: Metrics.mobile ? 17px : 18px;
+    }
+    preview := Rectangle {
+        clip: true;
+        x: root.start; y: Metrics.mobile ? 29px : 35px; height: min(parent.height - self.y - 2px, 2 * line.preferred-height);
+        width: parent.width - root.start - root.right - (!root.editing && (root.entry.pinned || root.badge != "") ? 38px : 0px);
+        property <length> size: Metrics.mobile ? 15px : 17px;
+        property <bool> typing: !root.folder && root.entry.typing != "";
+        property <length> tile-size: !self.typing && root.entry.media_kind > 0 ? min(line.preferred-height,self.height / 2) : 0px;
+        property <length> start: self.tile-size > 0px ? self.tile-size + 6px : 0px;
+        property <length> available: max(0px,self.width - self.start);
+        property <string> author: root.folder ? root.unread-titles : root.entry.author;
+        property <PreviewLines> lines: self.typing ? { first: root.entry.typing, second: "" } : self.author != "" ?
+            { first: self.author, second: root.entry.preview } :
+            PreviewLayout.split(root.entry.preview,self.available/1px,self.size/1px);
+        line := Text { visible: false; text: "Mg"; font-size: preview.size; }
+        if preview.tile-size > 0px: Rectangle {
+            x: 0px; y: preview.author == "" ? 0px : line.preferred-height; width: preview.tile-size; height: self.width;
+            border-radius: root.entry.media_kind == 3 ? self.width/2 : 5px;
+            background: #ffffff19; clip: true;
+            if root.entry.tile.width > 0: Image { source: root.entry.tile; width: parent.width; height: parent.height; image-fit: cover; }
+            if root.entry.media_kind >= 2: Rectangle {
+                width: parent.width; height: self.width; border-radius: self.width / 2; background: #0006;
+                Text { text: "▶"; font-size: 9px; color: white; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+        for content[i] in [preview.lines.first, preview.lines.second]: ColoredTitle {
+            x: (preview.author != "") == (i == 1) ? preview.start : 0px;
+            y: i * line.preferred-height;
+            height: line.preferred-height; width: max(0px,preview.width - self.x);
+            text:content;size:preview.size;weight:400;
+            ink: preview.typing ? white : preview.author != "" ? (i == 0 ? white : #98989f) : root.badge != "" ? white : #98989f;
+        }
+    }
+    if !root.editing && root.entry.unread_count != "": Rectangle {
+        width: max(23px, count.preferred-width + 12px); height: 23px;
+        x: parent.width - root.inset - self.width; y: Metrics.mobile ? 40px : 46px;
+        background: root.folder ? #68686b : #368aef; border-radius: 12px;
+        count := Text { text: root.badge; color: root.folder ? black : white; font-size: 14px; font-weight: 600;
+            horizontal-alignment: center; vertical-alignment: center; }
+    }
+    if !root.editing && root.entry.pinned: Image {
+        x: root.entry.unread_count == "" ? parent.width - root.inset - 19px : time.x - 22px;
+        y: root.entry.unread_count == "" ? (Metrics.mobile ? 42px : 48px) : (Metrics.mobile ? 8px : 13px);
+        width: 19px; height: 19px; source: @image-url("icons/pin.svg"); colorize: #838386;
+    }
+    Rectangle { x: root.start; y: parent.height - 1px; width: parent.width - self.x; height: 1px; background: #28282a; }
+    hit := TouchArea { clicked => { root.activate(); } }
+
+}
+
+export component ChatsPage inherits Rectangle {
+    in property <bool> live;
+    in property <bool> compact;
+    in property <string> connection;
+    in property <image> my-photo;
+    callback demand(int,int,int,int);
+    callback my-profile;
+    in property <string> folder-title;
+    in property <[ListItem]> items;
+    in property <[ListItem]> contacts;
+    in property <int> selected-count;
+    in property <int> archive-count;
+    in property <int> archive-badge: root.archive-count;
+    in property <string> archive-preview;
+    in property <string> archive-unread;
+    in property <string> initials;
+    in property <color> marker;
+    in property <length> bottom-inset;
+    in property <int> active-id;
+    in-out property <bool> expanded;
+    in-out property <bool> archive-peek;
+    in-out property <bool> editing;
+    in-out property <bool> archive;
+    in-out property <string> query;
+    in-out property <int> filter;
+    callback open(int, string, string);
+    callback compose;
+    callback action(ChatAction, int, int);
+    callback archive-changed(bool);
+    callback filter-changed(int);
+    property <bool> confirming;
+    property <bool> searching;
+    property <string> notice;
+    property <bool> reveal: root.expanded && !root.archive && !root.editing;
+    property <length> side: root.width < 400px ? 13px : 18px;
+    in property <bool> loading;
+    in property <length> status-inset;
+    property <float> header-shade: clamp(-list.viewport-y / 32px, 0, 1);
+    property <length> header: root.status-inset + (Metrics.mobile ? 62px : 86px);
+    property <length> extra: 160px + (root.searching || root.query != "" || root.filter != 0 ? 44px : 0px);
+
+    // A clamped Flickable cannot report overscroll. Track only outward gestures
+    // at its leading edge, leaving regular scrolling and inertia to the list.
+    property <bool> fixed: root.archive || root.editing || root.searching || root.query != "" || root.filter != 0;
+    property <bool> at-top: !root.fixed && list.viewport-y >= -0.5px;
+    // SwipeGestureHandler only captures gestures whose press it received.
+    // Arm at the edge immediately, including the first touch after a fling.
+    property <length> archive-height: root.archive-count > 0 && !root.archive
+        && !root.editing && root.query == "" && root.filter == 0 ? ChatMetrics.row : 0px;
+    property <length> resting: root.reveal ? root.extra + root.archive-height
+        : root.archive-peek ? root.archive-height : 0px;
+    property <length> distance: pull.current-position.y - pull.pressed-position.y;
+    property <length> exposed: pull.swiping
+        ? clamp(root.resting + root.distance, root.reveal ? root.archive-height : 0px, root.extra + root.archive-height)
+        : root.resting;
+    animate exposed { duration: pull.swiping || root.fixed ? 0ms : 180ms; easing: ease-out; }
+    property <length> stories-height: max(0px, root.exposed - root.archive-height);
+    property <bool> wheel-locked;
+    wheel-delay := Timer {
+        interval: 150ms; running: root.wheel-locked;
+        triggered => { root.wheel-locked = false; }
+    }
+    function fold-step() {
+        root.archive-peek = root.reveal && root.archive-height > 0px;
+        root.expanded = false;
+        list.rewind();
+    }
+    function reset-search() {
+        root.query = "";
+        root.searching = false;
+        root.filter = 0;
+        root.filter-changed(0);
+    }
+    function expand(value: bool) {
+        if !root.archive && !root.editing {
+            root.archive-peek = false;
+            root.expanded = value;
+            if !value { root.reset-search(); }
+            list.rewind();
+        }
+    }
+    function edit(value: bool) {
+        root.archive-peek = false;
+        root.editing = value;
+        root.confirming = false;
+        root.expanded = false;
+        root.reset-search();
+        root.action(ChatAction.clear, 0, 0);
+        list.rewind();
+    }
+    function show-archive(value: bool) {
+        root.expanded = false;
+        root.reset-search();
+        root.archive-peek = false;
+        root.archive = value;
+        root.archive-changed(value);
+        list.rewind();
+    }
+    function finish(kind: ChatAction) {
+        root.action(kind, 0, 0);
+        root.edit(false);
+    }
+    function story() {
+        if root.live { root.my-profile(); } else { root.notice = "Истории пока недоступны в деморежиме"; }
+    }
+    changed expanded => { if !root.expanded { root.searching = false; } }
+    changed editing => { if !root.editing { root.confirming = false; } }
+    changed query => { list.rewind(); }
+    changed filter => { list.rewind(); }
+    changed folder-title => { list.rewind(); }
+    changed archive => { list.rewind(); }
+    background: Palette.canvas;
+    clip: true;
+
+    pull := SwipeGestureHandler {
+        width: 100%; height: 100%;
+        enabled: root.at-top || self.swiping;
+        handle-swipe-down: !root.reveal;
+        handle-swipe-up: root.reveal || root.archive-peek;
+        swiped => {
+            if root.distance >= 68px { root.expand(true); }
+            else if root.distance >= 30px && root.archive-height > 0px { root.archive-peek = true; }
+            else if root.distance <= -32px { root.fold-step(); }
+        }
+        list := ChatScroll {
+            width: parent.width; height: parent.height;
+            viewport-width: self.width;
+            viewport-height: max(self.height + 1px, root.header + root.exposed + root.bottom-inset
+                + (root.items.length>0 ? root.items.length*ChatMetrics.row : 96px));
+            property<length> readable:max(0px,self.height - root.header - root.bottom-inset);
+            property<int> first-visible:clamp(floor((-self.viewport-y - root.exposed)/ChatMetrics.row),0,root.items.length);
+            property<int> last-visible:clamp(ceil((self.readable - self.viewport-y - root.exposed)/ChatMetrics.row),0,root.items.length);
+            property<int> page:max(1,ceil(self.readable/ChatMetrics.row));
+            property<int> first:root.live ? max(0,floor((self.first-visible - self.page)/4)*4) : 0;
+            property<int> last:root.live ? min(root.items.length,ceil((self.last-visible + self.page)/4)*4) : root.items.length;
+            property<{start:int,end:int,screen:int,n:int}> band:{start:self.first-visible,end:self.last-visible,screen:self.page,n:root.items.length};
+            changed viewport-height => {
+                if self.viewport-y < self.height - self.viewport-height {
+                    self.align(self.height - self.viewport-height);
+                }
+            }
+            changed band => {
+                if root.live && self.readable>0px {root.demand(self.first-visible,self.last-visible,self.page,root.items.length);}
+            }
+            TouchArea {
+                width: list.width; height: list.viewport-height;
+                scroll-event(event) => {
+                    if !root.at-top || event.delta-y == 0px { if list.wheel(event.delta-y) { return accept; } return reject; }
+                    if root.wheel-locked {
+                        wheel-delay.restart();
+                        return accept;
+                    }
+                    if event.delta-y > 0px && !root.reveal {
+                        root.expand(true);
+                    } else if event.delta-y < 0px && (root.reveal || root.archive-peek) {
+                        root.fold-step();
+                    } else { if list.wheel(event.delta-y) { return accept; } return reject; }
+                    root.wheel-locked = true;
+                    return accept;
+                }
+                // Extend the pinned section up to the screen edge in list coordinates.
+                // The floating controls and the system bars stay transparent.
+                if (root.items.length > 0 && root.items[0].pinned) || (root.archive-height > 0px && root.exposed > 0px): Rectangle {
+                    x: 0px; y: 0px; width: list.width; height: root.header + root.exposed;
+                    background: Palette.group;
+                }
+                rows := VerticalLayout {
+                    width: parent.width;
+                    y: root.header + root.exposed;
+                    Rectangle {height:list.first*ChatMetrics.row;}
+                    for slot in (list.last - list.first): ChatRow {
+                        entry:root.items[list.first + slot]; editing:root.editing;
+                        active: !root.editing && root.active-id == self.entry.id;
+                        activate => {
+                            if root.editing { root.action(ChatAction.toggle, self.entry.id, 0); }
+                            else { root.open(self.entry.id, self.entry.title, self.entry.unread_count); }
+                        }
+                    }
+                    Rectangle {height:(root.items.length - list.last)*ChatMetrics.row;}
+                    if root.items.length == 0: Text {
+                        height: 96px; font-size: 17px; color: Palette.secondary;
+                        text: root.loading ? "Загрузка…" : root.archive ? "Архив пуст" : root.query != "" || root.filter != 0 ? "Ничего не найдено" : "Нет чатов";
+                        horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    Rectangle { height: root.bottom-inset; }
+                }
+                // Only the expandable content scrolls with the rows.
+                Rectangle {
+                    y: root.fixed ? -list.viewport-y : 0px;
+                    height: root.header + root.exposed;
+                    width: parent.width;
+                    clip: true;
+
+                    Rectangle {
+                        y: root.header; height: root.exposed; clip: true;
+                        if root.stories-height > 0px: Rectangle {
+                            y: root.stories-height - root.extra; height: root.extra;
+                            Flickable {
+                                property <length> slot: min(122px, (root.width - 32px) / 3);
+                                y: 10px; height: 92px;
+                                viewport-height: self.height; viewport-width: max(self.width, (root.contacts.length + 1) * self.slot + 32px);
+                                Rectangle {
+                                    x: 16px; width: parent.slot;
+                                    Avatar { y: 4px; width: 56px; height: 56px; uid: 6; initials: root.initials; photo: root.my-photo; }
+                                    Rectangle {
+                                        x: parent.width / 2 + 11px; y: 42px; width: 20px; height: 20px;
+                                        border-radius: 10px; background: white; border-width: 1.5px; border-color: black;
+                                        Text { text: "+"; color: black; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
+                                    }
+                                    Text { y: 66px; width: parent.width - 6px; height: 18px; text: root.live ? "Мой профиль" : "Моя история"; font-size: 13px; color: white; horizontal-alignment: center; }
+                                    TouchArea { clicked => { root.story(); } }
+                                }
+                                for item[i] in root.contacts: Rectangle {
+                                    x: 16px + parent.slot * (i + 1); width: parent.slot;
+                                    Rectangle {
+                                        y: 0px; width: 64px; height: 64px; border-radius: 32px;
+                                        border-color: root.marker == #55D6F5 ? root.marker : #36dca2; border-width: 2px;
+                                        Avatar { width: 56px; height: 56px; uid: item.saved ? -1 : item.id; initials: item.initials; photo: item.photo; }
+                                    }
+                                    Text { y: 66px; width: parent.width - 6px; height: 18px; text: item.title; color: #eeeeef; font-size: 13px; horizontal-alignment: center; overflow: elide; }
+                                    TouchArea { clicked => { if root.live { root.open(item.id,item.title,item.unread_count); } else { root.story(); } } }
+                                }
+                            }
+                            Rectangle {
+                                x: root.side; y: 108px; width: parent.width - 2 * root.side;
+                                height: 42px; border-radius: 21px; background: #ffffff13;
+                                border-width: 1px; border-color: root.marker == #55D6F5 ? root.marker : Palette.rim;
+                                Image {
+                                    x: root.searching || root.query != "" ? 14px : parent.width / 2 - 37px;
+                                    width: 19px; height: 19px; source: @image-url("icons/search.svg"); colorize: Palette.secondary;
+                                }
+                                if !root.searching && root.query == "": Text {
+                                    x: parent.width / 2 - 13px; text: "Поиск"; color: Palette.secondary; font-size: 16px; vertical-alignment: center;
+                                }
+                                TouchArea { clicked => { search.focus(); root.searching = true; } }
+                                search := TextInput {
+                                    x: 44px; width: parent.width - 90px; height: 100%; color: white;
+                                    font-size: 16px; single-line: true; vertical-alignment: center;
+                                    text <=> root.query;
+                                    changed has-focus => { if self.has-focus { root.searching = true; } }
+                                }
+                                if root.searching || root.query != "": TouchArea {
+                                    x: parent.width - 44px; width: 44px;
+                                    Text { text: "×"; color: white; font-size: 25px; horizontal-alignment: center; vertical-alignment: center; }
+                                    clicked => { search.clear-focus(); root.reset-search(); }
+                                }
+                            }
+                            if root.extra > 160px: HorizontalLayout {
+                                y: 156px; height: 35px; spacing: 8px; alignment: center;
+                                for name[i] in ["Все", "Личные", "Группы"]: Rectangle {
+                                    width: 90px; border-radius: 17px; background: root.filter == i ? #224773 : #242426;
+                                    Text { text: name; color: white; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
+                                    TouchArea { clicked => { root.filter = i; root.filter-changed(i); } }
+                                }
+                            }
+                        }
+                        if root.archive-height > 0px && root.exposed > 0px: ChatRow {
+                            y: root.exposed - root.archive-height; width: parent.width;
+                            folder: true;
+                            entry: { title: "Архив чатов", preview: root.archive-preview, unread_count: root.archive-badge > 0 ? "" + root.archive-badge : "" };
+                            unread-titles: root.archive-unread;
+                            activate => { root.show-archive(true); }
+                        }
+                    }
+                }
+                if list.viewport-y < 0px: Rectangle {
+                    y: -list.viewport-y; height: root.header + (root.fixed ? root.exposed : 0px) + 24px;
+                    opacity: root.header-shade;
+                    background: @linear-gradient(180deg, #000000bf, #000000b8 55%, #00000000);
+                }
+                Rectangle {
+                    height: root.bottom-inset + 24px;
+                    y: -list.viewport-y + list.height - self.height;
+                    background: @linear-gradient(180deg, #00000000, #00000082 55%, #000000bc);
+                }
+                Rectangle {
+                    y: root.status-inset - list.viewport-y; height: root.header - root.status-inset;
+                    if !root.archive || root.editing: Pill {
+                        x: root.side; y: Metrics.action-top;
+                        width: root.editing ? 94px : Metrics.edit-width;
+                        label: root.editing ? "Готово" : "Изм."; marker: root.marker;
+                        tapped => { root.edit(!root.editing); }
+                    }
+                    if root.archive && !root.editing: BackButton {
+                        x: root.side; y: Metrics.action-top;
+                        tapped => { root.show-archive(false); }
+                    }
+                    if root.archive && !root.editing: Pill {
+                        x: parent.width - self.width - root.side; y: Metrics.action-top; width: Metrics.edit-width;
+                        label: "Изм."; marker: root.marker; tapped => { root.edit(true); }
+                    }
+                    heading := Rectangle {
+                        property <bool> connecting: root.connection != "" && !root.editing && !root.archive;
+                        property <bool> spinner: self.connecting && !root.compact;
+                        property <bool> mini: !self.connecting && root.width >= 335px && !root.expanded && !root.archive && root.selected-count == 0;
+                        property <length> stack: self.mini ? (root.width < 400px ? 42px : 68px) : 0px;
+                        property <length> available: max(0px,parent.width - 2*root.side - Metrics.edit-width - 2*Metrics.action-height - (Metrics.mobile ? 16px : 20px));
+                        width: self.spinner ? 44px : self.connecting ? self.available : self.stack + caption.preferred-width;
+                        x: self.connecting ? root.side + Metrics.edit-width + 4px + (self.available - self.width)/2 : max(root.editing ? 112px : 0px, (parent.width - self.width) / 2 - (!root.editing && !root.archive && root.width < 400px ? 10px : 0px));
+                        y: Metrics.action-top; height: Metrics.action-height;
+                        if heading.mini: Rectangle {
+                            x: 0px; width: heading.stack;
+                            for item[i] in root.contacts: Rectangle {
+                                visible: i < (root.width < 400px ? 2 : 3);
+                                x: i * (root.width < 400px ? 12px : 16px); width: root.width < 400px ? 25px : 32px;
+                                height: self.width; border-radius: self.width / 2; background: black;
+                                Avatar { width: parent.width - 3px; height: self.width; uid: item.saved ? -1 : item.id; initials: item.initials; photo: item.photo; }
+                            }
+                        }
+                        if heading.spinner: Image {
+                            width: 28px; height: 28px; source: @image-url("icons/connecting.svg");
+                            transform-rotation: mod(animation-tick() / 1ms,900) * 0.4deg;
+                        }
+                        caption := Text {
+                            visible: !heading.spinner;
+                            horizontal-alignment: center;
+                            x: heading.stack; width: heading.connecting ? heading.width : self.preferred-width;
+                            text: heading.connecting ? root.connection : root.selected-count > 0 ? "Выбрано " + root.selected-count : root.archive ? "Архив" : root.folder-title != "" ? "Папка" : "Чаты";
+                            color: white; font-size: heading.connecting ? clamp(heading.available/9,12px,18px) : 20px; font-weight: 700; vertical-alignment: center;
+                        }
+                        TouchArea { clicked => { root.expand(!root.expanded); } }
+                    }
+                    if !root.archive && !root.editing: RoundButton {
+                        x: parent.width - root.side - 2 * Metrics.action-height - (Metrics.mobile ? 8px : 12px); y: Metrics.action-top;
+                        marker: root.marker; icon: @image-url("icons/story.svg"); tapped => { root.story(); }
+                    }
+                    if !root.archive && !root.editing: RoundButton {
+                        x: parent.width - root.side - self.width; y: Metrics.action-top;
+                        marker: root.marker; icon: @image-url("icons/compose.svg"); primary: true;
+                        tapped => { root.compose(); }
+                    }
+                }
+            }
+        }
+    }
+    // Keep grips outside the Flickable so vertical drags are not intercepted.
+    if root.editing && !root.archive: Rectangle {
+        y: root.header; height: max(0px, list.height - self.y); clip: true;
+        for row[i] in root.items: TouchArea {
+            visible: row.pinned;
+            enabled: row.pinned;
+            x: parent.width - 53px; width: 53px;
+            y: list.viewport-y + ChatMetrics.row * i;
+            height: ChatMetrics.row;
+            mouse-cursor: grab;
+            Image {
+                width: 24px; height: 24px; source: @image-url("icons/grip.svg");
+                colorize: parent.pressed ? Palette.accent : #67676b;
+            }
+            if self.pressed: Rectangle {
+                x: 8px - root.width + 53px; width: root.width - 16px;
+                y: parent.mouse-y - parent.pressed-y;
+                height: ChatMetrics.row;
+                border-radius: 18px; background: #1c1c1ef5;
+                border-width: 1px; border-color: Palette.accent;
+                Text { x: 20px; width: parent.width - 65px; text: row.title; color: white;
+                    font-size: 18px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                Image { x: parent.width - 36px; width: 24px; height: 24px;
+                    source: @image-url("icons/grip.svg"); colorize: Palette.accent; }
+            }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.up {
+                    root.action(ChatAction.reorder, row.id, round((self.mouse-y - self.pressed-y) / ChatMetrics.row));
+                }
+            }
+        }
+    }
+
+    if root.editing: Rectangle {
+        x: root.side; width: parent.width - 2 * root.side;
+        y: parent.height - Metrics.toolbar-gap - 50px; height: 50px;
+        Pill {
+            x: 0px; width: root.width < 400px ? 132px : 158px;
+            label: root.selected-count == 0 ? "Прочитать все" : "Прочитать";
+            type-size: root.width < 400px ? 15px : 18px;
+            marker: root.marker; tapped => { root.finish(ChatAction.read); }
+        }
+        Pill {
+            x: (parent.width + (root.width < 400px ? 132px : 158px)) / 2 - (root.width < 400px ? 89px : 102px);
+            width: root.width < 400px ? 89px : 102px;
+            label: root.archive ? "Вернуть" : "В архив"; disabled: root.selected-count == 0;
+            type-size: root.width < 400px ? 15px : 18px;
+            marker: root.marker; tapped => { root.finish(ChatAction.archive); }
+        }
+        Pill {
+            x: parent.width - self.width; width: root.width < 400px ? 89px : 102px;
+            label: "Удалить"; disabled: root.selected-count == 0; destructive: true;
+            type-size: root.width < 400px ? 15px : 18px;
+            marker: root.marker; tapped => { root.confirming = true; }
+        }
+    }
+    if root.confirming || root.notice != "": Rectangle {
+        background: #000000aa;
+        TouchArea { clicked => { root.confirming = false; root.notice = ""; } }
+        Rectangle {
+            width: min(parent.width - 36px, 360px); height: 174px; border-radius: 30px; background: #202023;
+            TouchArea {}
+            VerticalLayout {
+                padding: 18px; spacing: 12px;
+                Text {
+                    text: root.confirming ? (root.live ? "Удалить историю выбранных чатов у себя в Telegram? Отменить это нельзя. Выбрано " : "Удалить из демосессии? ") + root.selected-count : root.notice;
+                    wrap: word-wrap; color: white; font-size: 18px; horizontal-alignment: center; vertical-alignment: center;
+                }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Pill { label: root.confirming ? "Отмена" : "Закрыть"; marker: root.marker; horizontal-stretch: 1;
+                        tapped => { root.confirming = false; root.notice = ""; } }
+                    if root.confirming: Pill { label: "Удалить"; destructive: true; marker: root.marker; horizontal-stretch: 1;
+                        tapped => { root.finish(ChatAction.delete); } }
+                }
+            }
+        }
+    }
+}

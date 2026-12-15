@@ -1,0 +1,60 @@
+import { Palette } from "theme.slint";
+
+export component SettingsRow inherits Rectangle {
+    in property <string> initials;
+    in property <string> title;
+    in property <string> preview;
+    in property <bool> divider;
+    callback activate;
+    height: 62px;
+    min-width: 0px;
+    if root.divider: Rectangle { x: 60px; y: 0px; width: parent.width - 60px; height: 1px; background: Palette.divider; }
+    Rectangle {
+        x: 16px; width: 30px; height: 30px; border-radius: 8px;
+        background: @linear-gradient(160deg, #51b5ff, #126ddd);
+        Text { text: root.initials; color: white; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    VerticalLayout {
+        x: 60px; width: parent.width - 76px;
+        alignment: center; spacing: 2px;
+        Text { text: root.title; color: white; font-size: 16px; font-weight: 600; overflow: elide; }
+        Text { text: root.preview; color: Palette.secondary; font-size: 13px; overflow: elide; }
+    }
+    TouchArea { clicked => { root.activate(); } }
+}
+
+export component ContactRow inherits Rectangle {
+    in property <string> initials;
+    in property <string> title;
+    in property <string> preview;
+    in property <string> trailing;
+    in property <color> name-color: #f4f4f7;
+    callback activate;
+    height: 64px;
+    min-width: 0px;
+    background: hit.has-hover ? #202024 : transparent;
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 12px;
+        Rectangle {
+            width: 44px; height: 44px; border-radius: 22px; background: #35465e;
+            Text { text: root.initials; color: white; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
+        }
+        VerticalLayout {
+            min-width: 0px;
+            horizontal-stretch: 1;
+            spacing: 3px;
+            Text { text: root.title; color: root.name-color; font-size: 16px; font-weight: 600; overflow: elide; }
+            Text { text: root.preview; color: #a1a1aa; font-size: 13px; overflow: elide; }
+            Rectangle { height: 1px; background: #2b2b30; }
+        }
+        Text { text: root.trailing; color: #9999a2; font-size: 12px; vertical-alignment: center; }
+    }
+    hit := TouchArea { clicked => { root.activate(); } }
+}
+
+export component CallRow inherits ContactRow {
+    in property <string> time;
+    trailing: root.time;
+    name-color: #e7f2ff;
+}

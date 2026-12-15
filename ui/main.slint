@@ -1,0 +1,888 @@
+import "fonts/InterRegular.ttf";
+import "fonts/InterSemiBold.ttf";
+import "fonts/InterBold.ttf";
+import { Viewer } from "viewer.slint";
+import { Telegram, TelegramPage } from "telegram.slint";
+import { Vault, Tile, Album } from "gallery.slint";
+export { Vault, Tile, Album, Telegram, Account, Pick }
+import { SettingsMenu } from "settings-menu.slint";
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { MainToolbar } from "toolbar.slint";
+import { SettingsRow, CallRow, ContactRow } from "rows.slint";
+import { Palette, GroupCard, Metrics } from "theme.slint";
+import { Account, ProfilePage } from "profile.slint";
+
+import { ChatsPage, ChatAction, ListItem, PreviewLayout, PreviewLines, Emoji, TitlePart } from "chats.slint";
+export { ChatAction, ListItem, PreviewLayout, PreviewLines, Emoji, TitlePart }
+
+import { Conversation, MessageItem, EditorKeys, Recorder, Pick, HistoryProbe, Timeline, ReadArea } from "conversation.slint";
+export { MessageItem, EditorKeys, Recorder, Metrics, HistoryProbe, Timeline, ReadArea }
+
+component GlassCircle inherits Rectangle {
+    in property <color> marker: #55D6F5;
+    in property <length> size: 42px;
+    in property <brush> fill-color: Palette.glass;
+    in property <string> label: "";
+    in property <length> label-size: 18px;
+    in property <color> label-color: #ffffff;
+    callback clicked <=> touch.clicked;
+
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: fill-color;
+    border-width: 1px;
+    border-color: marker;
+
+    touch := TouchArea {
+        width: 100%;
+        height: 100%;
+    }
+
+    Text {
+        text: root.label;
+        color: root.label-color;
+        font-size: root.label-size;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component GlassPill inherits Rectangle {
+    in property <color> marker: #55D6F5;
+    in property <brush> fill-color: Palette.glass;
+    in property <string> label: "";
+    in property <length> label-size: 13px;
+    in property <color> label-color: #ffffff;
+    callback clicked <=> touch.clicked;
+
+    border-radius: self.height / 2;
+    background: fill-color;
+    border-width: 1px;
+    border-color: marker;
+
+    touch := TouchArea {
+        width: 100%;
+        height: 100%;
+    }
+
+    Text {
+        text: root.label;
+        color: root.label-color;
+        font-size: root.label-size;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "SkitGram";
+    in-out property <length> caption-inset;
+    in-out property <bool> caption-zoom;
+    in-out property <int> caption-hover;
+    default-font-family: "Inter";
+    preferred-width: 400px;
+    preferred-height: 900px;
+    min-width: 360px;
+    min-height: 620px;
+    background: #000000;
+
+    in property <length> pane-breakpoint: 680px;
+    in-out property <bool> compact: true;
+    // Update after resize, without feeding layout constraints back into the OS window.
+    changed width => { root.compact = root.width < root.pane-breakpoint; }
+    changed pane-breakpoint => { root.compact = root.width < root.pane-breakpoint; }
+    in-out property <int> active-tab: 0;
+    in-out property <bool> detail-open: false;
+    in-out property <int> detail-kind: 0;
+    in-out property <int> chat-filter: 0;
+    in-out property <bool> chat-editing;
+    in-out property <int> selected-count;
+    in-out property <int> archived-count;
+    in-out property <string> archive-preview;
+    in-out property <string> archive-unread;
+    callback chat-action(ChatAction, int, int);
+    property <bool> archive-peek;
+    in-out property <bool> chat-list-expanded: false;
+    in-out property <bool> archive-open: false;
+    in-out property <int> settings-section: 0;
+    in-out property <int> active-chat-id: 1;
+    in-out property <int> popup-kind: 0;
+    in-out property <string> contact-initials;
+    in-out property <string> contact-query;
+    callback contact-search(string);
+    changed contact-query => { root.contact-search(root.contact-query); }
+    in-out property <string> search-query: "";
+    in-out property <bool> search-empty: false;
+    in-out property <[ListItem]> chat-items;
+    in-out property <[ListItem]> contact-items;
+    in-out property <[ListItem]> call-items;
+    in-out property <[ListItem]> settings-items;
+    in-out property <[MessageItem]> message-items;
+    in-out property <string> active-title: "";
+    in-out property <string> active-unread-count: "";
+    in-out property <string> popup-title: "";
+    in-out property <string> draft: "";
+    in-out property <string> engine-label;
+    in-out property <string> status: "Демо-режим · аккаунт не подключён";
+
+    in property <bool> glass-review;
+    property <color> glass-marker: root.glass-review ? #55D6F5 : Palette.rim;
+    in-out property <Account> account: { first: "Я", last: "", handle: "@skitgram_user", birthday: "", bio: "Пользуюсь SkitGram", tint: 0 };
+    in-out property <string> profile-initials: "Я";
+    in-out property <bool> editing-profile;
+    changed account => { root.name-changed(root.account.first); }
+    callback name-changed(string);
+    in-out property <string> settings-title;
+    in-out property <int> contact-id;
+    in-out property <string> chat-initials;
+    property <length> master-width: root.compact ? frame.width : (Metrics.mobile ? min(340px, frame.width * 0.41) : 360px);
+    // Scroll past the floating bar without shortening any viewport.
+    property <length> list-inset: Metrics.toolbar-height + Metrics.toolbar-gap + 12px;
+    property <int> shown-section: root.detail-open ? root.settings-section : 0;
+    property <bool> show-master: !root.compact || !root.detail-open;
+    property <bool> show-toolbar: !root.compact || (!root.detail-open && root.active-tab != 3 && !root.editing-profile);
+    in-out property <int> profile-origin: 2;
+
+    callback select-tab(int);
+    callback open-chat(int, string, string);
+    callback open-contact(int, string);
+    callback open-contact-picker;
+    callback open-settings(int, string);
+    callback search-changed(string);
+    callback chat-filter-changed(int);
+    callback archive-changed(bool);
+    callback go-back;
+    callback send-message(string, int);
+    changed active-chat-id => { Recorder.stop(false); }
+    changed active-tab => { root.archive-peek = false; Recorder.stop(false); }
+    changed detail-open => { Recorder.stop(false); }
+
+
+    changed search-query => { root.search-changed(root.search-query); }
+
+    // Android may draw behind both system bars. IME and navigation insets overlap.
+    property <length> keyboard-overlap: root.virtual-keyboard-size.height > 0px
+        ? max(0px, root.height - root.virtual-keyboard-position.y) : 0px;
+    // Android usually consumes Back itself and reports only the final IME inset.
+    property <bool> keyboard-visible: Metrics.mobile && root.virtual-keyboard-size.height > 0px;
+    changed keyboard-visible => {
+        if root.keyboard-visible {ime-close.stop();} else {ime-close.restart();}
+    }
+    ime-close := Timer {interval:130ms;running:false;triggered=>{
+        self.stop();
+        if !root.keyboard-visible && Telegram.opened { root.dismiss-input(); }
+        else if !root.keyboard-visible && root.active-tab == 0 && root.popup-kind == 0
+            && (!root.compact || root.detail-open) {
+            root.dismiss-input();
+        }
+    }}
+    property <bool> can-pop: Telegram.available ? (Telegram.ready && (Telegram.tab != 0 || Telegram.selected != 0 || Telegram.expanded || Telegram.archive || Telegram.chat-edit || Telegram.picker || Telegram.folder-title != "")) : root.popup-kind != 0 || root.editing-profile || root.chat-editing
+        || root.detail-open || root.active-tab != 0 || root.chat-list-expanded || root.archive-peek || root.archive-open;
+    forward-focus: frame;
+    // Unfocus the TextInput while it still exists so Android can dismiss the IME.
+    public function dismiss-input() { frame.focus(); }
+    // Extend only the chat pane's background into the transparent status bar.
+    frame := FocusScope {
+        x: root.safe-area-insets.left;
+        y: root.safe-area-insets.top + root.caption-inset;
+        width: max(0px, root.width - self.x - root.safe-area-insets.right);
+        height: max(0px, root.height - self.y - max(root.safe-area-insets.bottom, root.keyboard-overlap));
+        focus-on-click: false;
+        // Some keyboards pass Back to the app. Consume that press/release pair
+        // even if the keyboard finishes closing between the two events.
+        property <bool> dismissing-keyboard;
+        capture-key-pressed(event) => {
+            if Recorder.showing && event.text!=Key.Back && event.text!=Key.Escape {
+                if event.text==Key.LeftArrow && Recorder.position>0 {Recorder.viewer(99 + Recorder.position);}
+                if event.text==Key.RightArrow && Recorder.position + 1<Recorder.choices.length {Recorder.viewer(101 + Recorder.position);}
+                if event.text==" " {Recorder.viewer(7);}
+                return accept;
+            }
+            if event.text == Key.Back || event.text == Key.Escape {
+                if !event.repeat { self.dismissing-keyboard = root.keyboard-visible; }
+                if self.dismissing-keyboard || root.can-pop { return accept; }
+            }
+            return reject;
+        }
+        capture-key-released(event) => {
+            if event.text != Key.Back && event.text != Key.Escape { return reject; }
+            if self.dismissing-keyboard || root.keyboard-visible {
+                self.dismissing-keyboard = false;
+                root.dismiss-input();
+                return accept;
+            }
+            if !root.can-pop { return reject; }
+            frame.focus();
+            if Telegram.opened { Telegram.back(); }
+            else if root.popup-kind != 0 { root.go-back(); }
+            else if root.editing-profile { root.editing-profile = false; }
+            else if root.chat-editing {
+                root.chat-editing = false;
+                root.chat-action(ChatAction.clear, 0, 0);
+            }
+            else if root.detail-open { root.go-back(); }
+            else if root.active-tab == 3 { root.select-tab(root.profile-origin); }
+            else if root.active-tab != 0 { root.select-tab(0); }
+            else if root.chat-list-expanded {
+                root.chat-list-expanded = false;
+                root.search-query = "";
+                root.chat-filter = 0;
+                root.chat-filter-changed(0);
+            }
+            else if root.archive-peek { root.archive-peek = false; }
+            else if root.archive-open { root.archive-open = false; root.archive-changed(false); }
+            return accept;
+        }
+
+        if !Telegram.available: Rectangle {
+        // Explicit pane bounds isolate the native window from page layout constraints.
+        // Keep the list and its Flickable alive behind a compact conversation.
+        if (root.show-master || root.active-tab == 0): Rectangle {
+            visible: root.show-master;
+            x: 0px;
+            y: 0px;
+            width: root.master-width;
+            height: parent.height;
+            clip: true;
+            background: Palette.canvas;
+            border-width: 0px;
+
+            if root.active-tab == 0: ChatsPage {
+                width: 100%; height: 100%;
+                items: root.chat-items;
+                contacts: root.contact-items;
+                active-id: !root.compact && root.detail-open ? root.active-chat-id : 0;
+                selected-count: root.selected-count;
+                archive-count: root.archived-count;
+                archive-preview: root.archive-preview;
+                archive-unread: root.archive-unread;
+                initials: root.profile-initials;
+                marker: root.glass-marker;
+                bottom-inset: root.list-inset;
+                expanded <=> root.chat-list-expanded;
+                archive-peek <=> root.archive-peek;
+                editing <=> root.chat-editing;
+                archive <=> root.archive-open;
+                query <=> root.search-query;
+                filter <=> root.chat-filter;
+                open(id, title, unread) => { root.open-chat(id, title, unread); }
+                compose => { root.open-contact-picker(); }
+                action(kind, id, delta) => { root.chat-action(kind, id, delta); }
+                archive-changed(value) => { root.archive-changed(value); }
+                filter-changed(value) => { root.chat-filter-changed(value); }
+            }
+
+            if root.active-tab != 0: VerticalLayout {
+                width: 100%; height: 100%;
+                padding-left: 12px; padding-right: 12px;
+                padding-top: 10px;
+                min-width: 0px;
+                // ===================== CALLS TAB =====================
+                if (root.active-tab == 1): VerticalLayout {
+                    vertical-stretch: 1;
+                    min-width: 0px;
+                    spacing: 10px;
+
+                    HorizontalLayout {
+                        height: 44px;
+                        spacing: 8px;
+                        min-width: 0px;
+                        Rectangle { horizontal-stretch: 1; }
+                        Text {
+                            text: "Звонки";
+                            color: #ffffff;
+                            font-size: 30px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                            horizontal-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        GlassCircle {
+                            size: 36px;
+                            marker: root.glass-marker;
+                            fill-color: #1c1c1f;
+                            label: "+";
+                            label-size: 18px;
+                            label-color: #ffffff;
+                            clicked => { root.status = "Новый звонок будет добавлен позже"; }
+                        }
+                    }
+
+                    Rectangle {
+                        height: 40px;
+                        border-radius: 20px;
+                        background: #1b1b1e;
+                        border-width: 1px;
+                        border-color: root.glass-marker;
+                        min-width: 0px;
+                        horizontal-stretch: 1;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Image { width: 17px; height: 17px; source: @image-url("icons/search.svg"); colorize: #9999a2; }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                clip: true;
+                                LineEdit {
+                                    width: 100%;
+                                    height: 38px;
+                                    text <=> root.search-query;
+                                    placeholder-text: "Поиск";
+                                }
+                            }
+                        }
+                    }
+
+                    Flickable {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        viewport-width: self.width;
+                        viewport-height: calls-content.preferred-height;
+                        calls-content := VerticalLayout {
+                            width: parent.width;
+                            spacing: 0px;
+                            for entry in root.call-items: CallRow {
+                                initials: entry.initials;
+                                title: entry.title;
+                                preview: entry.preview;
+                                time: entry.time;
+                                activate => { root.open-contact(entry.id, entry.title); }
+                            }
+                            if (root.search-empty): Rectangle {
+                                height: 60px;
+                                Text { text: "Ничего не найдено"; color: #8e8e93; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                            Rectangle { height: root.list-inset; }
+                        }
+                    }
+                }
+
+                if (!root.compact && (root.active-tab == 2 || root.active-tab == 3)): VerticalLayout {
+                    min-width: 0px;
+                    vertical-stretch: 1;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        height: Metrics.action-height;
+                        Text {
+                            text: root.active-tab == 2 ? "Настройки" : "Другие настройки";
+                            color: white; font-size: 26px; font-weight: 700;
+                            vertical-alignment: center; horizontal-stretch: 1;
+                        }
+                        if root.active-tab == 2: GlassPill {
+                            width: Metrics.edit-width; height: Metrics.action-height;
+                            marker: root.glass-marker; fill-color: #242426;
+                            label: "Изм."; label-size: 19px; label-color: white;
+                            clicked => { root.select-tab(3); root.editing-profile = true; }
+                        }
+                    }
+                    Flickable {
+                        viewport-width: self.width;
+                        viewport-height: sidebar.preferred-height;
+                        vertical-stretch: 1; min-height: 0px;
+                        sidebar := VerticalLayout {
+                            width: parent.width;
+                            padding-bottom: root.list-inset;
+                            spacing: 18px;
+                            if root.active-tab == 2: GroupCard {
+                                height: 80px;
+                                Rectangle {
+                                    x: 14px; width: 54px; height: 54px; border-radius: 27px;
+                                    background: @linear-gradient(155deg, [#6cc7ff,#ffa271,#b890ff,#6be4bd][root.account.tint], [#265bcb,#ed4549,#6b42dc,#008a82][root.account.tint]);
+                                    Text { text: root.profile-initials; font-size: 24px; color: white; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                VerticalLayout {
+                                    x: 82px; width: parent.width - 118px; spacing: 3px; alignment: center;
+                                    Text { text: root.account.first + " " + root.account.last; font-size: 18px; font-weight: 600; color: white; overflow: elide; }
+                                    Text { text: root.account.handle; font-size: 14px; color: Palette.secondary; overflow: elide; }
+                                }
+                                Text { x: parent.width - 28px; text: "›"; color: Palette.secondary; font-size: 24px; vertical-alignment: center; }
+                                TouchArea { clicked => { root.select-tab(3); } }
+                            }
+                            SettingsMenu {
+                                show-profile: false;
+                                section: root.active-tab == 2 ? root.shown-section : -1;
+                                select(tab) => { root.select-tab(tab); }
+                                saved => { root.open-chat(-1, "Избранное", ""); }
+                                settings(id, title) => { root.open-settings(id, title); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ===================== DETAIL / CONTENT PANEL =====================
+        if (!root.compact || root.detail-open): Rectangle {
+            x: root.compact ? 0px : root.master-width;
+            y: 0px;
+            width: parent.width - self.x;
+            height: parent.height;
+            clip: true;
+            background: Palette.canvas;
+            border-width: 0px;
+
+            // ---------- CONVERSATION (active tab 0) ----------
+            if (root.active-tab == 0 && root.active-chat-id == 0): Text {
+                text: "Выберите чат"; color: Palette.secondary; font-size: 18px;
+                vertical-alignment: center; horizontal-alignment: center;
+            }
+            if (root.active-tab == 0 && root.active-chat-id != 0): Conversation {
+                width: 100%; height: 100%;
+                items: root.message-items;
+                title: root.active-title;
+                chat-id: root.active-chat-id;
+                initials: root.chat-initials;
+                unread: root.active-unread-count;
+                compact: root.compact;
+                sidebar: root.compact ? 0px : root.master-width;
+                marker: root.glass-marker;
+                draft <=> root.draft;
+                back => { root.go-back(); }
+                send(text) => { root.send-message(text, 0); }
+                profile => {
+                    if root.active-chat-id == -1 { root.select-tab(3); }
+                    else { root.open-contact(root.active-chat-id, root.active-title); }
+                }
+            }
+
+            // ---------- CALLS (active tab 1) ----------
+            if (root.active-tab == 1): VerticalLayout {
+                width: 100%;
+                height: 100%;
+                padding-left: root.compact ? 12px : 20px;
+                padding-right: root.compact ? 12px : 20px;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                spacing: 12px;
+                min-width: 0px;
+
+                HorizontalLayout {
+                    height: 44px;
+                    spacing: 8px;
+                    Text { text: "История звонков"; color: #f4f4f8; font-size: 22px; font-weight: 700; vertical-alignment: center; }
+                }
+                Rectangle { height: 1px; background: Palette.divider; }
+                VerticalLayout {
+                    vertical-stretch: 1;
+                    alignment: center;
+                    spacing: 10px;
+                    HorizontalLayout { alignment: center; Rectangle {
+                        width: 64px; height: 64px; border-radius: 32px;
+                        background: #1a1a1d; border-width: 1px; border-color: root.glass-marker;
+                        Text { text: "☎"; color: #d6d6db; font-size: 28px; horizontal-alignment: center; vertical-alignment: center; }
+                    } }
+                    Text { text: "Звонки"; color: #f4f4f8; font-size: 20px; horizontal-alignment: center; }
+                    Text { text: "Звонки и фильтры появятся после подключения."; color: #8e8e93; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+                }
+            }
+
+            // ---------- SETTINGS (active tab 2) ----------
+            if (root.active-tab == 2): VerticalLayout {
+                width: 100%;
+                height: 100%;
+                padding-left: root.compact ? 12px : 20px;
+                padding-right: root.compact ? 12px : 20px;
+                padding-top: 14px;
+                padding-bottom: 14px;
+                spacing: 12px;
+                min-width: 0px;
+
+                HorizontalLayout {
+                    height: 44px;
+                    spacing: 8px;
+                    min-width: 0px;
+
+                    if (root.compact && root.detail-open): GlassCircle {
+                        size: 36px;
+                        marker: root.glass-marker;
+                        fill-color: #1c1c1f;
+                        label: "<";
+                        label-size: 20px;
+                        label-color: #ffffff;
+                        clicked => { root.go-back(); }
+                    }
+
+                    Text {
+                        text: root.detail-open ? root.settings-title : "Оформление";
+                        color: #f4f4f8;
+                        font-size: 22px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+
+                Rectangle { height: 1px; background: Palette.divider; }
+
+                Flickable {
+                    vertical-stretch: 1;
+                    min-height: 0px;
+                    viewport-width: self.width;
+                    viewport-height: settings-detail-content.preferred-height;
+
+                    settings-detail-content := VerticalLayout {
+                        width: min(parent.width, 620px);
+                        x: (parent.width - self.width) / 2;
+                        spacing: 10px;
+
+                        if (root.shown-section == 0): VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Персонализируйте внешний вид SkitGram."; color: #a7b3c2; font-size: 13px; wrap: word-wrap; }
+                            Text { text: "ЦВЕТОВАЯ ТЕМА"; color: #8e9daf; font-size: 10px; }
+                            HorizontalLayout {
+                                height: 54px; spacing: 8px;
+                                GlassPill { marker: root.glass-marker; fill-color: #1c1c1f; label: "Тёмная"; label-size: 14px; horizontal-stretch: 1; clicked => { root.status = "Тёмная тема выбрана в демо"; } }
+                                GlassPill { marker: root.glass-marker; fill-color: #1c1c1f; label: "Светлая"; label-size: 14px; horizontal-stretch: 1; clicked => { root.status = "Светлая тема будет добавлена позже"; } }
+                                GlassPill { marker: root.glass-marker; fill-color: #1c1c1f; label: "Система"; label-size: 14px; horizontal-stretch: 1; clicked => { root.status = "Системная тема будет добавлена позже"; } }
+                            }
+                            Text { text: "РАЗМЕР ТЕКСТА"; color: #8e9daf; font-size: 10px; }
+                            HorizontalLayout {
+                                height: 48px; spacing: 8px;
+                                GlassPill { width: 64px; marker: root.glass-marker; fill-color: #1c1c1f; label: "A−"; label-size: 16px; clicked => { root.status = "Размер текста: компактный (демо)"; } }
+                                Rectangle { horizontal-stretch: 1; border-radius: 14px; background: #1a1a1d; border-width: 1px; border-color: Palette.divider; Text { text: "Стандартный"; color: #d8e1eb; horizontal-alignment: center; vertical-alignment: center; } }
+                                GlassPill { width: 64px; marker: root.glass-marker; fill-color: #1c1c1f; label: "A+"; label-size: 16px; clicked => { root.status = "Размер текста: увеличенный (демо)"; } }
+                            }
+                        }
+                        if (root.shown-section == 1): VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Группируйте переписки по собственным правилам."; color: #a7b3c2; font-size: 13px; wrap: word-wrap; }
+                            GroupCard {
+                                height: 186px;
+                                VerticalLayout {
+                                    SettingsRow { divider: false; initials: "A"; title: "Все чаты"; preview: "Все переписки и каналы"; }
+                                    SettingsRow { divider: true; initials: "P"; title: "Личные"; preview: "Личные диалоги"; }
+                                    SettingsRow { divider: true; initials: "G"; title: "Группы"; preview: "Групповые чаты"; }
+                                }
+                            }
+                            GlassPill { height: 42px; marker: root.glass-marker; fill-color: #1c1c1f; label: "+  Создать папку"; label-size: 14px; clicked => { root.status = "Создание папок появится после подключения хранилища настроек"; } }
+                        }
+                        if (root.shown-section == 2): VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Управляйте тем, как SkitGram сообщает о новых событиях."; color: #a7b3c2; font-size: 13px; wrap: word-wrap; }
+                            GroupCard {
+                                height: 186px;
+                                VerticalLayout {
+                                    SettingsRow { divider: false; initials: "Ч"; title: "Сообщения"; preview: "Звук и вибрация · демо-переключатель"; activate => { root.status = "Настройка уведомлений пока демонстрационная"; } }
+                                    SettingsRow { divider: true; initials: "Г"; title: "Группы"; preview: "Отдельные настройки групп"; activate => { root.status = "Настройка групповых уведомлений пока демонстрационная"; } }
+                                    SettingsRow { divider: true; initials: "П"; title: "Предпросмотр текста"; preview: "Показывать текст в уведомлении"; activate => { root.status = "Предпросмотр текста переключён только в демо"; } }
+                                }
+                            }
+                        }
+                        if (root.shown-section == 3): VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Защитите аккаунт и выберите, какие данные видны другим."; color: #a7b3c2; font-size: 13px; wrap: word-wrap; }
+                            GroupCard {
+                                height: 186px;
+                                VerticalLayout {
+                                    SettingsRow { divider: false; initials: "Н"; title: "Номер телефона"; preview: "Кто может видеть номер"; }
+                                    SettingsRow { divider: true; initials: "С"; title: "Последняя активность"; preview: "Время последнего посещения"; }
+                                    SettingsRow { divider: true; initials: "А"; title: "Активные сеансы"; preview: "Устройства и завершение сеансов"; }
+                                }
+                            }
+                            Text { text: "Изменения станут активны после подключения аккаунта."; color: #8e9daf; font-size: 12px; wrap: word-wrap; }
+                        }
+                        if (root.shown-section == 4): VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Управление загрузками и локальным хранилищем."; color: #a7b3c2; font-size: 13px; wrap: word-wrap; }
+                            GroupCard {
+                                height: 124px;
+                                VerticalLayout {
+                                    SettingsRow { divider: false; initials: "А"; title: "Автозагрузка медиа"; preview: "Wi-Fi · мобильная сеть · файлы"; }
+                                    SettingsRow { divider: true; initials: "К"; title: "Использование хранилища"; preview: "Кэш и временные файлы"; }
+                                }
+                            }
+                            GlassPill { height: 42px; marker: root.glass-marker; fill-color: #1c1c1f; label: "Очистить демо-кэш"; label-size: 14px; clicked => { root.status = "Демо-кэш пуст — данные не удалялись"; } }
+                        }
+                        if (root.shown-section == 5): VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Здесь будут показаны активные сеансы аккаунта."; color: #a7b3c2; font-size: 13px; wrap: word-wrap; }
+                            GroupCard {
+                                height: 62px;
+                                VerticalLayout {
+                                    SettingsRow { divider: false; initials: "W"; title: "Это устройство"; preview: "SkitGram · текущий сеанс"; }
+                                }
+                            }
+                            Text { text: "Подключите Telegram, чтобы управлять устройствами."; color: #8e9daf; font-size: 12px; wrap: word-wrap; }
+                        }
+                        if (root.shown-section == 6): VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Язык интерфейса"; color: #a7b3c2; font-size: 13px; }
+                            GroupCard {
+                                height: 124px;
+                                VerticalLayout {
+                                    SettingsRow { divider: false; initials: "Р"; title: "Русский"; preview: "Текущий язык · выбран"; }
+                                    SettingsRow { divider: true; initials: "E"; title: "English"; preview: "Дополнительный язык будет добавлен позже"; }
+                                }
+                            }
+                        }
+                        if (root.shown-section == 7): VerticalLayout {
+                            spacing: 10px;
+                            Text { text: "Будущие функции аккаунта и подарков."; color: #a7b3c2; font-size: 13px; wrap: word-wrap; }
+                            GroupCard {
+                                height: 124px;
+                                VerticalLayout {
+                                    SettingsRow { divider: false; initials: "P"; title: "Telegram Premium"; preview: "Статус аккаунта появится после входа"; }
+                                    SettingsRow { divider: true; initials: "G"; title: "Подарки"; preview: "Каталог подарков — будущий экран"; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (root.detail-open): Text {
+                    text: root.status;
+                    height: 18px;
+                    color: #8292a5;
+                    font-size: 10px;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+        }
+
+        // Keep a single editor instance across width changes.
+        if (root.active-tab == 3 || ((root.compact || root.editing-profile) && root.active-tab == 2 && !root.detail-open)): ProfilePage {
+            x: root.compact ? 0px : root.master-width;
+            y: 0px;
+            width: parent.width - self.x;
+            height: parent.height;
+            bottom-inset: root.compact && root.show-toolbar ? root.list-inset : 0px;
+            saved => { root.open-chat(-1, "Избранное", ""); }
+            engine-label: root.engine-label;
+            overview: root.active-tab == 2;
+            back => { root.select-tab(root.profile-origin); }
+            account <=> root.account;
+            initials: root.profile-initials;
+            editing <=> root.editing-profile;
+            dismiss-input => { root.dismiss-input(); }
+            marker: root.glass-marker;
+            select(tab) => { root.select-tab(tab); }
+            settings(id, title) => { root.open-settings(id, title); }
+        }
+
+        if (root.show-toolbar && !root.chat-editing): MainToolbar {
+            x: (root.master-width - self.width) / 2;
+            y: parent.height - self.height - Metrics.toolbar-gap;
+            width: min(440px, root.master-width - (Metrics.mobile ? 24px : 40px));
+            active-tab: root.active-tab;
+            unread: root.active-unread-count;
+            marker: root.glass-marker;
+            select(index) => { root.select-tab(index); }
+        }
+
+        // ===================== POPUP OVERLAY (contact picker / contact profile) =====================
+        if (root.popup-kind == 2 || root.popup-kind == 3): Rectangle {
+            x: 0px;
+            y: 0px;
+            width: 100%;
+            height: 100%;
+            z: 100;
+            background: root.compact ? #000000 : #000000b0;
+
+            Rectangle {
+                width: 100%;
+                height: 100%;
+                background: transparent;
+                TouchArea { width: 100%; height: 100%; clicked => { root.go-back(); } }
+            }
+
+            Rectangle {
+                width: root.compact ? parent.width : min(480px, parent.width - 80px);
+                height: root.compact ? parent.height : min(720px, parent.height - 60px);
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                border-radius: root.compact ? 0px : 24px;
+                background: #141416;
+                border-width: root.compact ? 0px : 1px;
+                border-color: #2f2f33;
+                clip: true;
+
+                // block click-through
+                TouchArea { width: 100%; height: 100%; }
+
+                VerticalLayout {
+                    padding: root.compact ? 14px : 20px;
+                    padding-top: root.compact ? 14px : 18px;
+                    spacing: 12px;
+                    min-width: 0px;
+
+                    HorizontalLayout {
+                        height: 44px;
+                        spacing: 10px;
+                        min-width: 0px;
+
+                        GlassCircle {
+                            size: 40px;
+                            marker: root.glass-marker;
+                            fill-color: #1c1c1f;
+                            label: root.compact ? "<" : "×";
+                            label-size: 20px;
+                            label-color: #ffffff;
+                            clicked => { root.go-back(); }
+                        }
+
+                        Text {
+                            text: root.popup-title;
+                            color: #f3f3f7;
+                            font-size: 20px;
+                            font-weight: 700;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                    }
+
+                    Rectangle { height: 1px; background: Palette.divider; }
+
+                    if (root.popup-kind == 3): Rectangle {
+                        height: 42px;
+                        border-radius: 21px;
+                        background: #1b1b1e;
+                        border-width: 1px;
+                        border-color: root.glass-marker;
+                        min-width: 0px;
+                        HorizontalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            spacing: 8px;
+                            Image { width: 17px; height: 17px; source: @image-url("icons/search.svg"); colorize: #9999a2; }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                min-width: 0px;
+                                clip: true;
+                                LineEdit {
+                                    width: 100%;
+                                    height: 40px;
+                                    text <=> root.contact-query;
+                                    placeholder-text: "Поиск контактов";
+                                }
+                            }
+                        }
+                    }
+
+                    if (root.popup-kind == 3): Flickable {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        viewport-width: self.width;
+                        viewport-height: popup-contacts-content.preferred-height;
+                        popup-contacts-content := VerticalLayout {
+                            width: parent.width;
+                            spacing: 0px;
+                            for entry in root.contact-items: ContactRow {
+                                initials: entry.initials;
+                                title: entry.title;
+                                preview: entry.preview;
+                                activate => { root.open-contact(entry.id, entry.title); }
+                            }
+                            if (root.contact-items.length == 0): Rectangle {
+                                height: 50px;
+                                Text { text: "Контакты не найдены"; color: #8e8e93; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                    }
+
+                    if (root.popup-kind == 2): Flickable {
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        viewport-width: self.width;
+                        viewport-height: contact-profile-content.preferred-height;
+                        contact-profile-content := VerticalLayout {
+                            width: parent.width;
+                            spacing: 14px;
+                            padding-top: 8px;
+                            alignment: start;
+
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 120px;
+                                    height: 120px;
+                                    border-radius: 60px;
+                                    background: #2f2f33;
+                                    Text { text: root.contact-initials; color: #ffffff; font-size: 40px; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                            }
+                            Text { text: root.popup-title; color: #f4f4f8; font-size: 28px; font-weight: 700; horizontal-alignment: center; }
+                            Text { text: "в сети · демо-данные"; color: Palette.accent; font-size: 14px; horizontal-alignment: center; }
+
+                            Rectangle {
+                                border-radius: 16px;
+                                background: #171719;
+                                border-width: 1px;
+                                border-color: Palette.divider;
+                                min-width: 0px;
+                                VerticalLayout {
+                                    padding: 16px;
+                                    spacing: 8px;
+                                    Text { text: "Имя пользователя"; color: #8e8e93; font-size: 12px; }
+                                    Text { text: "@username"; color: #ffffff; font-size: 16px; }
+                                    Rectangle { height: 1px; background: Palette.divider; }
+                                    Text { text: "О себе"; color: #8e8e93; font-size: 12px; }
+                                    Text { text: "Профиль и общие медиа будут загружаться из данных аккаунта."; color: #d6d6db; font-size: 14px; wrap: word-wrap; }
+                                }
+                            }
+
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 10px;
+                                GlassPill {
+                                    width: 200px;
+                                    height: 44px;
+                                    marker: root.glass-marker;
+                                    fill-color: #1c1c1f;
+                                    label: "Написать сообщение";
+                                    label-size: 15px;
+                                    label-color: #ffffff;
+                                    clicked => { root.open-chat(root.contact-id, root.popup-title, ""); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        }
+        if Telegram.available: TelegramPage {
+            keyboard-visible: root.keyboard-visible;
+            navigation-inset: Metrics.mobile && !root.keyboard-visible ? root.safe-area-insets.bottom : 0px;
+            status-inset: Metrics.mobile ? root.safe-area-insets.top : root.caption-inset; compact: root.compact; master: root.master-width; width: parent.width; height: parent.height; }
+    }
+    if Recorder.showing: Viewer {
+        width:parent.width;height:parent.height;
+        top:Metrics.mobile ? root.safe-area-insets.top : root.caption-inset;
+        bottom:Metrics.mobile ? root.safe-area-insets.bottom : 0px;
+    }
+    // Paint only. DWM retains the actual hit targets and Snap menu.
+    if root.caption-inset > 0px: Rectangle {
+        width: 138px; height: 30px; x: parent.width - self.width; y: 0px;
+        background: transparent;
+        for code[i] in [8,9,20]: Rectangle {
+            width: 46px; height: parent.height; x: i * 46px;
+            background: root.caption-hover == code ? (code == 20 ? #c42b1c : #ffffff26) : transparent;
+            animate background { duration: 85ms; }
+            if code == 8: Rectangle { width: 10px; height: 1px; background: white; }
+            if code == 9: Rectangle {
+                width: 10px; height: 10px;
+                if root.caption-zoom: Rectangle {
+                    width: 8px; height: 8px; x: 2px; y: 0px;
+                    border-color: white; border-width: 1px; border-radius: 1px;
+                }
+                Rectangle {
+                    x: 0px; y: root.caption-zoom ? 2px : 0px;
+                    width: root.caption-zoom ? 8px : 10px; height: self.width;
+                    border-color: white; border-width: 1px; border-radius: 1px;
+                    background: root.caption-zoom ? #202024 : transparent;
+                }
+            }
+            if code == 20: Rectangle {
+                width: 10px; height: 10px;
+                Path { width: 10px; height: 10px; stroke: white; stroke-width: 1px;
+                    commands: "M 0 0 L 10 10 M 10 0 L 0 10"; }
+            }
+        }
+    }
+}

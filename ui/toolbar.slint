@@ -1,0 +1,114 @@
+import { Palette, Metrics } from "theme.slint";
+
+component NavDestination inherits Rectangle {
+    in property <int> tab-index;
+    in property <int> active-tab;
+    in property <string> unread;
+    in property <string> label;
+    in property <color> marker: #55D6F5;
+    in property <bool> hovering;
+
+    property <bool> is-active: root.active-tab == root.tab-index;
+    min-width: 0px;
+    horizontal-stretch: 1;
+
+    height: Metrics.toolbar-height - 8px;
+    border-radius: self.height / 2;
+    background: transparent;
+    border-width: 1px;
+    border-color: root.marker == #55D6F5 ? root.marker : transparent;
+    transform-scale-x: root.hovering && Metrics.mobile ? 105% : 100%;
+    transform-scale-y: root.hovering && Metrics.mobile ? 105% : 100%;
+    animate transform-scale-x, transform-scale-y { duration: 145ms; easing: ease-out; }
+
+    Rectangle {
+        VerticalLayout {
+            padding-top: 4px;
+            padding-bottom: 4px;
+            spacing: 3px;
+            alignment: center;
+
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    width: Metrics.mobile ? 26px : 30px; height: self.width;
+                    Image {
+                        width: Metrics.mobile ? 26px : 30px; height: self.width;
+                        source: [@image-url("icons/chats.svg"), @image-url("icons/phone.svg"),
+                            @image-url("icons/gear.svg"), @image-url("icons/person.svg"), @image-url("icons/person.svg")][root.tab-index];
+                        colorize: root.is-active ? #409cff : #fafafa;
+                    }
+                    if (root.tab-index == 0 && root.unread != ""): Rectangle {
+                        x: Metrics.mobile ? 20px : 24px; y: -5px; height: 20px;
+                        width: max(20px, count.preferred-width + 8px);
+                        border-radius: 10px; background: #ff453a;
+                        count := Text { text: root.unread; color: white; font-size: Metrics.mobile ? 11px : 12px; font-weight: 700;
+                            horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+            }
+            Text {
+                text: root.label; wrap: no-wrap; overflow: elide;
+                color: root.is-active ? #409cff : #fafafa;
+                font-size: Metrics.mobile ? 11px : 12px; font-weight: 600;
+                horizontal-alignment: center;
+            }
+        }
+    }
+}
+
+export component MainToolbar inherits Rectangle {
+    in property <int> active-tab;
+    in property <string> unread;
+    in property <color> marker;
+    callback select(int);
+    height: Metrics.toolbar-height;
+    background: Palette.glass;
+    drop-shadow-color: #00000070;
+    drop-shadow-blur: 10px;
+    drop-shadow-offset-y: 3px;
+    border-radius: self.height / 2;
+    border-width: 1px;
+    border-color: root.marker == #55D6F5 ? root.marker : Palette.rim;
+    property <float> lift: touch.pressed ? 1 : 0;
+    animate lift { duration: 165ms; easing: ease-out; }
+    property <float> position: clamp((touch.mouse-x - 4px - root.slot/2)/(root.slot + 4px),0,3);
+    // Visual slots are independent of stable route ids.
+    property <[int]> routes: [4,1,0,2];
+    property <int> selected-slot: [2,1,3,3,0][root.active-tab];
+    property <int> destination: root.routes[round(root.position)];
+    // Keep both branches in pixels so an integer tab index cannot quantize the drag.
+    property <length> finger: root.position * (root.slot + 4px);
+    property <length> trail: root.finger;
+    animate trail { duration: 35ms; easing: ease-out; }
+    property <length> cursor: touch.pressed ? root.finger + clamp((root.trail - root.finger) * 0.12,-4px,4px) : root.selected-slot * (root.slot + 4px);
+    animate cursor { duration: touch.pressed ? 0ms : 175ms; easing: cubic-bezier(0.24,0.85,0.28,1); }
+    property <length> slot: (self.width - 20px) / 4;
+    Rectangle {
+        x: 4px + root.cursor - root.lift * 8px; y: 4px - root.lift * 8px;
+        width: root.slot + root.lift * 16px; height: root.height - 8px + root.lift * 16px;
+        border-radius: self.height / 2;
+        background: touch.pressed ? #62626ab8 : #0c0c0ede;
+        border-width: 1px; border-color: touch.pressed ? #ffffff55 : transparent;
+        animate background, border-color { duration: 140ms; }
+    }
+    for name[index] in ["Контакты", "Звонки", "Чаты", "Настройки"]: NavDestination {
+        x: 4px + index * (root.slot + 4px);
+        y: 4px;
+        width: root.slot;
+        tab-index: root.routes[index];
+        label: name;
+        unread: root.unread;
+        marker: root.marker;
+        active-tab: touch.pressed ? root.destination : root.active-tab;
+        hovering: touch.pressed && root.destination == root.routes[index];
+    }
+    touch := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left
+                && self.mouse-y >= -12px && self.mouse-y <= self.height + 12px {
+                root.select(root.destination);
+            }
+        }
+    }
+}

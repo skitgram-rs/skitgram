@@ -1,0 +1,99 @@
+import { Recorder } from "conversation.slint";
+import { GlassMenu } from "glass-menu.slint";
+import { GlassSurface, BackButton, Metrics } from "theme.slint";
+import { ChatScroll } from "chats.slint";
+component Round inherits GlassSurface {
+    in property<string> label;
+    callback tap;
+    radius:23px;width:46px;height:46px;
+    highlighted:hit.pressed;
+    Text {text:root.label;font-size:19px;color:white;horizontal-alignment:center;vertical-alignment:center;}
+    hit:=TouchArea {clicked=>{root.tap();}}
+}
+export component Viewer inherits Rectangle {
+    in property<length> top;
+    in property<length> bottom;
+    property<bool> animation:Recorder.current.kind==4;
+    property<bool> movie:Recorder.current.kind==2 || root.animation;
+    property<float> ratio:Recorder.current.media-ratio>0 ? Recorder.current.media-ratio/10000 : 1;
+    property<length> anchor:root.width - 40px;
+    property<bool> held;
+    background:#101115ee;
+
+    property<bool> ready;
+    init=>{root.ready=true;}
+    opacity:ready ? 1 : 0;
+    animate opacity {duration:170ms;}
+    Rectangle {
+        y:root.top + 61px;width:parent.width - (Metrics.mobile ? 0px : 124px);
+        height:max(0px,parent.height - self.y - footer.height - root.bottom - (root.movie ? 60px : 10px));
+        Image {
+            source:root.movie && Recorder.note-image.width>0 ? Recorder.note-image : Recorder.full;
+            width:root.movie ? min(parent.width,parent.height*root.ratio) : parent.width;
+            height:root.movie ? self.width/root.ratio : parent.height;
+            image-fit:root.movie ? ImageFit.fill : ImageFit.contain;
+        }
+    }
+    Timer {interval:465ms;running:Metrics.mobile && gesture.pressed && !root.held && abs(gesture.mouse-x - gesture.pressed-x)<10px && abs(gesture.mouse-y - gesture.pressed-y)<10px;
+        triggered=>{root.held=true;root.anchor=root.width/2;Recorder.menu=true;}
+    }
+    gesture:=TouchArea {
+        pointer-event(e)=>{
+            if e.kind==PointerEventKind.down {root.held=false;}
+            if e.kind==PointerEventKind.up {
+                if e.button==PointerEventButton.right {root.anchor=self.mouse-x;Recorder.menu=true;}
+                else if !root.held {
+                    if self.mouse-x - self.pressed-x>40px {if Recorder.position>0 {Recorder.viewer(99 + Recorder.position);}}
+                    else if self.pressed-x - self.mouse-x>40px {if Recorder.position + 1<Recorder.choices.length {Recorder.viewer(101 + Recorder.position);}}
+                    else if root.movie {Recorder.viewer(7);}
+                }
+            }
+        }
+    }
+    BackButton {x:14px;y:root.top + 9px;tapped=>{Recorder.viewer(0);}}
+    Round {x:parent.width - 60px;y:root.top + 9px;label:"•••";tap=>{root.anchor=self.x;Recorder.menu=true;}}
+    if !Metrics.mobile && Recorder.position>0: BackButton {x:10px;tapped=>{Recorder.viewer(99 + Recorder.position);}}
+    if !Metrics.mobile && Recorder.position + 1<Recorder.choices.length: BackButton {x:parent.width - self.width - 10px;next:true;tapped=>{Recorder.viewer(101 + Recorder.position);}}
+    Text {y:root.top + 9px;height:46px;width:parent.width - 136px;text:Recorder.loading!="" ? "Загрузка…" : (root.animation ? "GIF " : root.movie ? "Видео " : "Фото ") + (Recorder.position + 1) + " из " + Recorder.choices.length;color:white;horizontal-alignment:center;vertical-alignment:center;font-size:16px;font-weight:600;}
+    footer:=VerticalLayout {
+        width:min(660px,parent.width - 32px);height:self.preferred-height;y:parent.height - self.height - root.bottom - 15px;spacing:7px;
+        if Recorder.current.caption!="": ChatScroll {
+            height:min(86px,caption.preferred-height);viewport-width:self.width;viewport-height:caption.preferred-height;
+            caption:=Text {width:parent.width;text:Recorder.current.caption;wrap:word-wrap;horizontal-alignment:center;font-size:16px;color:white;}
+        }
+        Text {text:Recorder.credit;overflow:elide;font-size:14px;color:#ccc;horizontal-alignment:center;}
+    }
+    if root.movie: Rectangle {
+        width:min(parent.width - 32px,620px);height:46px;y:footer.y - 54px;
+        Round {x:root.animation ? (parent.width - self.width)/2 : 0px;label:Recorder.playing=="" || Recorder.note-paused ? "▶" : "Ⅱ";tap=>{Recorder.viewer(7);}}
+        if !root.animation: TouchArea {
+            x:60px;width:parent.width - 68px;height:46px;
+            Rectangle {height:4px;background:#ffffff50;border-radius:2px;
+                Rectangle {x:0px;width:parent.width*Recorder.fraction;background:white;}
+                Rectangle {x:parent.width*Recorder.fraction - 6px;width:12px;height:12px;border-radius:6px;background:white;}
+            }
+            clicked=>{Recorder.seek(clamp(self.mouse-x/self.width,0,1));}
+            moved=>{if self.pressed {Recorder.seek(clamp(self.mouse-x/self.width,0,1));}}
+        }
+    }
+    if Recorder.load-failed: GlassSurface {
+        width:min(248px,parent.width - 30px);height:44px;radius:22px;
+        y:max(root.top + 64px, footer.y - (root.movie ? 110px : 54px));
+        highlighted:retry.pressed;
+        Text {text:"Повторить загрузку";color:white;font-size:15px;horizontal-alignment:center;vertical-alignment:center;}
+        retry:=TouchArea {clicked=>{Recorder.viewer(8);}}
+    }
+    if Recorder.menu: GlassMenu {
+        anchor:root.anchor;top:root.top;bottom:root.bottom;
+        property<bool> save:Recorder.current.exportable && Recorder.original-ready;
+        labels:self.save ? ["Показать сообщение","Скопировать","Переслать","Удалить","Сохранить как…","Другие фото и видео"] : Recorder.current.exportable ? ["Показать сообщение","Переслать","Удалить","Другие фото и видео"] : ["Показать сообщение","Удалить","Другие фото и видео"];
+        danger:self.save ? 3 : Recorder.current.exportable ? 2 : 1;
+        choose(i)=>{Recorder.viewer(self.save ? [1,4,2,3,5,6][i] : Recorder.current.exportable ? [1,2,3,6][i] : [1,3,6][i]);}
+        close=>{Recorder.menu=false;}
+    }
+    if Recorder.album: GlassMenu {
+        anchor:root.width/2;top:root.top;bottom:root.bottom;labels:Recorder.choices;
+        choose(i)=>{Recorder.viewer(100 + i);}
+        close=>{Recorder.album=false;}
+    }
+}

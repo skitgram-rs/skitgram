@@ -1,0 +1,46 @@
+import { ChatScroll } from "chats.slint";
+import { GlassSurface } from "theme.slint";
+export component GlassMenu inherits Rectangle {
+    in property <[string]> labels;
+    in property <[image]> icons;
+    in property <int> danger:-1;
+    in property <int> split:-1;
+    in property <length> anchor;
+    in property <length> top;
+    in property <length> bottom;
+    callback choose(int);
+    callback close;
+    property <bool> ready;
+    init=>{root.ready=true;}
+    opacity:ready ? 1 : 0;
+    animate opacity {duration:125ms;}
+    background:#0004;
+    TouchArea {clicked=>{root.close();}}
+    GlassSurface {
+        x:clamp(root.anchor - self.width/2,26px,root.width - self.width - 26px);
+        width:min(304px,parent.width - 52px);
+        height:min(root.height - root.top - root.bottom - 24px,rows.preferred-height + 20px);
+        y:root.top + (root.height - root.top - root.bottom - self.height)/2 + (root.ready ? 0px : 18px);
+        animate y {duration:170ms;easing:ease-out;}
+        radius:32px;tint:#303136e8;highlighted:true;
+        TouchArea {}
+        ChatScroll {
+            y:10px;height:parent.height - 20px;viewport-width:self.width;viewport-height:rows.preferred-height;
+            rows:=VerticalLayout {
+                height:self.preferred-height;width:parent.width;
+                for name[i] in root.labels: Rectangle {
+                    height:max(56px,caption.preferred-height + 22px) + (i==root.split ? 10px : 0px);
+                    property <color> ink:i==root.danger ? #ff6159 : white;
+                    if i==root.split: Rectangle {x:18px;y:4px;width:parent.width - 36px;height:1px;background:#ffffff20;}
+                    Rectangle {
+                        y:i==root.split ? 10px : 0px;height:parent.height - self.y;
+                        background:hit.pressed ? #ffffff18 : transparent;
+                        if i<root.icons.length: Image {x:21px;width:22px;height:22px;source:root.icons[i];colorize:i==root.danger ? #ff6159 : white;}
+                        caption:=Text {x:i<root.icons.length ? 59px : 22px;width:parent.width - self.x - 12px;text:name;font-size:16px;font-weight:500;wrap:word-wrap;color:i==root.danger ? #ff6159 : white;vertical-alignment:center;}
+                        hit:=TouchArea {clicked=>{root.choose(i);}}
+                    }
+                }
+            }
+        }
+    }
+}

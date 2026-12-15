@@ -1,0 +1,58 @@
+import { Palette, GroupCard, Metrics } from "theme.slint";
+
+component MenuItem inherits Rectangle {
+    in property <string> title;
+    in property <image> icon;
+    in property <color> tint;
+    in property <bool> divider;
+    background: hit.pressed ? #ffffff12 : transparent;
+    callback tapped;
+    height: Metrics.menu-row;
+    Rectangle {
+        x: 18px; width: 34px; height: 34px; border-radius: 9px;
+        background: @linear-gradient(180deg, root.tint.brighter(0.22), root.tint);
+        Image { source: root.icon; width: 25px; height: 25px; }
+    }
+    Text {
+        x: 69px; width: parent.width - 106px; text: root.title; color: white;
+        font-size: Metrics.mobile ? 16px : parent.width < 350px ? 18px : 20px; font-weight: 500; vertical-alignment: center; overflow: elide;
+    }
+    Text { x: parent.width - 27px; text: "›"; font-size: 24px; color: #69696e; vertical-alignment: center; }
+    if root.divider: Rectangle {
+        x: 69px; y: 0px; width: parent.width - 69px; height: 1px; background: Palette.divider;
+    }
+    hit := TouchArea { clicked => { root.tapped(); } }
+}
+
+export component SettingsMenu inherits VerticalLayout {
+    in property <int> section: -1;
+    in property <bool> show-profile: true;
+    callback select(int);
+    callback saved;
+    callback settings(int, string);
+    spacing: Metrics.group-gap;
+    if root.show-profile: GroupCard {
+        height: Metrics.menu-row;
+        MenuItem { title: "Мой профиль"; icon: @image-url("icons/person.svg"); tint: #ff453a; tapped => { root.select(3); } }
+    }
+    GroupCard {
+        height: 4 * Metrics.menu-row;
+        VerticalLayout {
+            MenuItem { title: "Избранное"; icon: @image-url("icons/bookmark.svg"); tint: #0a84ff; tapped => { root.saved(); } }
+            MenuItem { title: "Недавние звонки"; divider: true; icon: @image-url("icons/phone.svg"); tint: #26be56; tapped => { root.select(1); } }
+            MenuItem { title: "Устройства"; icon: @image-url("icons/device.svg"); tint: #ff9f0a; divider: true; tapped => { root.settings(5, self.title); } }
+            MenuItem { title: "Папки с чатами"; icon: @image-url("icons/folder.svg"); tint: #38ace8; divider: true; tapped => { root.settings(1, self.title); } }
+        }
+    }
+    GroupCard {
+        height: 6 * Metrics.menu-row;
+        VerticalLayout {
+            MenuItem { title: "Уведомления и звуки"; icon: @image-url("icons/bell.svg"); tint: #ff453a; tapped => { root.settings(2, self.title); } }
+            MenuItem { title: "Конфиденциальность"; icon: @image-url("icons/lock.svg"); tint: #8e8e93; divider: true; tapped => { root.settings(3, self.title); } }
+            MenuItem { title: "Данные и память"; icon: @image-url("icons/data.svg"); tint: #32b65e; divider: true; tapped => { root.settings(4, self.title); } }
+            MenuItem { title: "Оформление"; icon: @image-url("icons/theme.svg"); tint: #0a84ff; divider: true; tapped => { root.settings(0, self.title); } }
+            MenuItem { title: "Язык"; icon: @image-url("icons/language.svg"); tint: #af52de; divider: true; tapped => { root.settings(6, self.title); } }
+            MenuItem { title: "Premium и подарки"; icon: @image-url("icons/star.svg"); tint: #8864ef; divider: true; tapped => { root.settings(7, self.title); } }
+        }
+    }
+}

@@ -1,0 +1,965 @@
+import { Avatar, ChatScroll, ColoredTitle, Emoji, TitlePart } from "chats.slint";
+import { GlassSurface, BackButton, Metrics, Palette } from "theme.slint";
+
+// Driven only by the synthetic history lab. No text or message identifiers.
+export global HistoryProbe {
+    in-out property<bool> active;
+    in-out property<int> pulse;
+    in-out property<length> delta;
+    in-out property<length> offset;
+    in-out property<length> extent;
+    in-out property<length> usable;
+    in-out property<int> mounted;
+    callback created();
+}
+export struct ReadArea {
+    chat:int, revision:int, top:length, h:length, w:length, font:int, scale:float,
+    tail:bool, shown:bool, locked:bool, group:bool, compact:bool, selecting:bool,
+    measurements:int, locate:string,
+}
+export global Timeline {
+    pure callback all(int)->[int];
+    callback viewport(ReadArea);
+    callback measure(int,string,length,length);
+    callback retry();
+    callback jump(string);
+    in-out property<bool> active;
+    in-out property<bool> tail:true;
+    in-out property<bool> blocked;
+    in-out property<[int]> indices;
+    in-out property<length> above;
+    in-out property<length> below;
+    in-out property<length> origin;
+    in-out property<length> aim: -1px;
+    in-out property<int> adjustment;
+    in-out property<int> measurements;
+}
+export global EditorKeys { callback shortcut(string) -> bool; }
+export struct MessageItem {
+    media-version:int, wave:string,file-size:string,listened:bool,exportable:bool,sent:string,
+    arriving:bool,
+    key: string, picked: bool,
+    author: string, letter: string, portrait: image, portrait_id: int,
+    reply_name: string, reply_text: string, reply-key:string,
+    caption: string, sticker: bool,
+    thumb: image,
+    thumb_id: int, media_ratio: int,
+    emoji: int, clip: int, kind:int, duration:int,
+    sender: string,
+    text: string,
+    time: string,
+    outgoing: bool,
+    show_sender: bool,
+    read_status: string,
+}
+export global Recorder {
+    callback seek(float);
+    callback viewer(int);
+    in-out property<bool> showing;
+    in-out property<bool> original-ready;
+    in-out property<bool> load-failed;
+    in-out property<bool> menu;
+    in-out property<bool> album;
+    in-out property<image> full;
+    in-out property<MessageItem> current;
+    in-out property<string> credit;
+    in-out property<int> position;
+    in-out property<[string]> choices;
+    pure callback waveform(string,int)->[float];
+    in-out property <string> locate;
+    in-out property <image> preview;
+    in-out property <bool> video: true;
+    in-out property <bool> busy;
+    in-out property <string> status;
+    callback start(bool);
+    callback stop(bool);
+    callback play(int);
+    callback open(string);
+
+    in-out property <string> playing;
+    in-out property <bool> note-paused;
+    in-out property <float> fraction;
+    in-out property <image> note-image;
+    callback pause;
+    in-out property <bool> paused;
+    in-out property <bool> locked;
+    in-out property <bool> once;
+    in-out property <bool> finishing;
+    in-out property <int> elapsed;
+    in-out property <int> serial;
+    in-out property <string> loading;
+}
+
+export global Pick {
+    in-out property <int> count;
+    in-out property <int> panel;
+    in-out property <int> target;
+    in-out property <string> destination;
+    in-out property <string> reply;
+    in-out property <string> snippet;
+    in-out property <string> reply-author;
+    in-out property <int> anchor: -1;
+    in-out property <int> endpoint: -1;
+    in-out property <length> pointer: -100px;
+    callback range(int,int);
+    callback hold(int);
+    in-out property <bool> held;
+    callback offset(float,float) -> int;
+    callback act(string) -> string;
+    public function reset() {
+        self.hold(-1);
+        self.anchor=-1; self.endpoint=-1; self.panel=0;
+        self.target=0; self.reply=""; self.snippet=""; self.reply-author="";
+        self.count=0;
+    }
+}
+
+
+component Surface inherits GlassSurface {
+    radius: min(self.height / 2, 25px);
+    drop-shadow-color: #00000044;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-blur: 6px;
+}
+
+component ReplyPreview inherits Rectangle {
+    in property <MessageItem> msg;
+    height: 43px; border-radius: 8px; background: #ffffff15; clip: true;
+    Rectangle { width: 3px; x: 0px; background: root.msg.outgoing ? #d1eaff : Palette.accent; }
+    Text { x: 9px; y: 3px; width: parent.width - 15px; height: 18px;
+        text: root.msg.reply_name; color: root.msg.outgoing ? white : #8acbff;
+        font-size: 14px; font-weight: 700; overflow: elide; }
+    Text { x: 9px; y: 21px; width: parent.width - 15px; height: 18px;
+        text: root.msg.reply_text == "" ? "…" : root.msg.reply_text;
+        color: white; font-size: 14px; overflow: elide; }
+}
+
+export component Bubble inherits Rectangle {
+    in property <MessageItem> msg;
+    in property <int> idx;
+    in property <bool> live;
+    property <bool> in-range: Pick.anchor>=0 && root.idx>=min(Pick.anchor,Pick.endpoint) && root.idx<=max(Pick.anchor,Pick.endpoint);
+    property <length> drag-position: Pick.pointer;
+    changed drag-position => {
+        if Pick.anchor >= 0 && root.drag-position >= self.y && root.drag-position < self.y + self.height {
+            Pick.endpoint=root.idx;
+        }
+    }
+    background: root.msg.picked || root.in-range ? #287ece44 : transparent;
+    in property <bool> joins-before;
+    in property <bool> joins-after;
+    in property <bool> compact;
+    in property <image> face;
+    in property <string> letter;
+    property <bool> file-card: root.msg.kind>=5;
+    property <bool> active-note:root.live && root.msg.key!="" && Recorder.playing==root.msg.key;
+    property <bool> running-note:root.active-note && !Recorder.note-paused;
+    property <bool> round-note: root.msg.kind==3;
+    property <bool> downloading: root.msg.key!="" && Recorder.loading==root.msg.key;
+    property <bool> media: !root.file-card && (root.msg.kind>0 || root.msg.thumb.width > 0 || root.msg.media_ratio > 0);
+    property <string> length-label: floor(root.msg.duration/60) + ":" + (mod(root.msg.duration,60)<10 ? "0" : "") + mod(root.msg.duration,60);
+    property<[TitlePart]> glyphs:root.bare && root.msg.emoji>=2 ? Emoji.parts(root.msg.text) : [];
+    property <bool> bare: root.msg.emoji > 0 && !root.media && !root.reply;
+    property <bool> right: root.compact && root.mine;
+    property <bool> mine: root.msg.outgoing;
+    in property <bool> group-chat: true;
+    property <bool> named: root.group-chat && root.msg.show_sender && !root.mine && !root.joins-before;
+    in property <int> text-offset;
+    property <length> type-size: (Metrics.mobile ? 17px : root.compact ? 20px : 17px) + root.text-offset * 1px;
+    property <bool> has-face: !root.compact || (root.group-chat && !root.mine);
+    property <bool> reply: root.msg.reply_name != "";
+    property <length> reply-y: root.named ? 26px : 7px;
+    property <length> inset: !root.compact ? 58px : root.has-face ? 53px : Pick.count > 0 && !root.mine ? 39px : 12px;
+    property <length> maximum: min(self.width - root.inset - 12px, self.width * 0.83, root.compact ? 510px : 560px);
+    property <duration> born;
+    property <bool> entering;
+    init=>{if root.live && Timeline.active {Timeline.measure(root.idx,root.msg.key,root.height,root.width);} if HistoryProbe.active && root.live { HistoryProbe.created(); } if root.msg.arriving {root.born=animation-tick();root.entering=true;}}
+    Timer {running:root.entering;interval:270ms;triggered=>{root.entering=false;}}
+    property <float> remaining:root.entering ? clamp(1 - (animation-tick() - root.born)/245ms,0,1) : 0;
+    property <float> phase:1 - root.remaining*root.remaining;
+    property <length> stamp-width: stamp.preferred-width + (root.mine && root.msg.read_status != "" ? 19px : 0px);
+    property <color> fill: root.mine ? (root.msg.kind==5 && Metrics.mobile ? #9477eb : #285f90) : Palette.group;
+    height: max(root.bare ? glyph.height : root.media ? visual.height : bubble.height, root.has-face && !root.joins-after ? 34px : 0px) + (root.joins-before ? 3px : 9px);
+    if root.has-face && !root.joins-after && Pick.count == 0: Avatar {
+        x: root.compact ? 8px : 12px; y: parent.height - self.height;
+        width: 34px; height: 34px; photo: root.face;
+        initials: root.letter; uid: root.mine ? 2 : mod(root.msg.portrait_id,7);
+    }
+
+    glyph := Rectangle {
+        opacity:root.phase;transform-scale:0.72 + root.phase*0.28;
+        visible: root.bare;
+        width: min(root.maximum, max(symbol.preferred-width, glyph.colored ? (symbol.font-size + 2px)*root.glyphs.length : symbol.font-size + 6px));
+        height: max(symbol.preferred-height, symbol.font-size + 4px);
+        x: root.right ? parent.width - root.inset - self.width : root.inset;
+        y: parent.height - self.height;
+        property <bool> colored: root.bare && !heart.visible && root.msg.emoji>=2 && root.glyphs.length>0;
+        if glyph.colored: ColoredTitle {parts:root.glyphs;text:root.msg.text;size:symbol.font-size;centered:true;}
+        symbol := Text {
+            text: root.bare ? root.msg.text : "";
+            font-size: root.msg.emoji == 3 ? 76px : root.msg.emoji == 2 ? 38px : 25px;
+            wrap: char-wrap; color: white; vertical-alignment: center;
+            horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
+            visible: !heart.visible && !glyph.colored;
+        }
+        heart := Image {
+            visible: root.msg.text == "❤️" || root.msg.text == "❤";
+            source: @image-url("icons/heart.svg"); width: 76px; height: 76px;
+        }
+    }
+
+    visual := Rectangle {
+        opacity:root.phase;transform-scale:0.86 + root.phase*0.14;
+        visible: root.media;
+        property <bool> framed: root.msg.caption != "" && !root.msg.sticker;
+        property <length> pad: self.framed ? 2px : 0px;
+        property <float> aspect: root.round-note || (root.msg.kind>0 && root.msg.media_ratio==0) ? 1 : root.msg.media_ratio > 0 ? root.msg.media_ratio / 10000.0 : root.msg.thumb.width / max(1,root.msg.thumb.height);
+        property <length> limit: root.round-note ? 244px : root.msg.sticker ? (root.compact ? 192px : 220px) : (Metrics.mobile ? 390px : 690px);
+        width: min(root.width - root.inset - 12px, root.width * 0.88, self.limit, max(root.reply ? 235px : self.framed ? 190px : 90px,self.limit * self.aspect));
+        height: picture.y + picture.height + (self.framed ? caption.preferred-height + 16px : 0px);
+        x: root.right ? parent.width - root.inset - self.width : root.inset;
+        y: parent.height - self.height;
+        background: self.framed || (root.reply && !root.msg.sticker) ? root.fill : transparent;
+        border-radius: 16px;
+        if root.named: Text {
+            x: 10px; width: parent.width - 20px; y: 3px; height: 19px; text: root.msg.sender; color: #7ac5ff; font-weight: 600; font-size: 15px; overflow: elide;
+        }
+        if root.reply: ReplyPreview { x: 8px; y: root.reply-y; width: parent.width - 16px; msg: root.msg; }
+        picture := Rectangle {
+            x: visual.pad; y: root.reply ? root.reply-y + 49px : root.named ? 25px : visual.pad; width: parent.width - 2*visual.pad;
+            height: min(visual.limit, max(32px,self.width / max(0.01,visual.aspect)));
+            border-radius: root.round-note ? self.width/2 : root.msg.sticker ? 0px : 14px; clip: true;
+            background: root.msg.thumb.width == 0 ? #222228 : transparent;
+            if root.msg.thumb.width == 0 && root.msg.kind==0: Text {
+                text: "•••"; color: Palette.secondary; horizontal-alignment: center; vertical-alignment: center;
+            }
+            if root.msg.thumb.width > 0: Image { source: root.msg.thumb; width: parent.width; height: parent.height; image-fit: root.round-note ? cover : contain; }
+            if root.round-note && root.active-note && Recorder.note-image.width>0: Image {source:Recorder.note-image;width:parent.width;height:parent.height;}
+            if root.round-note && root.active-note: Rectangle {
+                for i in 120: Rectangle {
+                    width:5px;height:5px;border-radius:2.5px;background:Palette.accent;
+                    visible:i<Recorder.fraction*120;
+                    x:(parent.width - self.width)/2 + (parent.width/2 - 3px)*sin(i*3deg);
+                    y:(parent.height - self.height)/2 - (parent.height/2 - 3px)*cos(i*3deg);
+                }
+            }
+            if root.round-note: Rectangle { border-radius:self.width/2;border-color:#ffffff75;border-width:3px; }
+            if !root.running-note && (root.downloading || (root.msg.kind>=2 && root.msg.kind<=4) || (root.msg.kind==1 && root.msg.thumb.width==0)): Rectangle {
+                width:48px;height:48px;border-radius:24px;background:#0009;border-width:1px;border-color:#ffffff40;
+                if root.downloading || root.msg.kind==4: Text {text:root.downloading ? "…" : "GIF";font-size:15px;font-weight:600;color:white;horizontal-alignment:center;vertical-alignment:center;}
+                if !root.downloading && root.msg.kind!=4: Image {source:@image-url("icons/media-play.svg");width:22px;height:22px;}
+            }
+            if root.msg.duration>0: Rectangle {y:root.round-note ? parent.height - 37px : 7px;x:root.round-note ? (parent.width - self.width)/2 : 8px;width:54px;height:22px;border-radius:11px;background:#0009;
+                Text {text:root.length-label;font-size:13px;color:white;horizontal-alignment:center;vertical-alignment:center;}
+            }
+        }
+        caption := TextInput {
+            read-only: true; single-line: false; text-cursor-width: 0px;
+            selection-background-color: #408ddf; selection-foreground-color: white;
+            changed has-focus => { if !self.has-focus { self.clear-selection(); } }
+            x: 11px; y: picture.y + picture.height + 6px; width: parent.width - 22px - root.stamp-width - 5px;
+            height: self.preferred-height; visible: visual.framed;
+            text: root.msg.caption; color: white; font-size: root.type-size; wrap: word-wrap;
+        }
+        Rectangle {
+            width: root.stamp-width + 14px; height: 21px;
+            x: parent.width - self.width - 5px; y: parent.height - self.height - 5px;
+            border-radius: 11px; background: visual.framed ? transparent : #0009;
+            Text {
+                x: 7px; width: stamp.preferred-width; text: root.msg.time;
+                color: visual.framed ? (root.mine ? #bbdcff : Palette.secondary) : white;
+                font-size: 13px; vertical-alignment: center;
+            }
+            if root.mine && (root.msg.read_status == "✓" || root.msg.read_status == "✓✓"): Image {
+                x: parent.width - 24px; width: 17px; height: 17px;
+                source: root.msg.read_status == "✓" ? @image-url("icons/check.svg") : @image-url("icons/read.svg");
+                colorize: visual.framed ? #bbdcff : white;
+            }
+            if root.mine && (root.msg.read_status == "…" || root.msg.read_status == "!"): Text {
+                x: parent.width - 23px; width: 17px; text: root.msg.read_status;
+                color: root.msg.read_status == "!" ? #ff8078 : white; vertical-alignment: center;
+            }
+        }
+    }
+    min-width: 0px;
+
+    // Reserve room on the final line, leaving the displayed message untouched.
+    natural := Text {
+        visible: false; text: root.msg.text;
+        font-size: root.type-size; wrap: no-wrap;
+    }
+
+    bubble := Rectangle {
+        opacity:root.mine ? min(1,root.phase*4) : root.phase;
+        transform-scale:root.mine ? 0.89 + root.phase*0.11 : 0.75 + root.phase*0.25;
+        visible: !root.media && !root.bare;
+        width: root.file-card ? min(root.maximum,root.msg.kind==5 ? (Metrics.mobile ? 246px : 342px) : 292px) : min(root.maximum, max(root.reply ? 260px : 0px, root.named ? name.preferred-width + 24px : 0px,
+            natural.preferred-width + root.stamp-width + 30px));
+        x: root.right ? parent.width - root.inset - self.width : root.inset;
+        y: parent.height - self.height + (root.mine ? 62px : 6px)*(1 - root.phase);
+        height: root.file-card ? body.y + (root.msg.kind==5 && root.msg.caption=="" ? 56px : 71px) + (root.msg.caption=="" ? 0px : file-caption.preferred-height + 6px) : body.y + body.preferred-height + 7px;
+        background: root.fill;
+        border-top-left-radius: !root.right && root.joins-before ? 7px : 18px;
+        border-top-right-radius: root.right && root.joins-before ? 7px : 18px;
+        border-bottom-left-radius: !root.right ? (root.joins-after ? 7px : 11px) : 18px;
+        border-bottom-right-radius: root.right ? (root.joins-after ? 7px : 11px) : 18px;
+
+        if !root.joins-after: Image {
+            x: root.right ? parent.width - 12px : -6px;
+            y: parent.height - 17px;
+            width: 18px; height: 17px;
+            source: root.right ? @image-url("icons/tail-right.svg") : @image-url("icons/tail-left.svg");
+            colorize: root.fill;
+        }
+        if root.msg.clip > 0: TouchArea {
+            clicked => { Recorder.play(root.msg.clip); }
+        }
+        name := Text {
+            visible: root.named;
+            x: 12px; y: 5px;
+            width: parent.width - 24px;
+            text: root.msg.sender; font-size: 15px; font-weight: 600;
+            color: #7ac5ff; overflow: elide;
+            height: 19px;
+        }
+        if root.reply: ReplyPreview { x: 9px; y: root.reply-y; width: parent.width - 18px; msg: root.msg; }
+        file-caption:=Text {visible:root.file-card && root.msg.caption!="";x:12px;y:body.y + 54px;width:parent.width - 24px;text:root.msg.caption;wrap:word-wrap;font-size:16px;color:white;}
+        if root.file-card: Rectangle {
+            x:10px;y:body.y + 4px;height:46px;width:parent.width - 20px;
+            Rectangle {x:0px;y:1.5px;width:43px;height:43px;border-radius:22px;background:root.mine ? white : Palette.accent;
+                if root.running-note: HorizontalLayout {width:14px;height:18px;spacing:4px;
+                    for i in 2: Rectangle {background:root.mine ? #326699 : white;border-radius:2px;}
+                }
+                if !root.downloading && !root.running-note: Image {source:root.msg.kind==7 ? @image-url("icons/media-save.svg") : @image-url("icons/media-play.svg");width:21px;height:21px;colorize:root.mine ? #326699 : white;}
+                if root.downloading: Text {text:"…";color:root.mine ? #326699 : white;horizontal-alignment:center;vertical-alignment:center;}
+            }
+            if root.msg.kind==5 && !root.active-note: wavebox:=Rectangle {
+                x:53px;width:max(0px,parent.width - 57px);height:22px;y:1px;
+                property <int> n:clamp(floor(self.width / (Metrics.mobile ? 4px : 3px)),1,90);
+                for peak[i] in Recorder.waveform(root.msg.wave,wavebox.n): Rectangle {
+                    y:parent.height - self.height;width:2px;height:2px + peak*20px;border-radius:1px;background:#ffffffa8;
+                    x:i*parent.width/parent.n;
+                }
+            }
+            if root.msg.kind!=5: Text {x:54px;width:parent.width - 54px;y:3px;text:root.msg.text;font-size:15px;font-weight:600;color:white;overflow:elide;}
+            if root.active-note && root.msg.kind!=5: Rectangle {x:54px;width:max(0px,parent.width - 58px);y:11px;height:3px;background:#ffffff40;
+                Rectangle {x:0px;y:0px;height:3px;width:parent.width*Recorder.fraction;background:white;animate width {duration:65ms;easing:linear;}}
+            }
+            Text {x:54px;width:parent.width - 54px;y:25px;text:root.downloading ? "Загрузка…" : root.msg.kind==7 ? "Сохранить файл" : root.length-label + (root.msg.kind==5 && !Metrics.mobile && root.msg.file-size!="" ? ", " + root.msg.file-size : "") + (root.msg.kind==5 && !root.mine && !root.msg.listened && !root.active-note ? "  •" : "");font-size:13px;color:#ffffffbb;overflow:elide;}
+        }
+        body := TextInput {
+            visible:!root.file-card;
+            read-only: true; single-line: false; text-cursor-width: 0px;
+            selection-background-color: #408ddf; selection-foreground-color: white;
+            changed has-focus => { if !self.has-focus { self.clear-selection(); } }
+            x: 12px; y: root.reply-y + (root.reply ? 49px : 0px);
+            // Keep the last word alongside the time if the stamp would wrap alone.
+            width: full.width - (measured.preferred-height > full.preferred-height
+                && natural.preferred-width + root.stamp-width + 30px > root.maximum
+                ? root.stamp-width + 6px : 0px);
+            height: self.preferred-height;
+            text: root.msg.text; font-size: root.type-size;
+            color: white; wrap: word-wrap; vertical-alignment: top;
+        }
+        full := Text {
+            visible: false;
+            width: parent.width - 24px;
+            text: root.msg.text;
+            font-size: root.type-size;
+            wrap: word-wrap;
+        }
+        measured := Text {
+            visible: false;
+            width: full.width;
+            font-size: root.type-size;
+            wrap: word-wrap;
+            // Figure spaces form one unbreakable group in the measurement only.
+            text: root.msg.text + " " + (root.stamp-width > root.type-size * 3 ? "\u{2007}\u{2007}" :
+                root.stamp-width > root.type-size * 2 ? "\u{2007}" : "") + "\u{2007}\u{2007}\u{2007}\u{2007}.";
+        }
+        stamp := Text {
+            x: parent.width - root.stamp-width - 11px;
+            y: parent.height - self.height - 5px;
+            width: self.preferred-width; height: self.preferred-height;
+            text: root.msg.time; color: root.mine ? #d1e8ffca : Palette.secondary;
+            font-size: 12.5px;font-weight:500;
+        }
+        if root.mine && (root.msg.read_status == "…" || root.msg.read_status == "!"): Text {
+            x: parent.width - 26px; y: parent.height - 24px; width: 18px; height: 18px;
+            text: root.msg.read_status; color: root.msg.read_status == "!" ? #ff8078 : #bbdcff;
+            font-weight: 700; font-size: 15px; horizontal-alignment: center;
+        }
+        if root.mine && (root.msg.read_status == "✓" || root.msg.read_status == "✓✓"): Image {
+            width: 17px; height: 17px;
+            x: parent.width - 27px; y: stamp.y + (stamp.height - self.height)/2;
+            source: root.msg.read_status == "✓" ? @image-url("icons/check.svg") : @image-url("icons/read.svg");
+            colorize: #d1e8ffdb;
+        }
+    }
+    if Pick.count > 0: Rectangle {
+        width: 23px; height: 23px; x: root.compact ? 8px : 17px; y: parent.height - 29px;
+        border-width: 1.5px; border-radius: 12px; border-color: #bdbdc6;
+        background: root.msg.picked || root.in-range ? Palette.accent : transparent;
+        if root.msg.picked || root.in-range: Image { source: @image-url("icons/check.svg"); width: 16px; height: 16px; colorize: white; }
+    }
+    property <bool> moved-away;
+    property <bool> selecting-text;
+    property <int> origin;
+    property <length> tx: root.media ? visual.x + caption.x : bubble.x + body.x;
+    property <length> ty: root.media ? visual.y + caption.y : bubble.y + body.y;
+    property <bool> over-text: !root.file-card && !root.bare && (!root.media || visual.framed) &&
+        hit.mouse-x >= root.tx && hit.mouse-x < root.tx + (root.media ? caption.width : body.width) &&
+        hit.mouse-y >= root.ty && hit.mouse-y < root.ty + (root.media ? caption.height : body.height);
+    hit := TouchArea {
+        enabled: root.live;
+        mouse-cursor: !Metrics.mobile && root.over-text && Pick.count == 0 ? text : default;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                Pick.held=false;
+                root.moved-away=false;
+                root.selecting-text=false;
+                if Metrics.mobile {
+                    if Pick.count == 0 { Pick.hold(root.idx); }
+                } else if root.over-text && Pick.count == 0 {
+                    root.selecting-text=true;
+                    if root.media {caption.focus();} else {body.focus();}
+                    root.origin=Pick.offset((self.mouse-x - root.tx)/1px,(self.mouse-y - root.ty)/1px);
+                    if root.media {caption.set-selection-offsets(root.origin,root.origin);}
+                    else {body.set-selection-offsets(root.origin,root.origin);}
+                }
+            }
+            if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                Pick.hold(-1);
+                if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                    if Pick.anchor >= 0 { Pick.range(Pick.anchor,Pick.endpoint); }
+                    else if !Pick.held && !root.moved-away {
+                        if Pick.count > 0 {Pick.range(root.idx,root.idx);}
+                        else if root.reply && root.msg.reply-key!="" && self.mouse-y>=(root.media ? visual.y : bubble.y) + root.reply-y
+                          && self.mouse-y<=(root.media ? visual.y : bubble.y) + root.reply-y + 43px
+                          && self.mouse-x>=(root.media ? visual.x : bubble.x) && self.mouse-x<=(root.media ? visual.x + visual.width : bubble.x + bubble.width) {Timeline.jump(root.msg.reply-key);}
+                        else if root.msg.kind>0 && ((root.file-card && self.mouse-x>=bubble.x && self.mouse-x<=bubble.x + bubble.width) || (root.media && self.mouse-x>=visual.x && self.mouse-x<=visual.x + visual.width && self.mouse-y>=visual.y + picture.y && self.mouse-y<=visual.y + picture.y + picture.height)) {Recorder.open(root.msg.key);}
+                        else if root.msg.clip > 0 {Recorder.play(root.msg.clip);}
+                    }
+                }
+                Pick.anchor=-1; Pick.endpoint=-1;
+            }
+        }
+        moved => {
+            if self.pressed && !Pick.held {
+                if abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > (Metrics.mobile ? 9px : 3px) {
+                    root.moved-away=true; Pick.hold(-1);
+                }
+                if !Metrics.mobile && root.moved-away {
+                    if root.selecting-text && self.mouse-y >= 0px && self.mouse-y < root.height {
+                        let end=Pick.offset((self.mouse-x - root.tx)/1px,(self.mouse-y - root.ty)/1px);
+                        if root.media {caption.set-selection-offsets(root.origin,end);}
+                        else {body.set-selection-offsets(root.origin,end);}
+                    } else {
+                        if root.selecting-text {body.clear-selection();caption.clear-selection(); root.selecting-text=false;}
+                        if Pick.anchor < 0 { Pick.anchor=root.idx; Pick.endpoint=root.idx; }
+                        Pick.pointer=root.y + self.mouse-y;
+                    }
+                }
+            }
+        }
+    }
+    if root.active-note && root.msg.kind==5 && Pick.count==0: scrub:=Rectangle {
+        x:bubble.x + 64px;y:bubble.y + body.y;width:max(1px,bubble.width - 78px);height:31px;
+        property<float> target:drag.pressed ? clamp(self.origin + (drag.mouse-x - drag.pressed-x)/self.width,0,1) : Recorder.fraction;
+        property<float> origin;
+        Rectangle {height:3px;border-radius:2px;background:#ffffff45;
+            Rectangle {x:0px;width:parent.width*scrub.target;background:white;height:3px;border-radius:2px;}
+        }
+        if drag.pressed:Rectangle {width:14px;height:14px;border-radius:7px;x:parent.width*parent.target - 7px;background:white;}
+        drag:=TouchArea {
+            pointer-event(e)=>{
+                if e.kind==PointerEventKind.down {parent.origin=Recorder.fraction;}
+                if e.kind==PointerEventKind.up {Recorder.seek(clamp(parent.origin + (self.mouse-x - self.pressed-x)/parent.width,0,1));}
+            }
+        }
+    }
+}
+
+component Composer inherits Rectangle {
+    in property <bool> live;
+    callback deliver(string) -> bool;
+    in-out property <string> draft;
+    in property <color> marker;
+    callback send(string);
+    callback hint(string);
+    property <length> line-height: measure.preferred-height;
+    measure := Text { visible: false; text: "Mg"; font-size: input.font-size; }
+    in property <length> available-height;
+    property <length> limit: max(root.line-height, min((Metrics.mobile ? 5 : 14) * root.line-height, root.available-height - root.quote - 130px));
+    function reveal(y: length) {
+
+        input-scroll.viewport-y = clamp(input-scroll.viewport-y,
+            max(min(0px, input-scroll.height - input.height), -y), max(min(0px, input-scroll.height - input.height), min(0px, input-scroll.height - y - root.line-height)));
+    }
+    property <length> bar: 46px;
+    in property <bool> keyboard-visible;
+    property <length> quote: Pick.reply == "" ? 0px : 50px;
+    property <float> join: root.draft != "" ? 1 : 0;
+    animate join { duration: 155ms; easing: ease-out; }
+    property <length> extension: (root.bar + 6px) * root.join;
+    height: field.height;
+
+    // Slint 1.15 sends IME selection rectangles on cursor changes. An inset
+    // animation or line wrap can move the input without changing the selection.
+    property <{origin: Point, w: length, h: length}> input-geometry: {
+        origin: input.absolute-position, w: input.width, h: input.height
+    };
+    property <bool> refreshing-handles;
+    changed draft => {
+        if input.has-focus && input.cursor-position-byte-offset >= 0 {
+            input.set-selection-offsets(input.anchor-position-byte-offset, input.cursor-position-byte-offset);
+        }
+    }
+    changed input-geometry => {
+        if Metrics.mobile && input.has-focus && input.cursor-position-byte-offset >= 0 {
+            root.refreshing-handles = true;
+            input.set-selection-offsets(input.anchor-position-byte-offset, input.cursor-position-byte-offset);
+            root.refreshing-handles = false;
+        }
+    }
+    function submit() {
+        if root.draft != "" {
+            if root.live {
+                if !root.deliver(root.draft) { root.hint("Проверьте текст · до 4096 символов"); return; }
+            } else { root.send(root.draft); }
+            root.draft = "";
+            input-scroll.viewport-y = 0px;
+            input.focus();
+        }
+    }
+    Surface {
+        x: 0px; y: parent.height - self.height;
+        height: root.bar; width: root.bar; marker: root.marker;
+        visible:!root.live || root.capture==0;
+        Image { width: 30px; height: 30px; source: @image-url("icons/clip.svg"); }
+        engaged: press1.pressed;
+        press1 := TouchArea { clicked => { root.hint("Вложения пока недоступны"); } }
+    }
+    field := Surface {
+        visible: Recorder.status == "" && (!root.live || root.capture==0);
+        x: root.bar + 6px;
+        width: parent.width - 2 * self.x + root.extension;
+        height: root.quote + max(root.bar, min(root.limit, input.preferred-height) + 20px);
+        marker: root.marker;
+        highlighted: input.has-focus;
+        engaged: pad.pressed || empty-hit.pressed || sticker-hit.pressed || focus-pulse.running;
+        focus-pulse := Timer { interval: 155ms; running: false; triggered => { self.stop(); } }
+        pad := TouchArea { clicked => { input.focus(); } }
+        if root.draft == "": Text {
+            x: 15px; y: root.quote; height: parent.height - root.quote; width: parent.width - root.extension - 60px;
+            text: "Сообщение"; color: Palette.secondary; font-size: Metrics.mobile ? 17px : 19px;
+            vertical-alignment: center; overflow: elide;
+        }
+        input-scroll := Flickable {
+            x: 15px; y: root.quote + 10px;
+            width: parent.width - root.extension - 61px; height: parent.height - root.quote - 20px;
+            viewport-width: self.width;
+            viewport-height: max(self.height, input.preferred-height);
+            interactive: Metrics.mobile && self.viewport-height > self.height;
+            changed viewport-height => {
+                self.viewport-y = clamp(self.viewport-y, self.height - self.viewport-height, 0px);
+            }
+            input := TextInput {
+                changed has-focus => { if self.has-focus { focus-pulse.restart(); } }
+                width: input-scroll.width; height: input-scroll.viewport-height;
+                page-height: input-scroll.height;
+                text <=> root.draft;
+                single-line: false; wrap: word-wrap;
+                font-size: Metrics.mobile ? 17px : 19px; color: white;
+                vertical-alignment: center;
+                text-cursor-width: 2px;
+                selection-background-color: Palette.accent;
+                selection-foreground-color: white;
+                key-pressed(event) => {
+                    if !Metrics.mobile && event.modifiers.control && !event.modifiers.alt {
+                        if event.text == "a" || event.text == "A" || event.text == "ф" || event.text == "Ф" {
+                            self.select-all();
+                            return accept;
+                        }
+                        if event.text == "c" || event.text == "C" || event.text == "с" || event.text == "С" {
+                            self.copy(); return accept;
+                        }
+                        if event.text == "v" || event.text == "V" || event.text == "м" || event.text == "М" {
+                            self.paste(); return accept;
+                        }
+                        if EditorKeys.shortcut(event.text) { return accept; }
+                    }
+                    if event.text == Key.Return && !event.modifiers.shift && !(root.live && Metrics.mobile) {
+                        root.submit();
+                        return accept;
+                    }
+                    return reject;
+                }
+                cursor-position-changed(pos) => {
+                    // A geometry refresh must not scroll the user's selection back into view.
+                    if root.refreshing-handles { return; }
+                    root.reveal(pos.y);
+                }
+            }
+        }
+        empty-hit := TouchArea {
+            enabled: Metrics.mobile && root.draft == "" && !input.has-focus;
+            x: 0px; y: root.quote; height: parent.height - root.quote; width: parent.width - root.extension - 45px;
+            clicked => { input.focus(); }
+        }
+        if Pick.reply != "": Rectangle {
+            x: 15px; y: 9px; width: parent.width - 20px; height: 40px;
+            Rectangle { x: 0px; width: 3px; border-radius: 1.5px; background: Palette.accent; }
+            Text { x: 10px; y: 0px; width: parent.width - 54px; height: 20px;
+                text: "В ответ " + Pick.reply-author; font-size: 15px; font-weight: 700;
+                color: Palette.accent; overflow: elide; wrap: no-wrap; }
+            Text { x: 10px; y: 20px; width: parent.width - 54px; height: 20px;
+                text: Pick.snippet; font-size: 15px; color: #ffffffe0; overflow: elide; wrap: no-wrap; }
+            Rectangle {
+                x: parent.width - self.width; width: 42px;
+                Text { text: "×"; font-size: 24px; color: Palette.secondary;
+                    horizontal-alignment: center; vertical-alignment: center; }
+                TouchArea { clicked => { Pick.reply=""; Pick.snippet=""; Pick.reply-author=""; } }
+            }
+        }
+        sticker-hit := TouchArea {
+            x: parent.width - root.extension - 45px; y: parent.height - root.bar;
+            width: 44px; height: root.bar;
+            Image { source: @image-url("icons/sticker.svg"); width: 27px; height: 27px; colorize: Palette.secondary; }
+            clicked => { root.hint("Стикеры пока недоступны"); }
+        }
+    }
+    if Recorder.status != "": Surface {
+        x: field.x; width: field.width; height: field.height;
+        marker: root.marker;
+        Text {
+            text: Recorder.status; color: white; font-size: 15px;
+            horizontal-alignment: center; vertical-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+    property <float> capture:root.live && Recorder.busy ? 1 : 0;
+    animate capture {duration:185ms;easing:ease-out;}
+    if root.capture>0: Surface {
+        x:Recorder.video ? max(0px,(parent.width - 210px)/2) : (1 - root.capture)*(root.bar + 6px);y:parent.height - root.bar;
+        width:Recorder.video ? min(192px,parent.width - root.bar - self.x - 6px) : parent.width - root.bar - self.x - 6px;height:root.bar;opacity:root.capture;
+        visible:!Recorder.video || Recorder.locked;
+        Rectangle {x:12px;width:9px;height:9px;border-radius:5px;background:#ff4048;opacity:Recorder.paused ? 0.4 : 0.6 + 0.4*sin(animation-tick()/2.5ms * 1deg);}
+        Text {x:27px;width:78px;text:floor(Recorder.elapsed/60000) + ":" + (mod(floor(Recorder.elapsed/1000),60)<10 ? "0" : "") + mod(floor(Recorder.elapsed/1000),60) + "." + mod(floor(Recorder.elapsed/100),10);font-size:14px;color:white;vertical-alignment:center;}
+        Text {x:max(96px,(parent.width - self.width)/2);width:86px;text:Recorder.finishing ? "…" : "Отмена";font-size:16px;color:white;horizontal-alignment:center;vertical-alignment:center;
+            TouchArea {clicked=>{Recorder.stop(false);}}
+        }
+    }
+    if root.capture>0: Rectangle {
+        opacity:root.capture;x:parent.width - root.bar;y:-112px * root.capture;width:root.bar;height:105px;
+        for i in 2: Surface {width:39px;height:39px;y:i*49px;
+            engaged:tap.pressed;
+            Text {text:i==0 ? "1" : Recorder.paused ? "▷" : "Ⅱ";font-size:18px;font-weight:700;color:i==0 && Recorder.once ? Palette.accent : white;vertical-alignment:center;horizontal-alignment:center;}
+            if i==0: Rectangle {width:26px;height:26px;border-radius:13px;border-width:1px;border-color:Recorder.once ? Palette.accent : white;}
+            tap:=TouchArea {clicked=>{if i==0 {Recorder.once=!Recorder.once;}else{Recorder.pause();}}}
+        }
+    }
+    property <bool> armed;
+    property <bool> held;
+    hold := Timer {
+        interval: 300ms; running: root.armed && !root.held && root.draft == "";
+        triggered => {
+            if root.armed && root.draft == "" && !Recorder.busy {
+                root.held = true;
+                Recorder.start(Recorder.video);
+            }
+        }
+    }
+    send-control := Surface {
+        x: parent.width - self.width - root.join * 4px; y: parent.height - self.height - root.join * 4px;
+        width: root.bar - root.join * 8px; height: self.width; marker: root.marker;
+        property <float> sending: root.draft != "" ? 1 : 0;
+        animate sending { duration: 155ms; easing: ease-out; }
+        engaged: button.pressed;
+        property <length> shift:root.held && !Recorder.locked && root.live ? clamp(button.mouse-x - button.pressed-x,-78px,0px) : 0px;
+        property <length> lift:root.held && !Recorder.locked && root.live ? clamp(button.mouse-y - button.pressed-y,-46px,0px) : 0px;
+        animate lift {duration:root.held && !Recorder.locked ? 0ms : 210ms;easing:ease-out;}
+        animate shift {duration:root.held && !Recorder.locked ? 0ms : 170ms;easing:ease-out;}
+        property <length> icon-size: 30px;
+        Image {
+            source: Recorder.video ? @image-url("icons/video-note.svg") : @image-url("icons/microphone.svg");
+            colorize: root.held ? #ff453a : white;
+            opacity: 1 - parent.sending;
+            width: parent.icon-size * (1 - 0.35 * parent.sending); height: self.width;
+        }
+        Rectangle {
+            opacity: parent.sending;
+            width: parent.width * (0.65 + 0.35 * parent.sending); height: self.width;
+            border-radius: self.width / 2; background: button.pressed ? #65afff : Palette.accent;
+            Image {
+                source: @image-url("icons/send.svg"); colorize: white;
+                width: min(parent.width, send-control.icon-size); height: self.width;
+            }
+        }
+        if root.capture>0: Rectangle {
+            width:parent.width + 16px*root.capture;height:self.width;border-radius:self.width/2;background:white;opacity:root.capture;
+            x:(parent.width - self.width)/2 + parent.shift;y:(parent.height - self.height)/2 + parent.lift;
+            Image {source:@image-url("icons/send.svg");colorize:#171719;width:28px;height:28px;}
+        }
+        button := TouchArea {
+            moved=>{if root.live && root.held && Recorder.busy && !Recorder.locked {
+                if self.mouse-x - self.pressed-x < -72px {Recorder.stop(false);root.held=false;root.armed=false;}
+                else if self.mouse-y - self.pressed-y < -45px {Recorder.locked=true;}
+            }}
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    if root.live && Recorder.busy && Recorder.locked {Recorder.stop(true);return;}
+                    root.armed = !Recorder.busy;
+
+                } else if event.kind == PointerEventKind.cancel ||
+                    (event.kind == PointerEventKind.up && event.button == PointerEventButton.left) {
+
+                    let inside = event.kind == PointerEventKind.up && self.mouse-x >= 0px
+                        && self.mouse-x <= self.width && self.mouse-y >= 0px && self.mouse-y <= self.height;
+                    if root.held {
+                        if !root.live {Recorder.stop(inside);}else if !Recorder.locked { Recorder.stop(event.kind==PointerEventKind.up && self.mouse-x - self.pressed-x > -72px); }
+                    } else if root.armed && inside {
+                        if root.draft != "" { root.submit(); }
+                        else { Recorder.video = !Recorder.video; }
+                    }
+                    root.armed = false;
+                    root.held = false;
+                }
+            }
+        }
+    }
+}
+
+export component Conversation inherits Rectangle {
+    in property <bool> keyboard-visible;
+    in property <image> my-photo;
+    in property <string> my-letter;
+    in property <bool> group-chat;
+    in property <int> text-offset;
+    in property <bool> live;
+    in property <image> photo;
+    in property <string> subtitle;
+    in property <int> revision;
+    in property <bool> prepend;
+    in property <bool> more;
+    in property <bool> shown;
+    in property <bool> read-enabled: true;
+    callback deliver(string) -> bool;
+    in property<int> history-handle;
+    callback seen(int) -> bool;
+    property <int> acknowledged: -1;
+    property <bool> following: true;
+    property <bool> at-end: history.viewport-y <= root.scroll-end + 0.1px;
+    property <bool> windowed:root.live && Timeline.active;
+    property <bool> unobstructed:root.shown && !Recorder.showing && Pick.count==0 && Pick.panel==0;
+    property <ReadArea> area:{
+        chat:root.history-handle,revision:root.revision,top:root.status-inset + 70px - history.viewport-y - messages.y,
+        h:history.height - root.status-inset - 70px - root.safe-bottom,w:history.width,font:root.text-offset,
+        scale:1px / 1phx,tail:root.following,shown:root.unobstructed,
+        locked:Metrics.touching || Pick.count>0 || Recorder.showing || Recorder.playing!="" || Recorder.loading!="" || Pick.anchor>=0,
+        group:root.group-chat,compact:root.compact,selecting:Pick.count>0,
+        measurements:Timeline.measurements,locate:Recorder.locate,
+    };
+    changed area => { if root.live && root.shown {Timeline.viewport(root.area);} }
+    property<int> adjustment: Timeline.adjustment;
+    changed adjustment => {
+        if root.windowed && Timeline.aim>=0px {
+            root.following=false;
+            let correction = Timeline.aim - Timeline.origin;
+            Timeline.aim = -1px;
+            history.align(history.viewport-y - correction);
+        }
+    }
+    changed revision => { if root.following {root.bottom();} }
+    Timer {
+        interval: 550ms;
+        running: root.unobstructed && root.live && root.read-enabled && root.revision > 0 && root.acknowledged != root.revision && root.at-end && Timeline.tail && root.following;
+        triggered => { if root.seen(root.revision) { root.acknowledged = root.revision; } }
+    }
+    in property <[MessageItem]> items;
+    in property <string> title;
+    in property <string> initials;
+    in property <string> unread;
+    in property <int> chat-id;
+    in property <bool> compact;
+    in property <length> sidebar;
+    in property <color> marker;
+    in-out property <string> draft;
+    callback back;
+    callback profile;
+    callback send(string);
+    property <string> notice;
+    property <length> side: root.width < 400px ? 10px : 18px;
+    in property <length> status-inset;
+    property <length> header-top: root.status-inset + Metrics.action-top;
+    in property <length> navigation-inset;
+    property <length> composer-margin: Metrics.toolbar-gap + root.navigation-inset;
+    property <length> safe-bottom: (Pick.count > 0 ? 46px : compose.height) + root.composer-margin + 14px;
+    property <length> scroll-end: min(0px, history.height - history.viewport-height);
+    property <int> count: root.items.length;
+    clip: true;
+    background: Palette.canvas;
+
+    property <int> probe-pulse: root.live && HistoryProbe.active ? HistoryProbe.pulse : 0;
+    changed probe-pulse => {
+        if root.live && HistoryProbe.active {
+            if HistoryProbe.delta != 0px {
+                root.following=false;
+                history.viewport-y=clamp(history.viewport-y + HistoryProbe.delta, root.scroll-end,0px);
+            }
+            HistoryProbe.mounted=root.windowed ? Timeline.indices.length : root.items.length;
+            HistoryProbe.extent=messages.height;
+            HistoryProbe.usable=history.height - root.status-inset - 70px - root.safe-bottom;
+            HistoryProbe.offset=history.viewport-y - root.scroll-end;
+        }
+    }
+    function bottom() { root.following = true; history.viewport-y = root.scroll-end; }
+    init => { root.bottom(); }
+    changed count => { if !root.live { root.bottom(); } }
+
+    changed shown => {if !root.shown && root.live { Recorder.stop(false); }}
+    changed chat-id => { if root.live {Recorder.stop(false);} root.acknowledged = -1; root.following = true; root.notice = ""; root.bottom(); }
+    // Geometry changes (IME, composer and media) must not cancel follow mode.
+    changed scroll-end => {
+        if !root.live || root.following { root.bottom(); }
+        else if history.viewport-y < root.scroll-end { history.viewport-y = root.scroll-end; }
+    }
+
+    // Scroll behind the controls. Reserve their space only at the end of the history.
+    history-clip := Rectangle {
+        x: 0px; y: 0px; width: parent.width; height: parent.height; clip: true;
+    history := ChatScroll {
+        interactive: Metrics.mobile || !root.live;
+        moved => { root.following = root.at-end && Timeline.tail; }
+        changed viewport-y => {
+            if root.at-end && Timeline.tail { root.following = true; }
+        }
+        width: 100%; height: 100%;
+        viewport-width: self.width;
+        // Until align() consumes the pending origin shift, both native drag
+        // and kinetic clamps must still operate in the old coordinates.
+        property<length> content-height: messages.preferred-height + root.status-inset + 70px + root.safe-bottom;
+        property<length> pending-shift: root.windowed && Timeline.aim>=0px ? Timeline.aim - Timeline.origin : 0px;
+        viewport-height: max(self.height, self.content-height - self.pending-shift);
+        messages := VerticalLayout {
+            width: history.width;
+            height: self.preferred-height;
+            // Pin on the render pass, including intermediate Android inset frames.
+            y: (root.following ? history.height - history.viewport-y : max(history.height,history.content-height)) - self.height - root.safe-bottom;
+            spacing: 0px;
+            Rectangle {height:root.windowed ? Timeline.above : 0px;}
+            for slot in (root.windowed ? Timeline.indices : Timeline.all(root.count)): Bubble {
+                property<int> i:slot;
+                property<MessageItem> entry:root.items[self.i];
+                property<{n:int,k:string,h:length,w:length}> sample:{n:self.i,k:self.entry.key,h:self.height,w:self.width};
+                changed sample => {
+                    if root.windowed {Timeline.measure(self.i,self.entry.key,self.height,self.width);}
+                }
+                width:history.width;
+
+                group-chat: !root.live || root.group-chat;
+                text-offset: root.text-offset;
+                msg: self.entry; idx: self.i; live: root.live;
+                face: self.entry.outgoing ? root.my-photo : self.entry.portrait.width > 0 ? self.entry.portrait : root.group-chat ? self.entry.portrait : root.photo;
+                letter: self.entry.outgoing ? root.my-letter : self.entry.letter != "" ? self.entry.letter : root.initials;
+                compact: root.compact;
+                joins-before: self.i > 0 && root.items[self.i - 1].author == self.entry.author && root.items[self.i - 1].outgoing == self.entry.outgoing;
+                joins-after: self.i + 1 < root.count && root.items[self.i + 1].author == self.entry.author && root.items[self.i + 1].outgoing == self.entry.outgoing;
+            }
+            Rectangle {height:root.windowed ? Timeline.below : 0px;}
+        }
+    }
+
+    }
+    Rectangle {
+        y: 0px; height: root.status-inset + (Metrics.mobile ? 68px : 78px);
+        background: @linear-gradient(180deg, #000000c2, #00000069 66%, #00000000);
+    }
+    if root.compact && Pick.count == 0: BackButton {
+        x: root.side; y: root.header-top; unread: root.unread;
+        tapped => { root.back(); }
+    }
+    Surface {
+        visible: Pick.count == 0;
+        property <length> margin: root.side + (root.unread == "99+" ? 96px : 88px);
+        width: root.compact ? min(204px, parent.width - 2 * self.margin) : min(220px, parent.width - 99px);
+        x: max(root.side, (parent.width - root.sidebar - self.width) / 2);
+        y: root.header-top; height: Metrics.action-height;
+        marker: root.marker; border-radius: 25px;
+        ColoredTitle {
+            x: 12px; y: 3px; width: parent.width - 24px; height: 24px;
+            text: root.title; size: Metrics.mobile ? 16px : 18px; centered:true;
+        }
+        Text {
+            x: 6px; width: parent.width - 12px; overflow: elide; y: Metrics.mobile ? 23px : 26px; height: 19px;
+            text: root.live ? root.subtitle : root.chat-id == -1 ? "личные заметки" : "в сети";
+            color: #7ac5ff; font-size: Metrics.mobile ? 12px : 14px; font-weight: 500;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+        engaged: press2.pressed;
+        press2 := TouchArea { clicked => { root.profile(); } }
+    }
+    Surface {
+        visible: Pick.count == 0;
+        x: parent.width - root.side - self.width; y: root.header-top;
+        width: Metrics.action-height; height: Metrics.action-height; border-radius: self.height / 2;
+        marker: root.marker;
+        Avatar {
+            width: parent.width - 6px; height: self.width;
+            uid: root.chat-id; photo: root.photo;
+            initials: root.initials;
+        }
+        engaged: press3.pressed;
+        press3 := TouchArea { clicked => { root.profile(); } }
+    }
+    if root.count == 0 && (!root.live || root.revision > 0): Text {
+        text: root.chat-id == -1 ? "Сохраняйте здесь сообщения и заметки" : "Сообщений пока нет";
+        font-size: 15px; color: Palette.secondary; horizontal-alignment: center; vertical-alignment: center;
+    }
+    Rectangle {
+        height: root.safe-bottom + 12px; y: parent.height - self.height;
+        background: @linear-gradient(180deg, #00000000, #00000066 50%, #000000ba);
+    }
+    if root.live && Timeline.blocked: GlassSurface {
+        width:min(248px,parent.width - 30px);height:40px;radius:20px;
+        y:root.header-top + 58px;highlighted:repeat-hit.pressed;
+        Text {text:"Повторить загрузку";color:white;font-size:15px;horizontal-alignment:center;vertical-alignment:center;}
+        repeat-hit:=TouchArea {clicked=>{Timeline.retry();}}
+    }
+    property <bool> show-jump: Pick.count == 0 && root.live && (!Timeline.tail || (!root.following && !root.at-end));
+    property <float> jump-progress: root.show-jump ? 1 : 0;
+    animate jump-progress { duration: 160ms; easing: ease-out; }
+    if root.jump-progress > 0: Surface {
+        opacity: root.jump-progress;
+        x: parent.width - 56px; y: compose.y - 56px + 12px * (1 - root.jump-progress); width: 44px; height: 44px; border-radius: 22px;
+        Text { text: "↓"; font-size: 24px; color: white; horizontal-alignment: center; vertical-alignment: center; }
+        engaged: jump-hit.pressed;
+        jump-hit := TouchArea { enabled: root.show-jump; clicked => { if !Timeline.tail {Timeline.jump("");} root.following = true; root.bottom(); } }
+    }
+    if Recorder.busy && Recorder.video && Recorder.preview.width>0: Rectangle {
+        width:min(340px,root.width*0.78,compose.y*0.74);height:self.width;
+        y:(compose.y - self.height)/2;border-radius:self.width/2;clip:true;
+        Image {source:Recorder.preview;width:parent.width;height:parent.height;image-fit:cover;}
+    }
+    compose := Composer {
+        keyboard-visible: root.keyboard-visible;
+        visible: Pick.count == 0;
+        available-height: root.height;
+        live: root.live;
+        deliver(text) => { root.following = true; return root.deliver(text); }
+        x: root.compact ? 10px : 16px;
+        y: parent.height - root.composer-margin - self.height;
+        width: parent.width - 2 * self.x;
+        marker: root.marker;
+        draft <=> root.draft;
+        send(text) => { root.send(text); root.notice = ""; root.bottom(); }
+        hint(text) => { root.notice = text; dismiss.restart(); }
+    }
+    dismiss := Timer { interval: 2000ms; running: false; triggered => { root.notice = ""; self.stop(); } }
+    if root.notice != "": Rectangle {
+        width: min(parent.width - 24px, 320px);
+        y: compose.y - 54px; height: 42px;
+        background: Palette.glass; border-radius: 21px;
+        Text { text: root.notice; font-size: 15px; color: white; horizontal-alignment: center; vertical-alignment: center; }
+    }
+}
