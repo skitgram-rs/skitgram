@@ -65,11 +65,14 @@ fn main() {
             w.set_size(slint::PhysicalSize::new(width, height));
         }
         let settle = 60;
-        let shot_at = match (&drag, release) {
+        // SHOT_AT=<steps> holds the window longer, e.g. to watch idle frames
+        // with SLINT_DEBUG_PERFORMANCE=refresh_lazy,console.
+        let hold: Option<u64> = std::env::var("SHOT_AT").ok().and_then(|s| s.parse().ok());
+        let shot_at = if let Some(at) = hold { at } else { match (&drag, release) {
             (None, _) => 90,
             (Some(_), None) => settle + 24 + 2,
             (Some(_), Some(r)) => settle + 24 + 1 + r,
-        };
+        } };
         if let Some(d) = &drag {
             let at = |x: f32| slint::LogicalPosition::new(x, d[1]);
             if n == settle {
@@ -81,7 +84,9 @@ fn main() {
                 w.dispatch_event(WindowEvent::PointerReleased { position: at(d[2]), button: PointerEventButton::Left });
             }
         }
-        w.request_redraw();
+        if hold.is_none() || n < 5 {
+            w.request_redraw();
+        }
         if n == shot_at {
             let img = w.take_snapshot().expect("snapshot");
             let file = std::fs::File::create(&out).unwrap();

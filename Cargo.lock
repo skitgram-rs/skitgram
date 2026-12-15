@@ -4302,6 +4302,7 @@ dependencies = [
  "chrono",
  "i-slint-backend-android-activity",
  "i-slint-core",
+ "i-slint-renderer-skia",
  "image",
  "jni 0.21.1",
  "libloading 0.8.9",
