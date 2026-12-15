@@ -41,6 +41,10 @@ fn main() {
     if std::env::var_os("SHOT_LIST").is_some() {
         g.set_selected(0);
     }
+    if let Some(tab) = std::env::var("SHOT_TAB").ok().and_then(|s| s.parse().ok()) {
+        g.set_selected(0);
+        g.set_tab(tab);
+    }
     if std::env::var_os("SHOT_SETTINGS").is_some() {
         g.set_selected(0);
         g.set_tab(2);

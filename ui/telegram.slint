@@ -1,6 +1,6 @@
 import { GalleryPage, Vault } from "gallery.slint";
 import { MainToolbar } from "toolbar.slint";
-import { GlassSurface, BackButton, Palette, Metrics, Graphics } from "theme.slint";
+import { GlassSurface, BackButton, Palette, Metrics, Graphics, Motion, SelectionPill } from "theme.slint";
 import { ProfilePage, Account } from "profile.slint";
 import { SettingsMenu } from "settings-menu.slint";
 import { ChatScroll, ListItem, ChatRow, Avatar, ChatsPage, ChatAction } from "chats.slint";
@@ -281,13 +281,14 @@ component CallSwitch inherits GlassSurface {
     property <length> first: self.track * 0.38;
     property <length> split: 3px + root.first;
     property <float> phase: hit.pressed ? clamp((hit.mouse-x - 3px - root.first/2)/(root.track/2),0,1) : Telegram.missed-only ? 1 : 0;
-    animate phase { duration: hit.pressed ? 0ms : 165ms; easing: ease-out; }
-    Rectangle {
-        x: 3px + root.phase * root.first; y: hit.pressed ? -2px : 3px;
-        height: parent.height - 2 * self.y; width: root.first + root.phase * (root.track - 2 * root.first);
-        border-radius: self.height/2; background: hit.pressed ? #535359dd : #09090bde;
-        border-width: 1px; border-color: hit.pressed ? #ffffff55 : transparent;
-        animate y,background { duration: 135ms; easing: ease-out; }
+    animate phase { duration: hit.pressed ? 0ms : Graphics.liquid ? 380ms : 165ms; easing: Graphics.liquid ? Motion.spring : ease-out; }
+    // The lens takes the width of the option it is closest to.
+    SelectionPill {
+        x: 3px + root.phase * root.first - (hit.pressed ? 4px : 0px); y: hit.pressed ? -3px : 3px;
+        height: parent.height - 2 * self.y;
+        width: root.first + root.phase * (root.track - 2 * root.first) + (hit.pressed ? 8px : 0px);
+        lifted: hit.pressed;
+        animate y { duration: Graphics.liquid ? 260ms : 135ms; easing: Graphics.liquid ? Motion.spring : ease-out; }
     }
     for name[i] in ["Все","Пропущ."]: Text {
         x: 3px + i * root.first; width: i == 0 ? root.first : root.track - root.first; text: name;
