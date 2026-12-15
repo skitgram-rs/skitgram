@@ -571,12 +571,12 @@ mod preview {
 pub mod desktop_frame;
 
 pub fn run_desktop() -> Result<(), slint::PlatformError> {
+    let app_dir =
+        std::env::var_os("LOCALAPPDATA").map(|p| std::path::PathBuf::from(p).join("SkitGram"));
+    let frost = graphics::select_renderer(app_dir.as_deref());
     let ui = MainWindow::new()?;
     presentation::bind(&ui);
-    graphics::bind(
-        &ui,
-        std::env::var_os("LOCALAPPDATA").map(|p| std::path::PathBuf::from(p).join("SkitGram")),
-    );
+    graphics::bind(&ui, app_dir, frost);
     #[cfg(not(feature = "private-client"))]
     bind_ui(&ui);
     #[cfg(feature = "private-client")]
@@ -605,7 +605,8 @@ fn android_main(app: slint::android::AndroidApp) {
     slint::android::init(app).expect("failed to initialize Slint Android backend");
     let ui = MainWindow::new().expect("failed to create main window");
     presentation::bind(&ui);
-    graphics::bind(&ui, app_dir.map(|p| p.join("SkitGram")));
+    // The Android backend always draws with Skia.
+    graphics::bind(&ui, app_dir.map(|p| p.join("SkitGram")), true);
     #[cfg(not(feature = "private-client"))]
     bind_ui(&ui);
     #[cfg(feature = "private-client")]

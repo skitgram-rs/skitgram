@@ -34,7 +34,7 @@ name = "telegram-rust-desktop"
 path = "src/main.rs"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
-slint = { version = "=1.15.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "renderer-software", "compat-1-2"] }
+slint = { version = "=1.15.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "renderer-skia", "renderer-software", "compat-1-2"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 i-slint-backend-android-activity = "=1.15.1"
@@ -67,6 +67,7 @@ required-features = ["private-client"]
 
 [patch.crates-io]
 i-slint-backend-android-activity = { path = "vendor/slint-android" }
+i-slint-renderer-skia = { path = "vendor/slint-skia" }
 
 [[example]]
 name = "ui_shot"

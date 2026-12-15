@@ -1,5 +1,6 @@
-//! Same scene as ui_shot, drawn by the real desktop renderer (winit + femtovg,
-//! OpenGL) so gradients, rounded clips and paths look as on a GPU.
+//! Same scene as ui_shot, drawn by the real desktop renderer (winit + Skia,
+//! OpenGL) so gradients, rounded clips, paths and frosted glass look as on a
+//! GPU. SLINT_BACKEND=winit-femtovg draws the old renderer without frost.
 //! Run under a display, e.g. `xvfb-run -s "-screen 0 1700x2700x24"`.
 //! Usage: ui_shot_gl <out.png> [compact|narrow|wide] [graphics level 0..2]
 //! Env as in ui_shot: SHOT_LIST, SHOT_SETTINGS, SHOT_DRAG="x0,y,x1", SHOT_RELEASE.
@@ -28,6 +29,9 @@ fn main() {
     if level >= 0 {
         lab::set_graphics(&ui, level);
     }
+    let frost = std::env::var("SLINT_BACKEND").map_or(true, |b| b.contains("skia"))
+        && std::env::var("SHOT_FROST").map_or(true, |v| v != "0");
+    ui.global::<skitgram_core::Graphics>().set_frost(frost);
     let g = ui.global::<Telegram>();
     g.set_opened(true);
     g.set_ready(true);

@@ -3,7 +3,7 @@
 //! the starting level; the user can override it in Appearance settings.
 //! Levels: 0 flat translucent, 1 lit glass, 2 liquid glass with metaballs.
 use slint::ComponentHandle;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Class {
@@ -132,19 +132,55 @@ fn parse(saved: Option<&str>) -> i32 {
         .unwrap_or(-1)
 }
 
-pub fn bind(ui: &crate::MainWindow, dir: Option<PathBuf>) {
+/// Automatic level, highest allowed level and the saved choice.
+fn profile(dir: Option<&Path>) -> (i32, i32, i32) {
     let specs = detect();
-    let auto = level(classify(&specs));
     // The software renderer draws gradients without rounded corners, so lit
     // and liquid glass would show square boxes: keep it on the flat level.
     let cap = if specs.gpu { 2 } else { 0 };
+    let saved = dir.and_then(|d| std::fs::read_to_string(d.join("graphics")).ok());
+    (level(classify(&specs)), cap, parse(saved.as_deref()))
+}
+
+fn effective(auto: i32, cap: i32, choice: i32) -> i32 {
+    if choice < 0 {
+        auto.min(cap)
+    } else {
+        choice.min(cap)
+    }
+}
+
+/// Desktop, before the first window: lit and liquid glass draw a frosted
+/// backdrop, which only the Skia renderer can do. The flat level keeps the
+/// lighter FemtoVG renderer. A renderer named in SLINT_BACKEND wins. Returns
+/// whether the frosted backdrop is available.
+#[cfg(not(target_os = "android"))]
+pub fn select_renderer(dir: Option<&Path>) -> bool {
+    if let Ok(backend) = std::env::var("SLINT_BACKEND") {
+        return backend.contains("skia");
+    }
+    let (auto, cap, choice) = profile(dir);
+    let skia = effective(auto, cap, choice) >= 1;
+    let name = if skia { "skia" } else { "femtovg" };
+    slint::BackendSelector::new()
+        .backend_name("winit".into())
+        .renderer_name(name.into())
+        .select()
+        .is_ok()
+        && skia
+}
+
+/// `frost`: the window renderer draws the frosted backdrop (Skia). The
+/// renderer is fixed for the process, so a change to or from the flat level
+/// takes effect on the next start there.
+pub fn bind(ui: &crate::MainWindow, dir: Option<PathBuf>, frost: bool) {
+    let (auto, cap, choice) = profile(dir.as_deref());
     let path = dir.map(|d| d.join("graphics"));
-    let saved = path.as_ref().and_then(|p| std::fs::read_to_string(p).ok());
-    let choice = parse(saved.as_deref());
     let g = ui.global::<crate::Graphics>();
+    g.set_frost(frost);
     g.set_auto_level(auto);
     g.set_choice(choice);
-    g.set_level(if choice < 0 { auto } else { choice.min(cap) });
+    g.set_level(effective(auto, cap, choice));
     let weak = ui.as_weak();
     g.on_choose(move |choice| {
         let Some(ui) = weak.upgrade() else { return };
@@ -154,7 +190,7 @@ pub fn bind(ui: &crate::MainWindow, dir: Option<PathBuf>) {
             let _ = std::fs::write(p, choice.to_string());
         }
         g.set_choice(choice);
-        g.set_level(if choice < 0 { g.get_auto_level() } else { choice.min(cap) });
+        g.set_level(effective(g.get_auto_level(), cap, choice));
     });
 }
 

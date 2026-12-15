@@ -29,6 +29,9 @@ export global Graphics {
     callback choose(int);
     out property <bool> lit: root.level >= 1;
     out property <bool> liquid: root.level >= 2;
+    // Set by the app when the renderer can blur what lies under glass.
+    in-out property <bool> frost;
+    out property <bool> frosted: root.frost && root.lit;
 }
 
 // iOS-like motion curves. spring overshoots slightly and settles.
@@ -42,6 +45,13 @@ export global Glass {
     out property <brush> rim: @linear-gradient(180deg, #ffffff66 0%, #ffffff1e 32%, #ffffff0c 62%, #ffffff30 100%);
     out property <brush> rim-pressed: @linear-gradient(180deg, #ffffff99 0%, #ffffff40 40%, #ffffff26 70%, #ffffff55 100%);
     out property <brush> sheen: @linear-gradient(180deg, #ffffff17 0%, #ffffff06 46%, #ffffff00 70%, #ffffff09 100%);
+    // Frosted backdrop request for the Skia renderer (vendor/slint-skia):
+    // transparent, blue 167 is the tag, red the blur sigma and green the
+    // lens depth in logical pixels. Invisible to every other renderer.
+    // Liquid glass stays clear and bends the edges; lit glass is frosted.
+    out property <color> frost: Graphics.liquid ? rgba(4, 16, 167, 0) : rgba(14, 0, 167, 0);
+    // How much of a glass tint to drop over a blurred backdrop.
+    out property <float> thin: Graphics.liquid ? 0.6 : 0.42;
 }
 
 export global Palette {
@@ -78,6 +88,12 @@ export component GlassSurface inherits Rectangle {
     }
     property <float> swell: Graphics.liquid ? 2.2 : 1;
     property <bool> light: root.tint == #fafafa;
+    // Blurred (and on the liquid level refracted) backdrop under the body.
+    if Graphics.frosted: Rectangle {
+        x: body.x; y: body.y; width: body.width; height: body.height;
+        border-radius: body.border-radius;
+        border-color: Glass.frost;
+    }
     body := Rectangle {
         property <length> outset: min(2px,root.height * 0.04) * root.pressure * root.swell;
         x: -min(3px,root.width * 0.04) * root.pressure * root.swell;
@@ -85,7 +101,8 @@ export component GlassSurface inherits Rectangle {
         width: root.width - 2 * self.x;
         height: root.height + 2 * self.outset;
         border-radius: root.radius + self.outset;
-        background: root.tint;
+        // Over a blurred backdrop the tint can be thinner, as on iOS.
+        background: Graphics.frosted ? root.tint.transparentize(root.light ? 0.28 : Glass.thin) : root.tint;
         border-width: 1px;
         border-color: root.marker == #55D6F5 ? root.marker
             : Graphics.lit && !root.light ? (root.engaged ? Glass.rim-pressed : Glass.rim)

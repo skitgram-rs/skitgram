@@ -1,0 +1,2 @@
+Based on i-slint-renderer-skia 1.15.1 from crates.io. Upstream license files are in LICENSES.
+The local Cargo patch adds frosted glass to itemrenderer.rs: a transparent border colour tagged 0xA7 in blue draws a blurred backdrop (red = blur sigma) and, when green is non-zero, a refracting lens along the rounded edge (green = lens depth, drawn with a DisplacementMap filter whose field comes from the LENS shader). See frost_tag and draw_frost. Check these changes before upgrading Slint.

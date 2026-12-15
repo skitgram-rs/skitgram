@@ -594,7 +594,13 @@ component Details inherits Rectangle {
                 Text {
                     text: (Graphics.choice < 0 ? "Сейчас: " : "Для этого устройства подходит: ")
                         + ["простая","стекло","жидкое стекло"][Graphics.auto-level] + ". "
-                        + "Простая не нагружает видеокарту, жидкое стекло добавляет подсветку и перетекание кнопок.";
+                        + "Простая не нагружает видеокарту, стекло размывает то, что под ним, "
+                        + "жидкое стекло преломляет края и даёт кнопкам перетекать.";
+                    color: Palette.secondary; font-size: 14px; wrap: word-wrap;
+                }
+                // The renderer is picked at start: frost needs Skia.
+                if Graphics.lit && !Graphics.frost: Text {
+                    text: "Размытие под стеклом включится после перезапуска.";
                     color: Palette.secondary; font-size: 14px; wrap: word-wrap;
                 }
             }
