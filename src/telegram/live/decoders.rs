@@ -87,6 +87,10 @@ impl Lane {
     pub fn cancel_original(&mut self) {
         self.original = None;
     }
+    /// Decoded images still held by the UI. Their release wakes nothing.
+    pub fn saturated(&self) -> bool {
+        Arc::strong_count(&self.outstanding) >= 3
+    }
     pub fn pending(&self) -> bool {
         self.busy || self.original.is_some()
     }

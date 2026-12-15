@@ -19,7 +19,7 @@ fn cancel_waiting() {
     if let Some(t) = WAITING.take() {
         PIPE.with_borrow(|p| {
             if let Some(ch) = p.as_ref().and_then(std::rc::Weak::upgrade) {
-                ch.borrow().reports.lock().unwrap().cancel = Some(t);
+                ch.borrow().reports.post(|mail| mail.cancel = Some(t));
             }
         });
     }

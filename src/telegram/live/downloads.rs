@@ -44,6 +44,9 @@ impl Pool {
         }
     }
 
+    pub fn busy(&self) -> bool {
+        !self.active.is_empty()
+    }
     pub fn expire(&mut self, now: Instant, mut failed: impl FnMut(i64)) {
         self.active.retain(|f| {
             if now.saturating_duration_since(f.since) < TIMEOUT {

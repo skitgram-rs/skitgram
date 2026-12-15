@@ -51,7 +51,7 @@ fn memory() -> (usize, usize) {
     assert_ne!(unsafe { K32GetProcessMemoryInfo(-1, &mut c, size) }, 0);
     (c.current / 1024, c.peak / 1024)
 }
-#[cfg(target_os = "android")]
+#[cfg(any(target_os = "android", target_os = "linux"))]
 fn memory() -> (usize, usize) {
     let s = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
     let kb = |key: &str| {
@@ -62,7 +62,7 @@ fn memory() -> (usize, usize) {
     };
     (kb("VmRSS:"), kb("VmHWM:"))
 }
-#[cfg(not(any(windows, target_os = "android")))]
+#[cfg(not(any(windows, target_os = "android", target_os = "linux")))]
 fn memory() -> (usize, usize) {
     (0, 0)
 }

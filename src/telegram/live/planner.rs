@@ -286,6 +286,12 @@ impl Planner {
         }
         None
     }
+    /// A paused edge waits for a timed retry, which nothing else announces.
+    pub fn timed(&self) -> bool {
+        self.edge
+            .iter()
+            .any(|e| matches!(e.phase, Phase::Paused(_, Some(_))))
+    }
     pub fn expired(&self, now: Instant) -> Option<Request> {
         self.edge.iter().find_map(|e| match e.phase {
             Phase::Loading(r, started)

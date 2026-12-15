@@ -222,7 +222,7 @@ fn render(ui: &MainWindow, r: Render, origin: f32) {
     }
     PIPE.with_borrow(|p| {
         if let Some(ch) = p.as_ref().and_then(std::rc::Weak::upgrade) {
-            ch.borrow().reports.lock().unwrap().view = Some(r.report)
+            ch.borrow().reports.post(|mail| mail.view = Some(r.report))
         }
     });
 }

@@ -80,7 +80,7 @@ fn publish_band(g: &Telegram) {
     });
     PIPE.with_borrow(|p| {
         if let Some(ch) = p.as_ref().and_then(std::rc::Weak::upgrade) {
-            ch.borrow().reports.lock().unwrap().chats = Some(report);
+            ch.borrow().reports.post(|mail| mail.chats = Some(report));
         }
     });
 }
@@ -185,10 +185,15 @@ impl Channel {
     fn stop(&mut self) {
         if let Some(tx) = self.sender.take() {
             let _ = tx.send(Command::Stop);
+            self.reports.waker().wake();
         }
     }
     fn send(&self, c: Command) -> bool {
-        self.sender.as_ref().is_some_and(|s| s.send(c).is_ok())
+        let sent = self.sender.as_ref().is_some_and(|s| s.send(c).is_ok());
+        if sent {
+            self.reports.waker().wake();
+        }
+        sent
     }
 }
 pub struct Session(Rc<RefCell<Channel>>);
@@ -937,9 +942,10 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
             }
         }
         let current = portraits.borrow();
-        let mut mail = current.reports.lock().unwrap();
-        let free = 96usize.saturating_sub(mail.portraits.len());
-        mail.portraits.extend(files.into_iter().take(free));
+        current.reports.post(|mail| {
+            let free = 96usize.saturating_sub(mail.portraits.len());
+            mail.portraits.extend(files.into_iter().take(free));
+        });
     });
     g.on_chat_window(move |a, b, page, n| {
         let Some(ui) = weak.upgrade() else { return };

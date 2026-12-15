@@ -186,6 +186,10 @@ impl Media {
         self.network.retain(|n| *n != id);
         self.retry(id);
     }
+    /// Files waiting for the network, including a timed retry after a failure.
+    pub(super) fn busy(&self) -> bool {
+        !self.network.is_empty()
+    }
     pub(super) fn offer(&self, pool: &mut downloads::Pool) {
         for &id in self
             .network

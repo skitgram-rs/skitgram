@@ -6,6 +6,8 @@ use std::{
     sync::Mutex,
     time::{Duration, Instant},
 };
+#[cfg(feature = "private-client")]
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering::SeqCst};
 
 type Create = unsafe extern "C" fn() -> i32;
 type SendJson = unsafe extern "C" fn(i32, *const c_char);
@@ -161,6 +163,12 @@ impl Client {
         self.closed = event["authorization_state"]["@type"] == "authorizationStateClosed";
         Some(event)
     }
+    /// Lets `waker` interrupt this client's blocking `next` from any thread.
+    /// The returned guard detaches it again, before the client is closed.
+    pub fn attach<'a>(&self, waker: &'a Waker) -> Attached<'a> {
+        waker.id.store(self.id, SeqCst);
+        Attached(waker)
+    }
     pub fn close(&mut self) -> bool {
         self.send(serde_json::json!({"@type":"close"}));
         let end = Instant::now() + Duration::from_secs(8);
@@ -168,6 +176,53 @@ impl Client {
             self.next(0.1);
         }
         self.closed
+    }
+}
+/// Reply to a wake request. Carries no data and must be skipped by the reader.
+#[cfg(feature = "private-client")]
+pub(super) fn is_wake(event: &Value) -> bool {
+    event["@extra"] == "wake"
+}
+
+/// Wakes the single TDLib reader when work arrives from another thread.
+/// `td_receive` cannot be interrupted, so the waker sends a cheap local request
+/// whose reply returns it at once. At most one wake is in flight: producers
+/// skip the request while one is armed and the reader disarms it before it
+/// drains every producer. This only replaces polling, never network requests.
+#[cfg(feature = "private-client")]
+#[derive(Default)]
+pub(super) struct Waker {
+    id: AtomicI32,
+    armed: AtomicBool,
+}
+#[cfg(feature = "private-client")]
+impl Waker {
+    /// Callable from any thread, after the work it announces is published.
+    pub fn wake(&self) {
+        if self.armed.swap(true, SeqCst) {
+            return;
+        }
+        let id = self.id.load(SeqCst);
+        if id == 0 {
+            // No reader yet: it disarms and drains everything when it starts.
+            return;
+        }
+        if let Some(Ok(api)) = API.get() {
+            // SAFETY: td_send is thread safe and copies the static request.
+            unsafe { (api.send)(id, cr#"{"@type":"getOption","name":"version","@extra":"wake"}"#.as_ptr()) }
+        }
+    }
+    /// Reader only: call before checking the producers.
+    pub fn disarm(&self) {
+        self.armed.store(false, SeqCst);
+    }
+}
+#[cfg(feature = "private-client")]
+pub(super) struct Attached<'a>(&'a Waker);
+#[cfg(feature = "private-client")]
+impl Drop for Attached<'_> {
+    fn drop(&mut self) {
+        self.0.id.store(0, SeqCst);
     }
 }
 #[cfg(feature = "private-client")]

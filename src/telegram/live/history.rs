@@ -5,7 +5,37 @@ use planner::{Direction, Direction::*, Planner, Request, Viewport};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
-pub(super) type Reports = Arc<Mutex<Mailbox>>;
+/// Lossy UI -> worker mailbox. Every post wakes the TDLib reader, so the
+/// worker can sleep while nothing happens instead of polling.
+#[derive(Clone, Default)]
+pub(super) struct Reports(Arc<Shared>);
+#[derive(Default)]
+struct Shared {
+    mail: Mutex<Mailbox>,
+    waker: crate::telegram::native::Waker,
+}
+impl Reports {
+    pub fn post(&self, write: impl FnOnce(&mut Mailbox)) {
+        if let Ok(mut mail) = self.0.mail.lock() {
+            write(&mut mail)
+        }
+        self.0.waker.wake();
+    }
+    pub fn take(&self) -> Mailbox {
+        self.0
+            .mail
+            .lock()
+            .map(|mut mail| std::mem::take(&mut *mail))
+            .unwrap_or_default()
+    }
+    pub fn waker(&self) -> &crate::telegram::native::Waker {
+        &self.0.waker
+    }
+    #[cfg(feature = "history-lab")]
+    pub fn lock(&self) -> std::sync::LockResult<std::sync::MutexGuard<'_, Mailbox>> {
+        self.0.mail.lock()
+    }
+}
 #[derive(Default)]
 pub(super) struct Mailbox {
     pub view: Option<Viewport>,
@@ -333,6 +363,22 @@ impl Inbox {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reports_are_taken_once() {
+        let reports = Reports::default();
+        let shared = reports.clone();
+        // No reader attached yet: the wake stays armed and sends nothing.
+        shared.post(|mail| {
+            mail.portraits.insert(5);
+        });
+        shared.post(|mail| {
+            mail.portraits.insert(6);
+        });
+        reports.waker().disarm();
+        let mail = reports.take();
+        assert_eq!(mail.portraits.len(), 2);
+        assert!(reports.take().portraits.is_empty());
+    }
     fn opened() -> Inbox {
         let mut i = Inbox::default();
         i.handles.insert(7);

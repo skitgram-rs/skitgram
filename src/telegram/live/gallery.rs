@@ -174,6 +174,9 @@ impl Gallery {
         }
         id
     }
+    pub fn busy(&self) -> bool {
+        !self.network.is_empty()
+    }
     pub fn offer(&self, pool: &mut downloads::Pool) {
         for &id in self.network.iter().take(3) {
             pool.offer(id, 6, downloads::PROFILE);

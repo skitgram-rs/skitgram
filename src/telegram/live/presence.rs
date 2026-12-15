@@ -190,6 +190,9 @@ impl Presence {
         }
         line
     }
+    pub fn typing(&self) -> bool {
+        !self.typing.is_empty()
+    }
     pub fn tick(&mut self, inbox: &mut Inbox, emit: &impl Fn(Update)) {
         if self.handle == 0 || self.kind.is_empty() {
             return;

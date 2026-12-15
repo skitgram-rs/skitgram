@@ -300,6 +300,10 @@ impl Thumbs {
             .find(|f| f.side >= w.side)
             .or_else(|| choices.next_back())
     }
+    /// A failed file may be offered again once its delay has passed.
+    pub(crate) fn backoff(&self) -> bool {
+        self.errors.values().any(|(n, _)| *n < 3)
+    }
     pub(crate) fn offer(&self, pool: &mut downloads::Pool) {
         // No speculative network access outside the viewport.
         let mut count = 0;

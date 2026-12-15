@@ -793,6 +793,8 @@ fn run(
     let Ok(mut client) = Client::open() else {
         return "Не удалось запустить TDLib.";
     };
+    // Declared after the client, so it detaches before the client closes.
+    let _attached = client.attach(reports.waker());
     if offline {
         client.send(json!({"@type":"setNetworkType","type":{"@type":"networkTypeNone"}}));
     }
@@ -825,7 +827,10 @@ fn run(
     let mut submissions = HashMap::<u64, (i32, String)>::new();
     let mut limit = 100;
     let mut reorder: Option<Instant> = None;
+    // Everything received so far has reached the UI.
+    let mut settled = true;
     loop {
+        reports.waker().disarm();
         let command = rx.try_recv();
         let drained = command.is_ok();
         match command {
@@ -1019,7 +1024,7 @@ fn run(
             client.send(lists.request(limit, folder));
             reorder = None;
         }
-        let mail = std::mem::take(&mut *reports.lock().unwrap());
+        let mail = reports.take();
         if player.is_some()
             && (mail.cancel == player || player.is_some_and(|t| t.file(&inbox).is_none()))
         {
@@ -1114,10 +1119,26 @@ fn run(
                 .or_else(|| inbox.media.next())
                 .or_else(|| thumbs.near())
         });
+        // Nothing is due by time: commands and UI reports wake the reader,
+        // network events return at once. Any timer keeps the old polling.
+        let quiet = settled
+            && reorder.is_none()
+            && !inbox.dirty
+            && !inbox.pending
+            && inbox.composing.is_empty()
+            && !inbox.history.planner.timed()
+            && !presence.typing()
+            && !downloads.busy()
+            && !inbox.media.busy()
+            && !gallery.busy()
+            && !thumbs.backoff()
+            && !lane.saturated();
         let v = client.next(if drained || inbox.history_dirty {
             0.0
         } else if lane.pending() {
             0.006
+        } else if quiet {
+            1.0
         } else {
             0.032
         });
@@ -1133,8 +1154,13 @@ fn run(
             }
             inbox.flush(&emit);
             last_flush = Instant::now();
+            settled = true;
         }
         let Some(v) = v else { continue };
+        if super::native::is_wake(&v) {
+            continue;
+        }
+        settled = false;
         if v["@type"] == "updateUnreadChatCount" && v["chat_list"]["@type"] == "chatListArchive" {
             emit(Update::ArchiveCount(
                 v["total_count"].as_i64().unwrap_or(0) as i32,
