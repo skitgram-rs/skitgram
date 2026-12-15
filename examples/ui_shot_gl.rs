@@ -1,0 +1,90 @@
+//! Same scene as ui_shot, drawn by the real desktop renderer (winit + femtovg,
+//! OpenGL) so gradients, rounded clips and paths look as on a GPU.
+//! Run under a display, e.g. `xvfb-run -s "-screen 0 1700x2700x24"`.
+//! Usage: ui_shot_gl <out.png> [compact|wide] [graphics level 0..2]
+//! Env as in ui_shot: SHOT_LIST, SHOT_SETTINGS, SHOT_DRAG="x0,y,x1", SHOT_RELEASE.
+use skitgram_core::{
+    telegram::live::{bind, lab},
+    MainWindow, Telegram,
+};
+use slint::{
+    platform::{PointerEventButton, WindowEvent},
+    ComponentHandle, Timer, TimerMode,
+};
+use std::{cell::Cell, rc::Rc, time::Duration};
+
+fn main() {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let out = args[0].clone();
+    let compact = args.get(1).map_or(true, |s| s == "compact");
+    let level: i32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(-1);
+    let ui = MainWindow::new().unwrap();
+    let _session = bind(&ui, None);
+    ui.global::<skitgram_core::Metrics>().set_mobile(compact);
+    let (width, height) = if compact { (1179, 2556) } else { (1600, 1000) };
+    ui.window().set_size(slint::PhysicalSize::new(width, height));
+    if level >= 0 {
+        lab::set_graphics(&ui, level);
+    }
+    let g = ui.global::<Telegram>();
+    g.set_opened(true);
+    g.set_ready(true);
+    g.set_tab(0);
+    g.set_read_enabled(false);
+    let _feed = lab::showcase(&ui);
+    if std::env::var_os("SHOT_LIST").is_some() {
+        g.set_selected(0);
+    }
+    if std::env::var_os("SHOT_SETTINGS").is_some() {
+        g.set_selected(0);
+        g.set_tab(2);
+        g.set_section(0);
+        g.set_section_name("Оформление".into());
+    }
+    let drag: Option<Vec<f32>> = std::env::var("SHOT_DRAG")
+        .ok()
+        .map(|s| s.split(',').map(|v| v.parse().unwrap()).collect());
+    let release: Option<u64> = std::env::var("SHOT_RELEASE").ok().map(|s| s.parse().unwrap_or(4));
+    // Steps of 16 ms: settle 60 frames, then 12 drag moves 2 frames apart,
+    // then the optional release wait, then one snapshot.
+    let step = Rc::new(Cell::new(0u64));
+    let timer = Timer::default();
+    let weak = ui.as_weak();
+    timer.start(TimerMode::Repeated, Duration::from_millis(16), move || {
+        let Some(ui) = weak.upgrade() else { return };
+        let n = step.get();
+        step.set(n + 1);
+        let w = ui.window();
+        if n < 5 {
+            w.set_size(slint::PhysicalSize::new(width, height));
+        }
+        let settle = 60;
+        let shot_at = match (&drag, release) {
+            (None, _) => 90,
+            (Some(_), None) => settle + 24 + 2,
+            (Some(_), Some(r)) => settle + 24 + 1 + r,
+        };
+        if let Some(d) = &drag {
+            let at = |x: f32| slint::LogicalPosition::new(x, d[1]);
+            if n == settle {
+                w.dispatch_event(WindowEvent::PointerPressed { position: at(d[0]), button: PointerEventButton::Left });
+            } else if n > settle && n <= settle + 24 && (n - settle) % 2 == 0 {
+                let i = (n - settle) / 2;
+                w.dispatch_event(WindowEvent::PointerMoved { position: at(d[0] + (d[2] - d[0]) * i as f32 / 12.) });
+            } else if release.is_some() && n == settle + 25 {
+                w.dispatch_event(WindowEvent::PointerReleased { position: at(d[2]), button: PointerEventButton::Left });
+            }
+        }
+        w.request_redraw();
+        if n == shot_at {
+            let img = w.take_snapshot().expect("snapshot");
+            let file = std::fs::File::create(&out).unwrap();
+            let mut enc = png::Encoder::new(std::io::BufWriter::new(file), img.width(), img.height());
+            enc.set_color(png::ColorType::Rgba);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.write_header().unwrap().write_image_data(img.as_bytes()).unwrap();
+            let _ = slint::quit_event_loop();
+        }
+    });
+    ui.run().unwrap();
+}

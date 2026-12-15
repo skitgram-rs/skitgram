@@ -14,6 +14,32 @@ export global Metrics {
     out property <length> fact-row: mobile ? 63px : 73px;
 }
 
+// Graphics quality, chosen from the device class at start and overridable in
+// settings. 0: flat translucent capsules. 1: lit glass (specular rim, depth).
+// 2: liquid glass with metaball joins and refraction where the renderer allows.
+export global Graphics {
+    in-out property <int> level: 0;
+    // Level picked from the device class, and the saved choice (-1 automatic).
+    in-out property <int> auto-level: 0;
+    in-out property <int> choice: -1;
+    callback choose(int);
+    out property <bool> lit: root.level >= 1;
+    out property <bool> liquid: root.level >= 2;
+}
+
+// iOS-like motion curves. spring overshoots slightly and settles.
+export global Motion {
+    out property <easing> spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+    out property <easing> glide: cubic-bezier(0.24, 0.85, 0.28, 1);
+}
+
+// Lit glass: a rim brighter at the top and bottom edges, as on iOS.
+export global Glass {
+    out property <brush> rim: @linear-gradient(180deg, #ffffff66 0%, #ffffff1e 32%, #ffffff0c 62%, #ffffff30 100%);
+    out property <brush> rim-pressed: @linear-gradient(180deg, #ffffff99 0%, #ffffff40 40%, #ffffff26 70%, #ffffff55 100%);
+    out property <brush> sheen: @linear-gradient(180deg, #ffffff17 0%, #ffffff06 46%, #ffffff00 70%, #ffffff09 100%);
+}
+
 export global Palette {
     out property <color> glass: #252529de;
     out property <color> canvas: #000000;
@@ -41,22 +67,36 @@ export component GlassSurface inherits Rectangle {
     in property <bool> highlighted;
     in property <length> radius: self.height / 2;
     property <float> pressure: self.engaged ? 1 : 0;
-    animate pressure { duration: root.engaged ? 105ms : 185ms; easing: ease-out; }
-    Rectangle {
-        property <length> outset: min(2px,root.height * 0.04) * root.pressure;
-        x: -min(3px,root.width * 0.04) * root.pressure;
+    // Liquid glass swells past its rest size and settles back like a drop.
+    animate pressure {
+        duration: Graphics.liquid ? (root.engaged ? 260ms : 420ms) : (root.engaged ? 105ms : 185ms);
+        easing: Graphics.liquid ? Motion.spring : ease-out;
+    }
+    property <float> swell: Graphics.liquid ? 2.2 : 1;
+    property <bool> light: root.tint == #fafafa;
+    body := Rectangle {
+        property <length> outset: min(2px,root.height * 0.04) * root.pressure * root.swell;
+        x: -min(3px,root.width * 0.04) * root.pressure * root.swell;
         y: -self.outset;
         width: root.width - 2 * self.x;
         height: root.height + 2 * self.outset;
         border-radius: root.radius + self.outset;
         background: root.tint;
         border-width: 1px;
-        border-color: root.marker == #55D6F5 ? root.marker : root.engaged ? #ffffff60 : root.highlighted ? #ffffff38 : Palette.rim;
-        animate border-color { duration: 135ms; }
+        border-color: root.marker == #55D6F5 ? root.marker
+            : Graphics.lit && !root.light ? (root.engaged ? Glass.rim-pressed : Glass.rim)
+            : root.engaged ? #ffffff60 : root.highlighted ? #ffffff38 : Palette.rim;
         Rectangle {
             border-radius: parent.border-radius;
-            background: root.tint == #fafafa ? #00000020 : #ffffff27;
+            background: root.light ? #00000020 : #ffffff27;
             opacity: root.pressure;
+        }
+        // Light from above: a soft sheen on the upper half and a faint
+        // reflection along the lower edge, drawn under the content.
+        if Graphics.lit && !root.light: Rectangle {
+            width: body.width; height: body.height;
+            border-radius: body.border-radius;
+            background: Glass.sheen;
         }
     }
     @children
@@ -80,4 +120,55 @@ export component BackButton inherits GlassSurface {
             horizontal-alignment: center; vertical-alignment: center; }
     }
     hit := TouchArea { clicked => { root.tapped(); } }
+}
+
+// Metaball bridge between two circles on one horizontal line (Hiroyuki Sato's
+// construction, as in Telegram's liquid glass). The circles themselves are
+// drawn by the caller; this fills only the neck, so a moving drop stays
+// joined to where it came from and snaps off past the break distance.
+export component Goo inherits Path {
+    in property <length> x1;
+    in property <length> r1;
+    in property <length> x2;
+    in property <length> r2;
+    in property <length> cy;
+    in property <float> spread: 0.5;
+    property <float> handle: 2.4;
+    property <float> a: root.x1 / 1px;
+    property <float> b: root.x2 / 1px;
+    property <float> p: root.r1 / 1px;
+    property <float> q: root.r2 / 1px;
+    property <float> c: root.cy / 1px;
+    property <float> d: abs(root.b - root.a);
+    property <float> s: root.b >= root.a ? 1 : -1;
+    out property <bool> joined: root.p > 0.5 && root.q > 0.5 && root.d > abs(root.p - root.q) + 0.5
+        && root.d < (root.p + root.q) * 1.9;
+    property <float> overlap: root.d < root.p + root.q ? 1 : 0;
+    property <angle> u1: root.overlap > 0 ? acos(clamp((root.p * root.p + root.d * root.d - root.q * root.q) / (2 * root.p * max(root.d,0.01)),-1,1)) : 0deg;
+    property <angle> u2: root.overlap > 0 ? acos(clamp((root.q * root.q + root.d * root.d - root.p * root.p) / (2 * root.q * max(root.d,0.01)),-1,1)) : 0deg;
+    property <angle> spread-angle: acos(clamp((root.p - root.q) / max(root.d,0.01),-1,1));
+    property <angle> a1: root.u1 + (root.spread-angle - root.u1) * root.spread;
+    property <angle> a2: 180deg - root.u2 - (180deg - root.u2 - root.spread-angle) * root.spread;
+    // Upper contact points; the lower ones mirror them around cy.
+    property <float> p1x: root.a + root.s * root.p * cos(root.a1);
+    property <float> p1y: root.p * sin(root.a1);
+    property <float> p2x: root.b + root.s * root.q * cos(root.a2);
+    property <float> p2y: root.q * sin(root.a2);
+    property <float> gap: sqrt((root.p2x - root.p1x) * (root.p2x - root.p1x) + (root.p2y - root.p1y) * (root.p2y - root.p1y));
+    property <float> k: min(root.spread * root.handle, root.gap / (root.p + root.q)) * min(1, root.d * 2 / (root.p + root.q));
+    property <float> h1x: root.p1x + root.s * root.p * root.k * cos(root.a1 - 90deg);
+    property <float> h1y: root.p1y + root.p * root.k * sin(root.a1 - 90deg);
+    property <float> h2x: root.p2x + root.s * root.q * root.k * cos(root.a2 + 90deg);
+    property <float> h2y: root.p2y + root.q * root.k * sin(root.a2 + 90deg);
+    viewbox-x: 0;
+    viewbox-y: 0;
+    viewbox-width: root.width / 1px;
+    viewbox-height: root.height / 1px;
+    clip: false;
+    visible: root.joined;
+    commands: "M " + root.p1x + " " + (root.c - root.p1y)
+        + " C " + root.h1x + " " + (root.c - root.h1y) + " " + root.h2x + " " + (root.c - root.h2y) + " " + root.p2x + " " + (root.c - root.p2y)
+        + " L " + root.p2x + " " + (root.c + root.p2y)
+        + " C " + root.h2x + " " + (root.c + root.h2y) + " " + root.h1x + " " + (root.c + root.h1y) + " " + root.p1x + " " + (root.c + root.p1y)
+        + " Z";
 }

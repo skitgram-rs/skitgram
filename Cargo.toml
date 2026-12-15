@@ -67,3 +67,11 @@ required-features = ["private-client"]
 
 [patch.crates-io]
 i-slint-backend-android-activity = { path = "vendor/slint-android" }
+
+[[example]]
+name = "ui_shot"
+required-features = ["history-lab"]
+
+[[example]]
+name = "ui_shot_gl"
+required-features = ["history-lab"]

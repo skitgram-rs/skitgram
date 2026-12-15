@@ -549,3 +549,47 @@ pub fn continuous_drag(ui: &MainWindow, mut frame: impl FnMut(f32), screen: impl
     println!("continuous drag max drift {worst}px");
     assert!(worst <= 1.);
 }
+
+/// A fixed synthetic scene for screenshots: a dialog list and one open chat.
+/// No account, network or real conversation is involved.
+pub fn showcase(ui: &MainWindow) -> Feed {
+    let mut i = Inbox::default();
+    let names = [
+        "Команда дизайна", "Тестовый чат", "Заметки", "Проект", "Друзья",
+        "Новости", "Спорт", "Музыка", "Учёба", "Работа", "Семья", "Канал",
+    ];
+    for (n, title) in names.iter().enumerate() {
+        let id = n as i64 + 1;
+        i.order.push(id);
+        i.chats.insert(
+            id,
+            ChatSummary {
+                id,
+                title: (*title).into(),
+                last_message: Some("Тестовая строка из списка диалогов".into()),
+                unread_count: [3, 0, 0, 12, 0, 1, 0, 0, 0, 0, 0, 0][n],
+                is_muted: n == 5,
+            },
+        );
+        i.meta.insert(
+            id,
+            Meta {
+                peer: id,
+                photo: id,
+                latest: "Несколько слов для превью ✨".into(),
+                date: 1700000000 - n as i64 * 3600,
+                ..Default::default()
+            },
+        );
+    }
+    i.dirty = true;
+    i.flush(&|v| display(ui, v));
+    let mut feed = Feed::new(24, "short");
+    feed.open(ui, false);
+    feed.publish(ui);
+    feed
+}
+
+pub fn set_graphics(ui: &MainWindow, level: i32) {
+    ui.global::<crate::Graphics>().set_level(level);
+}

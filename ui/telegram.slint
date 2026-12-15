@@ -1,6 +1,6 @@
 import { GalleryPage, Vault } from "gallery.slint";
 import { MainToolbar } from "toolbar.slint";
-import { GlassSurface, BackButton, Palette, Metrics } from "theme.slint";
+import { GlassSurface, BackButton, Palette, Metrics, Graphics } from "theme.slint";
 import { ProfilePage, Account } from "profile.slint";
 import { SettingsMenu } from "settings-menu.slint";
 import { ChatScroll, ListItem, ChatRow, Avatar, ChatsPage, ChatAction } from "chats.slint";
@@ -578,6 +578,24 @@ component Details inherits Rectangle {
                         label: name; primary: Telegram.text-offset == (i - 1)*2;
                         clicked => { Telegram.resize-text((i - 1)*2); }
                     }
+                }
+                Text { text: "Графика"; color: white; font-size: 17px; font-weight: 600; }
+                for row in [[-1,0],[1,2]]: HorizontalLayout {
+                    spacing: 6px;
+                    for level in row: Action {
+                        label: ["Авто","Простая","Стекло","Жидкое стекло"][level + 1];
+                        primary: Graphics.choice == level;
+                        // Two equal columns whatever the label length.
+                        preferred-width: 1px;
+                        horizontal-stretch: 1;
+                        clicked => { Graphics.choose(level); }
+                    }
+                }
+                Text {
+                    text: (Graphics.choice < 0 ? "Сейчас: " : "Для этого устройства подходит: ")
+                        + ["простая","стекло","жидкое стекло"][Graphics.auto-level] + ". "
+                        + "Простая не нагружает видеокарту, жидкое стекло добавляет подсветку и перетекание кнопок.";
+                    color: Palette.secondary; font-size: 14px; wrap: word-wrap;
                 }
             }
             if Telegram.section == 1: VerticalLayout {

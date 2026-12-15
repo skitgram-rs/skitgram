@@ -1,5 +1,5 @@
 import { ChatScroll } from "chats.slint";
-import { GlassSurface } from "theme.slint";
+import { GlassSurface, Graphics, Motion } from "theme.slint";
 export component GlassMenu inherits Rectangle {
     in property <[string]> labels;
     in property <[image]> icons;
@@ -22,6 +22,10 @@ export component GlassMenu inherits Rectangle {
         height:min(root.height - root.top - root.bottom - 24px,rows.preferred-height + 20px);
         y:root.top + (root.height - root.top - root.bottom - self.height)/2 + (root.ready ? 0px : 18px);
         animate y {duration:170ms;easing:ease-out;}
+        // Liquid level: the menu grows out of its anchor and settles.
+        transform-scale-x: root.ready || !Graphics.liquid ? 1 : 0.86;
+        transform-scale-y: root.ready || !Graphics.liquid ? 1 : 0.86;
+        animate transform-scale-x, transform-scale-y {duration:360ms;easing:Motion.spring;}
         radius:32px;tint:#303136e8;highlighted:true;
         TouchArea {}
         ChatScroll {

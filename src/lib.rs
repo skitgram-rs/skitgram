@@ -8,6 +8,7 @@ pub mod demo_data;
 #[cfg(all(test, not(feature = "tdlib"), not(target_os = "android")))]
 mod demo_test;
 pub mod domain;
+pub mod graphics;
 pub mod navigation;
 #[cfg(feature = "tdlib")]
 pub mod plugins;
@@ -572,6 +573,10 @@ pub mod desktop_frame;
 pub fn run_desktop() -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
     presentation::bind(&ui);
+    graphics::bind(
+        &ui,
+        std::env::var_os("LOCALAPPDATA").map(|p| std::path::PathBuf::from(p).join("SkitGram")),
+    );
     #[cfg(not(feature = "private-client"))]
     bind_ui(&ui);
     #[cfg(feature = "private-client")]
@@ -596,9 +601,11 @@ fn android_main(app: slint::android::AndroidApp) {
     ACTIVITY.set(app.activity_as_ptr().cast());
     #[cfg(feature = "private-client")]
     let private_dir = app.internal_data_path();
+    let app_dir = app.internal_data_path();
     slint::android::init(app).expect("failed to initialize Slint Android backend");
     let ui = MainWindow::new().expect("failed to create main window");
     presentation::bind(&ui);
+    graphics::bind(&ui, app_dir.map(|p| p.join("SkitGram")));
     #[cfg(not(feature = "private-client"))]
     bind_ui(&ui);
     #[cfg(feature = "private-client")]
