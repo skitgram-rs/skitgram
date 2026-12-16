@@ -1,0 +1,27 @@
+// Adapted from MasterKPG/rust-glass gpu/glass.wgsl (MIT, see rust_glass/LICENSE-MIT).
+// Encode a signed displacement around 0.5 for Skia's displacement_map.
+// xy = inner and outer bevel depths, z = relative outer refraction.
+uniform float3 profile;
+uniform float4 box;
+uniform float radius;
+
+float bevel(float t) {
+    float u = 1.0 - clamp(t, 0.0, 1.0);
+    return 1.0 - sqrt(max(1.0 - u * u, 0.0));
+}
+
+half4 main(float2 p) {
+    float2 delta = p - (box.xy + box.zw) * 0.5;
+    float2 q = abs(delta) - (box.zw - box.xy) * 0.5 + radius;
+    float2 corner = max(q, float2(0.0));
+    float len = length(corner);
+    float depth = radius - len - min(max(q.x, q.y), 0.0);
+    if (depth >= max(profile.x, profile.y)) {
+        return half4(0.5, 0.5, 0.5, 1.0);
+    }
+    // Analytic normal on both the arcs and the straight sections.
+    float2 axis = q.x > q.y ? float2(1, 0) : float2(0, 1);
+    float2 n = sign(delta) * (len > 0.0001 ? corner / len : axis);
+    float d = profile.z * bevel(depth / profile.y) - bevel(depth / profile.x);
+    return half4(0.5 + 0.5 * n * d, 0.5, 1.0);
+}

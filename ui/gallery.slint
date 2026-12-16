@@ -187,7 +187,7 @@ export component GalleryPage inherits Rectangle {
                 Text { text:root.status; font-size:16px;color:#ffffffbb;horizontal-alignment:center;overflow:elide; }
             }
             if Vault.song!="": Rectangle { height:36px;
-                GlassSurface { width:min(parent.width,music.preferred-width + 52px);height:30px;tint:#ffffff1a;
+                GlassSurface { width:min(parent.width,music.preferred-width + 52px);height:30px;tint:Graphics.liquid ? #10151c72 : #ffffff1a;
                     for h[i] in [7,14,10,5]: Rectangle {x:12px + 4px*i;width:2px;height:h*1px;border-radius:1px;background:white;}
                     music := Text { x:32px;width:parent.width - 44px;text:Vault.song;color:white;horizontal-alignment:center;vertical-alignment:center;overflow:elide;font-size:14px; }
                 }
@@ -195,11 +195,11 @@ export component GalleryPage inherits Rectangle {
             if !root.mine: HorizontalLayout {
                 height:78px;spacing:4px;
                 for name[i] in ["Звонок",Vault.muted || Vault.silent ? "Без звука" : "Звук","Поиск","Ещё"]: Rectangle {
-                    Button {y:0px;width:50px;height:50px;tint:Vault.premium ? #ffffff18 : Palette.glass;
+                    Button {y:0px;width:Graphics.liquid ? min(56px,parent.width) : 50px;height:self.width;tint:Vault.premium ? (Graphics.liquid ? #10151c78 : #ffffff18) : Palette.glass;
                         icon:i==0 ? @image-url("icons/phone.svg") : i==1 ? @image-url("icons/bell.svg") : i==2 ? @image-url("icons/search.svg") : @image-url("icons/more.svg");
                         tap=>{ if i==0 {root.call();}else if i==1 {Vault.panel=7;}else if i==2 {root.draft="";Vault.results="";Vault.panel=2;}else{Vault.panel=3;} }
                     }
-                    Text {y:55px;text:name;color:white;font-size:12px;horizontal-alignment:center;}
+                    Text {y:Graphics.liquid ? 60px : 55px;text:name;color:white;font-size:12px;horizontal-alignment:center;}
                 }
             }
             if Vault.channel!="": VerticalLayout {

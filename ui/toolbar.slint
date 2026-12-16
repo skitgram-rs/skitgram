@@ -75,7 +75,7 @@ export component MainToolbar inherits Rectangle {
     animate lift { duration: Graphics.liquid ? 300ms : 165ms; easing: Graphics.liquid ? Motion.spring : ease-out; }
     if Graphics.frosted: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; border-color: Glass.frost; }
     if Graphics.frosted: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; background: Palette.glass.transparentize(Glass.thin); }
-    if Graphics.lit: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; background: Glass.sheen; }
+    if Graphics.lit && !Graphics.liquid: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; background: Glass.sheen; }
     property <float> position: clamp((touch.mouse-x - 4px - root.slot/2)/(root.slot + 4px),0,3);
     // Visual slots are independent of stable route ids.
     property <[int]> routes: [4,1,0,2];

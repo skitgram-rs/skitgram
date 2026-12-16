@@ -26,7 +26,7 @@ export component GlassMenu inherits Rectangle {
         transform-scale-x: root.ready || !Graphics.liquid ? 1 : 0.86;
         transform-scale-y: root.ready || !Graphics.liquid ? 1 : 0.86;
         animate transform-scale-x, transform-scale-y {duration:360ms;easing:Motion.spring;}
-        radius:32px;tint:#303136e8;highlighted:true;
+        panel:true;radius:32px;tint:#303136e8;highlighted:true;
         TouchArea {}
         ChatScroll {
             y:10px;height:parent.height - 20px;viewport-width:self.width;viewport-height:rows.preferred-height;

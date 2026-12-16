@@ -435,7 +435,7 @@ impl<'a> SkiaItemRenderer<'a> {
 
 // SkitGram: frosted glass. A fully transparent border colour whose blue
 // channel is FROST_TAG asks for the blurred backdrop under the rectangle:
-// red is the blur sigma and green the lens depth, both in logical pixels.
+// red is the blur sigma and green the rust-glass preset (0 = blur only).
 // Other renderers draw nothing for a transparent border, so the tag is inert
 // there. Keep in sync with Glass.frost in ui/theme.slint.
 const FROST_TAG: u8 = 0xA7;
@@ -449,41 +449,24 @@ fn frost_tag(brush: &Brush) -> Option<(f32, f32)> {
     }
 }
 
-// Liquid glass lens: inside a band along the rounded edge the backdrop is
-// sampled closer to the centre, so content bends towards the rim, with a
-// slight colour split like a real lens. The centre is the plain blur.
-// Lens of a liquid glass drop: a displacement field for Skia's
-// DisplacementMap filter. Inside a band along the rounded edge every pixel
-// samples the backdrop further out along the edge normal, so what lies just
-// outside the glass is bent onto its rim, as through a thick lens. The field
-// is encoded around 0.5: 0.5 + 0.5 * offset / depth.
-const LENS: &str = r#"
-uniform float4 box;
-uniform float radius;
-uniform float band;
-float sdf(float2 p) {
-    float2 c = (box.xy + box.zw) * 0.5;
-    float2 q = abs(p - c) - (box.zw - box.xy) * 0.5 + radius;
-    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
-}
-half4 main(float2 p) {
-    float t = clamp(1.0 + sdf(p) / band, 0.0, 1.0);
-    float2 n = float2(sdf(p + float2(1.0, 0.0)) - sdf(p - float2(1.0, 0.0)),
-                      sdf(p + float2(0.0, 1.0)) - sdf(p - float2(0.0, 1.0)));
-    float2 v = n / max(length(n), 1e-4) * t * t;
-    return half4(0.5 + 0.5 * v.x, 0.5 + 0.5 * v.y, 0.5, 1.0);
-}
-"#;
+#[path = "rust_glass/mod.rs"]
+mod rust_glass;
+
+const LENS: &str = include_str!("rust_glass/lens.sksl");
 
 thread_local! {
     static LENS_EFFECT: Option<skia_safe::RuntimeEffect> =
-        skia_safe::RuntimeEffect::make_for_shader(LENS, None).ok();
+        skia_safe::RuntimeEffect::make_for_shader(LENS, None)
+            .map_err(|err| eprintln!("Liquid glass shader unavailable: {err}")).ok();
 }
 
 impl SkiaItemRenderer<'_> {
     fn draw_frost(&mut self, rrect: skia_safe::RRect, sigma: f32, lens: f32) {
         let scale = self.scale_factor.get();
-        let sigma = sigma * scale;
+        let bounds = *rrect.rect();
+        let radius = rrect.radii(skia_safe::rrect::Corner::UpperLeft).x;
+        let material = (lens > 0.).then(|| rust_glass::surface(&bounds, radius, scale, lens as u8));
+        let sigma = material.as_ref().map_or(sigma, |m| m.blur.max(1.0)) * scale;
         // A wide blur loses nothing at a lower resolution: blur a copy scaled
         // down by `down` and scale it back up, which cuts the work about down².
         let down = if sigma >= 24. { 4. } else if sigma >= 8. { 2. } else { 1. };
@@ -519,10 +502,8 @@ impl SkiaItemRenderer<'_> {
         }) else {
             return;
         };
-        if lens > 0. {
-            let bounds = *rrect.rect();
-            let radius = rrect.radii(skia_safe::rrect::Corner::UpperLeft).x;
-            let depth = lens * scale;
+        if let Some(m) = material {
+            let depth = m.refraction;
             let field = LENS_EFFECT.with(|effect| {
                 let mut builder = skia_safe::runtime_effect::RuntimeShaderBuilder::new(
                     effect.as_ref()?.clone(),
@@ -534,8 +515,10 @@ impl SkiaItemRenderer<'_> {
                     )
                     .ok()?;
                 builder.set_uniform_float("radius", &[radius]).ok()?;
-                let band = (bounds.height().min(bounds.width()) * 0.5).min(18. * scale);
-                builder.set_uniform_float("band", &[band.max(1.)]).ok()?;
+                builder.set_uniform_float(
+                    "profile",
+                    &[m.depth.max(0.5), m.outer_depth.max(0.5), m.outer_refraction / depth],
+                ).ok()?;
                 let shader = builder.make_shader(&skia_safe::Matrix::default())?;
                 skia_safe::image_filters::shader(shader, None::<skia_safe::image_filters::CropRect>)
             });
@@ -553,7 +536,6 @@ impl SkiaItemRenderer<'_> {
                 filter = lensed;
             }
         }
-        let bounds = *rrect.rect();
         let mut paint = skia_safe::Paint::default();
         paint.set_alpha_f(self.current_state.alpha);
         self.canvas.save();

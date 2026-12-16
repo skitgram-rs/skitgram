@@ -42,20 +42,21 @@ export global Motion {
 
 // Lit glass: a rim brighter at the top and bottom edges, as on iOS.
 export global Glass {
-    out property <brush> rim: @linear-gradient(180deg, #ffffff66 0%, #ffffff1e 32%, #ffffff0c 62%, #ffffff30 100%);
+    out property <brush> rim: Graphics.liquid ? @linear-gradient(155deg, #ffffff55 0%, #ffffff12 26%, #00000028 58%, #ffffff32 100%) : @linear-gradient(180deg, #ffffff66 0%, #ffffff1e 32%, #ffffff0c 62%, #ffffff30 100%);
     out property <brush> rim-pressed: @linear-gradient(180deg, #ffffff99 0%, #ffffff40 40%, #ffffff26 70%, #ffffff55 100%);
     out property <brush> sheen: @linear-gradient(180deg, #ffffff17 0%, #ffffff06 46%, #ffffff00 70%, #ffffff09 100%);
     // Frosted backdrop request for the Skia renderer (vendor/slint-skia):
     // transparent, blue 167 is the tag, red the blur sigma and green the
-    // lens depth in logical pixels. Invisible to every other renderer.
+    // rust-glass preset (regular, lens, thick). Invisible to every other renderer.
     // Liquid glass stays clear and bends the edges; lit glass is frosted.
-    out property <color> frost: Graphics.liquid ? rgba(4, 16, 167, 0) : rgba(14, 0, 167, 0);
+    out property <color> frost: Graphics.liquid ? rgba(4, 1, 167, 0) : rgba(14, 0, 167, 0);
+    out property <color> panel: Graphics.liquid ? rgba(11, 3, 167, 0) : root.frost;
     // How much of a glass tint to drop over a blurred backdrop.
     out property <float> thin: Graphics.liquid ? 0.6 : 0.42;
     // Selected segment at rest: a matte, strongly frosted patch, no lens.
     out property <color> matte: rgba(12, 0, 167, 0);
     // Segment held by the finger: dense, clear glass that bends its edges.
-    out property <color> lens: Graphics.liquid ? rgba(1, 22, 167, 0) : rgba(3, 0, 167, 0);
+    out property <color> lens: Graphics.liquid ? rgba(1, 2, 167, 0) : rgba(3, 0, 167, 0);
 }
 
 export global Palette {
@@ -83,6 +84,7 @@ export component GlassSurface inherits Rectangle {
     in property <color> tint: Palette.glass;
     in property <color> marker;
     in property <bool> highlighted;
+    in property <bool> panel;
     in property <length> radius: self.height / 2;
     property <float> pressure: self.engaged ? 1 : 0;
     // Liquid glass swells past its rest size and settles back like a drop.
@@ -96,7 +98,7 @@ export component GlassSurface inherits Rectangle {
     if Graphics.frosted: Rectangle {
         x: body.x; y: body.y; width: body.width; height: body.height;
         border-radius: body.border-radius;
-        border-color: Glass.frost;
+        border-color: root.panel ? Glass.panel : Glass.frost;
     }
     body := Rectangle {
         property <length> outset: min(2px,root.height * 0.04) * root.pressure * root.swell;
@@ -106,7 +108,7 @@ export component GlassSurface inherits Rectangle {
         height: root.height + 2 * self.outset;
         border-radius: root.radius + self.outset;
         // Over a blurred backdrop the tint can be thinner, as on iOS.
-        background: Graphics.frosted ? root.tint.transparentize(root.light ? 0.28 : Glass.thin) : root.tint;
+        background: Graphics.frosted ? root.tint.transparentize(root.light ? 0.28 : root.panel && Graphics.liquid ? 0.32 : Glass.thin) : root.tint;
         border-width: 1px;
         border-color: root.marker == #55D6F5 ? root.marker
             : Graphics.lit && !root.light ? (root.engaged ? Glass.rim-pressed : Glass.rim)
@@ -118,7 +120,7 @@ export component GlassSurface inherits Rectangle {
         }
         // Light from above: a soft sheen on the upper half and a faint
         // reflection along the lower edge, drawn under the content.
-        if Graphics.lit && !root.light: Rectangle {
+        if Graphics.lit && !Graphics.liquid && !root.light: Rectangle {
             width: body.width; height: body.height;
             border-radius: body.border-radius;
             background: Glass.sheen;
@@ -147,7 +149,7 @@ export component SelectionPill inherits Rectangle {
         border-color: root.lifted ? (Graphics.lit ? Glass.rim-pressed : #ffffff55)
             : Graphics.lit ? #ffffff0a : transparent;
     }
-    if root.lifted && Graphics.lit: Rectangle {
+    if root.lifted && Graphics.lit && !Graphics.liquid: Rectangle {
         width: root.width; height: root.height; border-radius: root.radius;
         background: Glass.sheen;
     }
