@@ -1,4 +1,4 @@
-import { GlassSurface, BackButton, Palette, Metrics } from "theme.slint";
+import { GlassSurface, BackButton, Palette, Metrics, Graphics } from "theme.slint";
 
 export struct TitlePart { label:string, icon:image }
 export global Emoji { pure callback parts(string)->[TitlePart]; }
@@ -34,6 +34,15 @@ export component ColoredTitle inherits Rectangle {
     }
 }
 export component ChatScroll inherits Flickable {
+    // Share one idle timeout across all scroll views. Ignore programmatic
+    // alignment, keyboard changes and desktop wheel events.
+    private property <length> scroll-sample: self.viewport-y;
+    changed scroll-sample => {
+        if Metrics.mobile && Graphics.frosted && (root.gliding || Metrics.touching) {
+            Graphics.last-scroll = animation-tick();
+            if !Graphics.in-motion { Graphics.in-motion = true; }
+        }
+    }
     private property <length> sample-y;
     private property <duration> sample-time: -1s;
     callback moved();
@@ -525,8 +534,10 @@ export component ChatsPage inherits Rectangle {
             property<int> first-visible:clamp(floor((-self.viewport-y - root.exposed)/ChatMetrics.row),0,root.items.length);
             property<int> last-visible:clamp(ceil((self.readable - self.viewport-y - root.exposed)/ChatMetrics.row),0,root.items.length);
             property<int> page:max(1,ceil(self.readable/ChatMetrics.row));
-            property<int> first:root.live ? max(0,floor((self.first-visible - self.page)/4)*4) : 0;
-            property<int> last:root.live ? min(root.items.length,ceil((self.last-visible + self.page)/4)*4) : root.items.length;
+            // Reserve the entire viewport (including the floating bars) plus
+            // three rows on each side. Do not resize the pool during a fling.
+            property<int> pool: root.live ? min(root.items.length,ceil(self.height/ChatMetrics.row) + 7) : root.items.length;
+            property<int> first: clamp(floor((-self.viewport-y - root.header - root.exposed)/ChatMetrics.row) - 3,0,root.items.length - self.pool);
             property<{start:int,end:int,screen:int,n:int}> band:{start:self.first-visible,end:self.last-visible,screen:self.page,n:root.items.length};
             changed viewport-height => {
                 if self.viewport-y < self.height - self.viewport-height {
@@ -558,25 +569,31 @@ export component ChatsPage inherits Rectangle {
                     x: 0px; y: 0px; width: list.width; height: root.header + root.exposed;
                     background: Palette.group;
                 }
-                rows := VerticalLayout {
+                rows := Rectangle {
                     width: parent.width;
-                    y: root.header + root.exposed;
-                    Rectangle {height:list.first*ChatMetrics.row;}
-                    for slot in (list.last - list.first): ChatRow {
-                        entry:root.items[list.first + slot]; editing:root.editing;
+                    height: max(96px,root.items.length*ChatMetrics.row);
+                    x: 0px; y: root.header + root.exposed;
+                    // Keep the same component for each overlapping row. A
+                    // changed handler prevents viewport invalidations from
+                    // propagating through the model, text and image bindings.
+                    for slot in list.pool: ChatRow {
+                        property<int> mapped: list.first + mod(slot + list.pool - mod(list.first,max(1,list.pool)),max(1,list.pool));
+                        property<int> index-in-list;
+                        init => { self.index-in-list = self.mapped; }
+                        changed mapped => { self.index-in-list = self.mapped; }
+                        x: 0px; y: self.index-in-list * ChatMetrics.row; width: rows.width;
+                        entry:root.items[self.index-in-list]; editing:root.editing;
                         active: !root.editing && root.active-id == self.entry.id;
                         activate => {
                             if root.editing { root.action(ChatAction.toggle, self.entry.id, 0); }
                             else { root.open(self.entry.id, self.entry.title, self.entry.unread_count); }
                         }
                     }
-                    Rectangle {height:(root.items.length - list.last)*ChatMetrics.row;}
                     if root.items.length == 0: Text {
-                        height: 96px; font-size: 17px; color: Palette.secondary;
+                        y: 0px; height: 96px; font-size: 17px; color: Palette.secondary;
                         text: root.loading ? "Загрузка…" : root.archive ? "Архив пуст" : root.query != "" || root.filter != 0 ? "Ничего не найдено" : "Нет чатов";
                         horizontal-alignment: center; vertical-alignment: center;
                     }
-                    Rectangle { height: root.bottom-inset; }
                 }
                 // Only the expandable content scrolls with the rows.
                 Rectangle {

@@ -32,6 +32,9 @@ export global Graphics {
     // Set by the app when the renderer can blur what lies under glass.
     in-out property <bool> frost;
     out property <bool> frosted: root.frost && root.lit;
+    in-out property <bool> in-motion;
+    in-out property <duration> last-scroll;
+    out property <bool> backdrop: root.frosted && !root.in-motion;
 }
 
 // iOS-like motion curves. spring overshoots slightly and settles.
@@ -180,7 +183,7 @@ export component GlassSurface inherits Rectangle {
 
     property <bool> light: root.tint == #fafafa;
     // Blurred (and on the liquid level refracted) backdrop under the body.
-    if Graphics.frosted: Rectangle {
+    if Graphics.backdrop: Rectangle {
         x: body.x; y: body.y; width: body.width; height: body.height;
         border-radius: body.border-radius;
         border-color: root.panel ? Glass.panel : Glass.frost;
@@ -192,7 +195,7 @@ export component GlassSurface inherits Rectangle {
         height: root.height + 2 * root.extra-y;
         border-radius: min(self.width/2,self.height/2,root.radius + root.extra-y);
         // Over a blurred backdrop the tint can be thinner, as on iOS.
-        background: Graphics.frosted ? root.tint.transparentize(root.light ? 0.28 : root.panel && Graphics.liquid ? 0.32 : Glass.thin) : root.tint;
+        background: Graphics.backdrop ? root.tint.transparentize(root.light ? 0.28 : root.panel && Graphics.liquid ? 0.32 : Glass.thin) : root.tint;
         border-width: 1px;
         border-color: root.marker == #55D6F5 ? root.marker
             : Graphics.lit && !root.light ? (root.engaged ? Glass.rim-pressed : Glass.rim)
@@ -231,7 +234,7 @@ export component GlassSurface inherits Rectangle {
 export component SelectionPill inherits Rectangle {
     in property <bool> lifted;
     property <length> radius: self.height / 2;
-    if Graphics.frosted: Rectangle {
+    if Graphics.backdrop: Rectangle {
         width: root.width; height: root.height; border-radius: root.radius;
         border-color: root.lifted ? Glass.lens : Glass.matte;
     }

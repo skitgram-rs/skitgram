@@ -241,7 +241,9 @@ impl Media {
         self.failed.remove(&id);
         self.decoded.insert(id);
         self.recent.push_back(id);
-        let old = if self.recent.len() > 256 {
+        // 128 x 128 RGBA per avatar, 8 MiB on phones before GPU upload.
+        let capacity = if cfg!(target_os = "android") { 128 } else { 256 };
+        let old = if self.recent.len() > capacity {
             self.recent.pop_front()
         } else {
             None

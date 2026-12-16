@@ -136,6 +136,41 @@ fn main() {
     for _ in 0..28 {
         frame(0.);
     }
+    if kind == "chat-scroll" {
+        use skitgram_core::{ListItem, PreviewLayout, PreviewLines};
+        use slint::platform::WindowEvent;
+        // Count preview rebindings independently of GPU and font performance.
+        let splits = Rc::new(Cell::new(0usize));
+        let counter = splits.clone();
+        ui.global::<PreviewLayout>().on_split(move |text, _, _| {
+            counter.set(counter.get() + 1);
+            PreviewLines { first: text, second: Default::default() }
+        });
+        let rows: Vec<_> = (1..=n).map(|i| ListItem {
+            id: i as i32,
+            title: format!("Chat {i}").into(),
+            preview: format!("Message {i}").into(),
+            ..Default::default()
+        }).collect();
+        g.set_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
+        g.set_selected(0);
+        for _ in 0..28 { frame(0.); }
+        let initial = splits.replace(0);
+        let mut times = Vec::new();
+        for i in 0..steps {
+            ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                position: slint::LogicalPosition::new(145., 290.),
+                delta_x: 0.,
+                delta_y: if i < steps/2 { -58. } else { 58. },
+            });
+            times.push(frame(0.));
+        }
+        times.sort_unstable();
+        println!("rows={n} frames={steps} initial={initial} splits={} p50_us={} p95_us={} rss_kib={}",
+            splits.get(), times[steps/2], times[steps*95/100], memory().0);
+        ui.hide().unwrap();
+        return;
+    }
     if kind == "anchor" {
         lab::anchor_regression(&ui, |dy| {
             frame(dy);

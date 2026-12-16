@@ -5,7 +5,7 @@ const MAX_FILE: u64 = downloads::SMALL;
 const MAX_EMBEDDED: usize = 32 * 1024;
 const MAX_SIDE: u32 = 720;
 const MAX_PENDING: usize = 4;
-const BUDGET: usize = 24 * 1024 * 1024;
+const BUDGET: usize = if cfg!(target_os = "android") { 16 << 20 } else { 24 << 20 };
 
 fn media(c: &Value) -> &Value {
     match c["@type"].as_str().unwrap_or("") {

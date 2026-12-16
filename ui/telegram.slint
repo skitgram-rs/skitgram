@@ -742,7 +742,8 @@ export component TelegramPage inherits Rectangle {
             transform-scale-y: self.transform-scale-x;
             opacity: 1 - root.push * 0.42;
             height: parent.height + root.status-inset + root.navigation-inset;
-            visible: Telegram.tab == 0;
+            // Preserve scroll state but skip the covered translucent list after the transition.
+            visible: Telegram.tab == 0 && (!root.compact || root.push < 1);
             connection: Telegram.connection; compact: root.compact;
             live: true; items: Telegram.rows; contacts: Telegram.recent;
             active-id: root.compact ? 0 : Telegram.selected;

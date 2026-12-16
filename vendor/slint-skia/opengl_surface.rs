@@ -249,6 +249,11 @@ impl OpenGLSurface {
                 "Skia Renderer: Internal Error: Could not create Skia Direct Context from GL interface".to_string()
             })?;
 
+        // Bound reusable GPU resources on phones. Live render targets are
+        // still permitted to exceed the budget during a frame.
+        #[cfg(target_os = "android")]
+        gr_context.set_resource_cache_limit(32 * 1024 * 1024);
+
         let width: i32 = size.width.try_into().map_err(|e| {
                 format!("Attempting to create window surface with width that doesn't fit into non-zero i32: {e}")
             })?;

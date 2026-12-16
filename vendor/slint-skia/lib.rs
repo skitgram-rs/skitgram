@@ -523,6 +523,7 @@ impl SkiaRenderer {
     /// Reset the surface to a new surface. (destroy the previously set surface if any)
     pub fn set_surface(&self, surface: Box<dyn Surface + 'static>) {
         self.image_cache.clear_all();
+        self.layer_cache.clear_all();
         self.path_cache.clear_all();
         self.rendering_first_time.set(true);
         *self.surface.borrow_mut() = Some(surface);
@@ -554,6 +555,7 @@ impl SkiaRenderer {
     /// window surface for subsequent rendering.
     pub fn suspend(&self) -> Result<(), PlatformError> {
         self.image_cache.clear_all();
+        self.layer_cache.clear_all();
         self.path_cache.clear_all();
         // Destroy the old surface before allocating the new one, to work around
         // the vivante drivers using zwp_linux_explicit_synchronization_v1 and
@@ -693,6 +695,7 @@ impl SkiaRenderer {
         let mut box_shadow_cache = Default::default();
 
         self.image_cache.clear_cache_if_scale_factor_changed(window);
+        self.layer_cache.clear_cache_if_scale_factor_changed(window);
         self.path_cache.clear_cache_if_scale_factor_changed(window);
 
         let mut skia_item_renderer = itemrenderer::SkiaItemRenderer::new(
@@ -956,6 +959,7 @@ impl i_slint_core::renderer::RendererSealed for SkiaRenderer {
         items: &mut dyn Iterator<Item = std::pin::Pin<i_slint_core::items::ItemRef<'_>>>,
     ) -> Result<(), i_slint_core::platform::PlatformError> {
         self.image_cache.component_destroyed(component);
+        self.layer_cache.component_destroyed(component);
         self.path_cache.component_destroyed(component);
 
         if let Some(partial_rendering_state) = self.partial_rendering_state() {
@@ -968,6 +972,7 @@ impl i_slint_core::renderer::RendererSealed for SkiaRenderer {
     fn set_window_adapter(&self, window_adapter: &Rc<dyn WindowAdapter>) {
         *self.maybe_window_adapter.borrow_mut() = Some(Rc::downgrade(window_adapter));
         self.image_cache.clear_all();
+        self.layer_cache.clear_all();
         self.path_cache.clear_all();
 
         if let Some(partial_rendering_state) = self.partial_rendering_state() {

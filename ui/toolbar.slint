@@ -64,8 +64,8 @@ export component MainToolbar inherits Rectangle {
     callback select(int);
     height: Metrics.toolbar-height;
     // Frosted: the tint moves to a child above the blurred backdrop.
-    background: Graphics.frosted ? transparent : Palette.glass;
-    drop-shadow-color: Graphics.frosted ? #00000038 : #00000070;
+    background: Graphics.backdrop ? transparent : Palette.glass;
+    drop-shadow-color: Graphics.backdrop ? #00000038 : #00000070;
     drop-shadow-blur: 10px;
     drop-shadow-offset-y: 3px;
     border-radius: self.height / 2;
@@ -73,8 +73,8 @@ export component MainToolbar inherits Rectangle {
     border-color: root.marker == #55D6F5 ? root.marker : Graphics.liquid ? transparent : Graphics.lit ? Glass.rim : Palette.rim;
     property <float> lift: touch.pressed ? 1 : 0;
     animate lift { duration: Graphics.liquid ? 300ms : 165ms; easing: Graphics.liquid ? Motion.spring : ease-out; }
-    if Graphics.frosted: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; border-color: Glass.frost; }
-    if Graphics.frosted: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; background: Palette.glass.transparentize(Glass.thin); }
+    if Graphics.backdrop: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; border-color: Glass.frost; }
+    if Graphics.backdrop: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; background: Palette.glass.transparentize(Glass.thin); }
     if Graphics.lit && !Graphics.liquid: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; background: Glass.sheen; }
     if Graphics.liquid && root.marker != #55D6F5: Rectangle {
         width: root.width; height: root.height; border-radius: root.height/2;
