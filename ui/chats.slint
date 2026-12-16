@@ -252,6 +252,8 @@ component Pill inherits GlassSurface {
     callback tapped;
     height: Metrics.action-height;
     engaged: hit.pressed;
+    finger-x: hit.mouse-x; finger-y: hit.mouse-y;
+    delta-x: hit.mouse-x - hit.pressed-x; delta-y: hit.mouse-y - hit.pressed-y;
     Text {
         text: root.label;
         font-size: root.type-size; font-weight: 600;
@@ -268,6 +270,8 @@ component RoundButton inherits GlassSurface {
     width: Metrics.action-height; height: self.width;
     tint: root.primary ? #fafafa : Palette.glass;
     engaged: hit.pressed;
+    finger-x: hit.mouse-x; finger-y: hit.mouse-y;
+    delta-x: hit.mouse-x - hit.pressed-x; delta-y: hit.mouse-y - hit.pressed-y;
     Image { source: root.icon; width: 24px; height: 24px; colorize: root.primary ? #151517 : white; }
     hit := TouchArea { clicked => { root.tapped(); } }
 }

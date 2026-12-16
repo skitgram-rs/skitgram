@@ -1,7 +1,7 @@
 import { GalleryPage, Vault } from "gallery.slint";
 import { Avatar, ChatScroll } from "chats.slint";
 import { SettingsMenu } from "settings-menu.slint";
-import { GlassSurface, BackButton, Palette, GroupCard, Metrics, SelectionPill } from "theme.slint";
+import { GlassSurface, BackButton, Palette, GroupCard, Metrics, Graphics, GlassThumb, SelectionPill } from "theme.slint";
 
 export struct Account {
     first: string, last: string, handle: string, bio: string, birthday: string, tint: int,
@@ -15,6 +15,8 @@ component Action inherits GlassSurface {
     height: Metrics.action-height;
     tint: root.save ? #3388ff : Palette.glass;
     engaged: hit.pressed;
+    finger-x: hit.mouse-x; finger-y: hit.mouse-y;
+    delta-x: hit.mouse-x - hit.pressed-x; delta-y: hit.mouse-y - hit.pressed-y;
     Text {
         text: root.label; color: white;
         font-size: root.label == "Изм." ? 19px : 32px;
@@ -262,13 +264,26 @@ export component ProfilePage inherits Rectangle {
                     height: 46px;
                     Rectangle {
                         width: min(334px, parent.width); border-color: root.marker == #55D6F5 ? root.marker : Palette.rim; border-width: 1px; border-radius: 23px; background: #272729;
+                        if Graphics.liquid: GlassThumb {
+                            first-center: 3px + self.home-width/2;
+                            last-center: self.width - self.first-center;
+                            home-width: (self.width - 6px)/2; hover-width: self.home-width;
+                            home: root.gifts ? self.last-center : self.first-center;
+                            pointer: picker.mouse-x; origin: picker.pressed-x; held: picker.pressed;
+                        }
                         HorizontalLayout {
                             padding: 3px;
                             for title[i] in ["Публикации", "Подарки"]: Rectangle {
                                 width: (parent.width - 6px) / 2;
-                                if root.gifts == (i == 1): SelectionPill { width: parent.width; height: parent.height; }
+                                if !Graphics.liquid && root.gifts == (i == 1): SelectionPill { width: parent.width; height: parent.height; }
                                 Text { text: title; color: white; font-size: 17px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                                TouchArea { clicked => { root.gifts = i == 1; } }
+                            }
+                        }
+                        picker := TouchArea {
+                            pointer-event(e) => {
+                                if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                                    root.gifts = self.mouse-x >= self.width/2;
+                                }
                             }
                         }
                     }

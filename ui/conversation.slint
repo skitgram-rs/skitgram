@@ -538,6 +538,8 @@ component Composer inherits Rectangle {
         visible:!root.live || root.capture==0;
         Image { width: 30px; height: 30px; source: @image-url("icons/clip.svg"); }
         engaged: press1.pressed;
+        finger-x: press1.mouse-x; finger-y: press1.mouse-y;
+        delta-x: press1.mouse-x - press1.pressed-x; delta-y: press1.mouse-y - press1.pressed-y;
         press1 := TouchArea { clicked => { root.hint("Вложения пока недоступны"); } }
     }
     field := Surface {
@@ -548,6 +550,9 @@ component Composer inherits Rectangle {
         marker: root.marker;
         highlighted: input.has-focus;
         engaged: pad.pressed || empty-hit.pressed || sticker-hit.pressed || focus-pulse.running;
+        // Keep text layout and IME coordinates fixed while the glass lights up.
+        finger-x: sticker-hit.pressed ? sticker-hit.x + sticker-hit.mouse-x : empty-hit.pressed ? empty-hit.mouse-x : pad.pressed ? pad.mouse-x : self.width/2;
+        finger-y: sticker-hit.pressed ? sticker-hit.y + sticker-hit.mouse-y : empty-hit.pressed ? empty-hit.y + empty-hit.mouse-y : pad.pressed ? pad.mouse-y : self.height/2;
         focus-pulse := Timer { interval: 155ms; running: false; triggered => { self.stop(); } }
         pad := TouchArea { clicked => { input.focus(); } }
         if root.draft == "": Text {
@@ -654,6 +659,8 @@ component Composer inherits Rectangle {
         opacity:root.capture;x:parent.width - root.bar;y:-112px * root.capture;width:root.bar;height:105px;
         for i in 2: Surface {width:39px;height:39px;y:i*49px;
             engaged:tap.pressed;
+            finger-x: tap.mouse-x; finger-y: tap.mouse-y;
+            delta-x: tap.mouse-x - tap.pressed-x; delta-y: tap.mouse-y - tap.pressed-y;
             Text {text:i==0 ? "1" : Recorder.paused ? "▷" : "Ⅱ";font-size:18px;font-weight:700;color:i==0 && Recorder.once ? Palette.accent : white;vertical-alignment:center;horizontal-alignment:center;}
             if i==0: Rectangle {width:26px;height:26px;border-radius:13px;border-width:1px;border-color:Recorder.once ? Palette.accent : white;}
             tap:=TouchArea {clicked=>{if i==0 {Recorder.once=!Recorder.once;}else{Recorder.pause();}}}
@@ -676,6 +683,8 @@ component Composer inherits Rectangle {
         property <float> sending: root.draft != "" ? 1 : 0;
         animate sending { duration: 155ms; easing: ease-out; }
         engaged: button.pressed;
+        finger-x: button.mouse-x; finger-y: button.mouse-y;
+        delta-x: button.mouse-x - button.pressed-x; delta-y: button.mouse-y - button.pressed-y;
         property <length> shift:root.held && !Recorder.locked && root.live ? clamp(button.mouse-x - button.pressed-x,-78px,0px) : 0px;
         property <length> lift:root.held && !Recorder.locked && root.live ? clamp(button.mouse-y - button.pressed-y,-46px,0px) : 0px;
         animate lift {duration:root.held && !Recorder.locked ? 0ms : 210ms;easing:ease-out;}
@@ -897,6 +906,8 @@ export component Conversation inherits Rectangle {
             horizontal-alignment: center; vertical-alignment: center;
         }
         engaged: press2.pressed;
+        finger-x: press2.mouse-x; finger-y: press2.mouse-y;
+        delta-x: press2.mouse-x - press2.pressed-x; delta-y: press2.mouse-y - press2.pressed-y;
         press2 := TouchArea { clicked => { root.profile(); } }
     }
     Surface {
@@ -910,6 +921,8 @@ export component Conversation inherits Rectangle {
             initials: root.initials;
         }
         engaged: press3.pressed;
+        finger-x: press3.mouse-x; finger-y: press3.mouse-y;
+        delta-x: press3.mouse-x - press3.pressed-x; delta-y: press3.mouse-y - press3.pressed-y;
         press3 := TouchArea { clicked => { root.profile(); } }
     }
     if root.count == 0 && (!root.live || root.revision > 0): Text {
@@ -934,6 +947,8 @@ export component Conversation inherits Rectangle {
         x: parent.width - 56px; y: compose.y - 56px + 12px * (1 - root.jump-progress); width: 44px; height: 44px; border-radius: 22px;
         Text { text: "↓"; font-size: 24px; color: white; horizontal-alignment: center; vertical-alignment: center; }
         engaged: jump-hit.pressed;
+        finger-x: jump-hit.mouse-x; finger-y: jump-hit.mouse-y;
+        delta-x: jump-hit.mouse-x - jump-hit.pressed-x; delta-y: jump-hit.mouse-y - jump-hit.pressed-y;
         jump-hit := TouchArea { enabled: root.show-jump; clicked => { if !Timeline.tail {Timeline.jump("");} root.following = true; root.bottom(); } }
     }
     if Recorder.busy && Recorder.video && Recorder.preview.width>0: Rectangle {

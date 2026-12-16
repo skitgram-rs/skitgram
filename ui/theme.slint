@@ -42,8 +42,11 @@ export global Motion {
 
 // Lit glass: a rim brighter at the top and bottom edges, as on iOS.
 export global Glass {
-    out property <brush> rim: Graphics.liquid ? @linear-gradient(155deg, #ffffff55 0%, #ffffff12 26%, #00000028 58%, #ffffff32 100%) : @linear-gradient(180deg, #ffffff66 0%, #ffffff1e 32%, #ffffff0c 62%, #ffffff30 100%);
-    out property <brush> rim-pressed: @linear-gradient(180deg, #ffffff99 0%, #ffffff40 40%, #ffffff26 70%, #ffffff55 100%);
+    public pure function elastic(d: length, limit: length) -> length {
+        return d * 0.55 / (1 + abs(d) * 0.55 / limit);
+    }
+    out property <brush> rim: Graphics.liquid ? @linear-gradient(180deg, #ffffff56 0%, #ffffff16 12%, #00000055 38%, #00000055 62%, #ffffff12 88%, #ffffff4a 100%) : @linear-gradient(180deg, #ffffff66 0%, #ffffff1e 32%, #ffffff0c 62%, #ffffff30 100%);
+    out property <brush> rim-pressed: Graphics.liquid ? @linear-gradient(180deg,#ffffff95 0%,#ffffff22 20%,#00000038 50%,#ffffff22 80%,#ffffff85 100%) : @linear-gradient(180deg, #ffffff99 0%, #ffffff40 40%, #ffffff26 70%, #ffffff55 100%);
     out property <brush> sheen: @linear-gradient(180deg, #ffffff17 0%, #ffffff06 46%, #ffffff00 70%, #ffffff09 100%);
     // Frosted backdrop request for the Skia renderer (vendor/slint-skia):
     // transparent, blue 167 is the tag, red the blur sigma and green the
@@ -52,7 +55,7 @@ export global Glass {
     out property <color> frost: Graphics.liquid ? rgba(4, 1, 167, 0) : rgba(14, 0, 167, 0);
     out property <color> panel: Graphics.liquid ? rgba(11, 3, 167, 0) : root.frost;
     // How much of a glass tint to drop over a blurred backdrop.
-    out property <float> thin: Graphics.liquid ? 0.6 : 0.42;
+    out property <float> thin: Graphics.liquid ? 0.34 : 0.42;
     // Selected segment at rest: a matte, strongly frosted patch, no lens.
     out property <color> matte: rgba(12, 0, 167, 0);
     // Segment held by the finger: dense, clear glass that bends its edges.
@@ -78,6 +81,48 @@ export component GroupCard inherits Rectangle {
     @children
 }
 
+// Port of rust-glass animation.rs (underdamped Spring::step_within).
+// MIT license and upstream revision in vendor/slint-skia/rust_glass.
+// The clock sleeps at rest. Retargeting keeps velocity, including on release.
+component GlassSpring inherits Rectangle {
+    width: 0px; height: 0px;
+    in property <float> goal;
+    in property <float> response;
+    in property <float> damping;
+    in property <float> precision: 0.002;
+    out property <float> value;
+    out property <float> speed;
+    property <bool> moving;
+    property <duration> last;
+    property <duration> tick: moving ? animation-tick() : 0ms;
+    init => { root.value = root.goal; }
+    changed goal => {
+        if !root.moving { root.last = animation-tick(); }
+        root.moving = true;
+    }
+    changed tick => {
+        if root.moving && root.tick > root.last {
+            let dt = (root.tick - root.last) / 1000ms;
+            root.last = root.tick;
+            let w = 6.2831853 / max(0.01,root.response);
+            let z = clamp(root.damping,0.05,0.999);
+            let wd = w * sqrt(1 - z*z);
+            let a = wd * dt * 57.29578deg;
+            let e = pow(2.718281828, -z*w*dt);
+            let x = root.value - root.goal;
+            let v = root.speed;
+            let b = (v + z*w*x) / wd;
+            root.value = root.goal + e * (x*cos(a) + b*sin(a));
+            root.speed = e * (v*cos(a) - (z*w*b + wd*x)*sin(a));
+            if e * sqrt(x*x + b*b) < root.precision {
+                root.moving = false;
+                root.value = root.goal;
+                root.speed = 0;
+            }
+        }
+    }
+}
+
 // Grow the material, not the hit target or the IME's coordinate system.
 export component GlassSurface inherits Rectangle {
     in property <bool> engaged;
@@ -86,13 +131,53 @@ export component GlassSurface inherits Rectangle {
     in property <bool> highlighted;
     in property <bool> panel;
     in property <length> radius: self.height / 2;
-    property <float> pressure: self.engaged ? 1 : 0;
-    // Liquid glass swells past its rest size and settles back like a drop.
+    property <float> pressure: !Graphics.liquid && self.engaged ? 1 : 0;
+    // The lower levels keep their lightweight transition.
     animate pressure {
-        duration: Graphics.liquid ? (root.engaged ? 260ms : 420ms) : (root.engaged ? 105ms : 185ms);
-        easing: Graphics.liquid ? Motion.spring : ease-out;
+        duration: root.engaged ? 105ms : 185ms;
+        easing: ease-out;
     }
-    property <float> swell: Graphics.liquid ? 2.2 : 1;
+    // widgets/press.rs: apply the pull to the surface, never the hit box.
+    in property <length> finger-x: root.width/2;
+    in property <length> finger-y: root.height/2;
+    in property <length> delta-x;
+    in property <length> delta-y;
+    property <length> limit: clamp(root.height*0.42,8px,18px);
+    property <bool> holding: Graphics.liquid && root.engaged;
+    property <bool> inside: finger-x >= 0px && finger-y >= 0px && finger-x <= self.width && finger-y <= self.height;
+    force := GlassSpring {
+        goal: root.holding ? (root.inside ? 1 : 0.55) : 0;
+        response: root.holding ? 0.24 : 0.40;
+        damping: root.holding ? 0.78 : 0.80;
+    }
+    horizontal := GlassSpring {
+        goal: root.holding ? Glass.elastic(root.delta-x,root.limit)/1px : 0;
+        response: root.holding ? 0.16 : 0.42; damping: 0.62; precision: 0.02;
+    }
+    vertical := GlassSpring {
+        goal: root.holding ? Glass.elastic(root.delta-y,root.limit)/1px : 0;
+        response: root.holding ? 0.16 : 0.42; damping: 0.62; precision: 0.02;
+    }
+    property <length> pull-x: horizontal.value*1px;
+    property <length> pull-y: vertical.value*1px;
+    // Freeze the glow at release so a departing mouse cannot drag it away.
+    property <length> glow-x;
+    property <length> glow-y;
+    function follow-glow() {
+        if root.holding {
+            root.glow-x = clamp(root.finger-x,0px,root.width);
+            root.glow-y = clamp(root.finger-y,0px,root.height);
+        }
+    }
+    changed holding => { root.follow-glow(); }
+    changed finger-x => { root.follow-glow(); }
+    changed finger-y => { root.follow-glow(); }
+    property <length> grow: min(root.height*0.16,7px)*force.value;
+    property <length> extra-x: Graphics.liquid ? (grow + abs(pull-x)*0.55 - abs(pull-y)*0.22)/2 : min(3px,self.width*0.04)*pressure;
+    property <length> extra-y: Graphics.liquid ? (grow + abs(pull-y)*0.55 - abs(pull-x)*0.22)/2 : min(2px,self.height*0.04)*pressure;
+    property <float> shine: holding ? 1 : 0;
+    animate shine {duration:root.holding ? 100ms : 420ms; easing:ease-out;}
+
     property <bool> light: root.tint == #fafafa;
     // Blurred (and on the liquid level refracted) backdrop under the body.
     if Graphics.frosted: Rectangle {
@@ -101,12 +186,11 @@ export component GlassSurface inherits Rectangle {
         border-color: root.panel ? Glass.panel : Glass.frost;
     }
     body := Rectangle {
-        property <length> outset: min(2px,root.height * 0.04) * root.pressure * root.swell;
-        x: -min(3px,root.width * 0.04) * root.pressure * root.swell;
-        y: -self.outset;
-        width: root.width - 2 * self.x;
-        height: root.height + 2 * self.outset;
-        border-radius: root.radius + self.outset;
+        x: root.pull-x/2 - root.extra-x;
+        y: root.pull-y/2 - root.extra-y;
+        width: root.width + 2 * root.extra-x;
+        height: root.height + 2 * root.extra-y;
+        border-radius: min(self.width/2,self.height/2,root.radius + root.extra-y);
         // Over a blurred backdrop the tint can be thinner, as on iOS.
         background: Graphics.frosted ? root.tint.transparentize(root.light ? 0.28 : root.panel && Graphics.liquid ? 0.32 : Glass.thin) : root.tint;
         border-width: 1px;
@@ -116,7 +200,20 @@ export component GlassSurface inherits Rectangle {
         Rectangle {
             border-radius: parent.border-radius;
             background: root.light ? #00000020 : #ffffff27;
-            opacity: root.pressure;
+            opacity: Graphics.liquid ? clamp(force.value*0.4,0,1) : root.pressure;
+        }
+        if Graphics.liquid && !root.light: Rectangle {
+            width: body.width; height: body.height;
+            border-radius: body.border-radius;
+            clip: true;
+            background: @linear-gradient(180deg,#ffffff11 0%,#ffffff00 13%,#ffffff00 87%,#ffffff0e 100%);
+            if root.shine > 0.001: Rectangle {
+                width: min(136px,root.height*2.5); height: self.width;
+                x: root.glow-x - body.x - self.width/2;
+                y: root.glow-y - body.y - self.height/2;
+                background: @radial-gradient(circle,#ffffff42 0%,#ffffff12 40%,#ffffff00 69%);
+                opacity: root.shine;
+            }
         }
         // Light from above: a soft sheen on the upper half and a faint
         // reflection along the lower edge, drawn under the content.
@@ -162,6 +259,8 @@ export component BackButton inherits GlassSurface {
     height: Metrics.action-height;
     width: root.unread == "" ? self.height : root.unread == "99+" ? 88px : 80px;
     engaged: hit.pressed;
+    finger-x: hit.mouse-x; finger-y: hit.mouse-y;
+    delta-x: hit.mouse-x - hit.pressed-x; delta-y: hit.mouse-y - hit.pressed-y;
     Image {
         x: root.unread == "" ? (parent.width - self.width)/2 : 10px;
         width: 28px; height: 28px;source:root.next ? @image-url("icons/media-next.svg") : @image-url("icons/back.svg");
@@ -224,4 +323,44 @@ export component Goo inherits Path {
         + " L " + root.p2x + " " + (root.c + root.p2y)
         + " C " + root.h2x + " " + (root.c + root.h2y) + " " + root.h1x + " " + (root.c + root.h1y) + " " + root.p1x + " " + (root.c + root.p1y)
         + " Z";
+}
+
+// Shared by the tab bar and both variable-width segmented controls.
+// Adapted from widgets/thumb.rs and segmented.rs. Coordinates are local
+// to the track. The caller owns hit testing, independent of lens lag.
+export component GlassThumb inherits Rectangle {
+    in property <length> home;
+    in property <length> home-width;
+    in property <length> hover-width;
+    in property <length> first-center;
+    in property <length> last-center;
+    in property <length> pointer;
+    in property <length> origin;
+    in property <bool> held;
+    in property <length> inset: 3px;
+    width: 100%; height: 100%;
+    property <length> grab: abs(origin - home) < 20px ? origin - home : 0px;
+    property <length> finger: pointer - grab;
+    property <length> bounded: clamp(finger,first-center,last-center);
+    property <length> target: held ? bounded + Glass.elastic(finger - bounded,8px) : home;
+    travel := GlassSpring {
+        goal: root.target / 1px; precision: 0.05;
+        response: root.held ? 0.095 : 0.36;
+        damping: root.held ? 0.9 : 0.8;
+    }
+    lift := GlassSpring {
+        goal: root.held ? 1 : 0;
+        response: root.held ? 0.21 : 0.36; damping: 0.78;
+    }
+    property <length> span: held ? hover-width : home-width;
+    animate span {duration: 155ms; easing: ease-out;}
+    property <float> up: clamp(lift.value + abs(travel.speed) / 1800,0,1.08);
+    property <length> flex: min(span * 0.20,abs(travel.speed)*0.009px);
+    SelectionPill {
+        width: root.span + root.up * root.inset * 4 + root.flex;
+        height: root.height - 2*root.inset + root.up * root.inset * 4 - root.flex * 0.35;
+        x: travel.value * 1px - self.width/2;
+        y: (root.height - self.height)/2;
+        lifted: root.held || root.up > 0.25;
+    }
 }

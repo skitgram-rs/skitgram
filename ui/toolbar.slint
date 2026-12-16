@@ -1,4 +1,4 @@
-import { Palette, Metrics, Graphics, Glass, Motion, Goo, SelectionPill } from "theme.slint";
+import { Palette, Metrics, Graphics, Glass, Motion, SelectionPill, GlassThumb } from "theme.slint";
 
 component NavDestination inherits Rectangle {
     in property <int> tab-index;
@@ -70,12 +70,16 @@ export component MainToolbar inherits Rectangle {
     drop-shadow-offset-y: 3px;
     border-radius: self.height / 2;
     border-width: 1px;
-    border-color: root.marker == #55D6F5 ? root.marker : Graphics.lit ? Glass.rim : Palette.rim;
+    border-color: root.marker == #55D6F5 ? root.marker : Graphics.liquid ? transparent : Graphics.lit ? Glass.rim : Palette.rim;
     property <float> lift: touch.pressed ? 1 : 0;
     animate lift { duration: Graphics.liquid ? 300ms : 165ms; easing: Graphics.liquid ? Motion.spring : ease-out; }
     if Graphics.frosted: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; border-color: Glass.frost; }
     if Graphics.frosted: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; background: Palette.glass.transparentize(Glass.thin); }
     if Graphics.lit && !Graphics.liquid: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; background: Glass.sheen; }
+    if Graphics.liquid && root.marker != #55D6F5: Rectangle {
+        width: root.width; height: root.height; border-radius: root.height/2;
+        border-width: 1px; border-color: Glass.rim;
+    }
     property <float> position: clamp((touch.mouse-x - 4px - root.slot/2)/(root.slot + 4px),0,3);
     // Visual slots are independent of stable route ids.
     property <[int]> routes: [4,1,0,2];
@@ -91,39 +95,19 @@ export component MainToolbar inherits Rectangle {
         easing: Graphics.liquid ? Motion.spring : Motion.glide;
     }
     property <length> slot: (self.width - 20px) / 4;
-    // Liquid level: the lens stretches along its flight, and while dragged it
-    // stays joined to its old place by a metaball neck until it tears off.
-    property <length> home: root.selected-slot * (root.slot + 4px);
-    property <length> goal: touch.pressed ? root.finger : root.home;
-    property <length> stretch: Graphics.liquid ? min(abs(root.goal - root.cursor) * 0.5, root.slot * 0.55) : 0px;
-    property <float> tear: Graphics.liquid && touch.pressed ? clamp(abs(root.cursor - root.home) / (root.slot * 1.5),0,1) : 1;
-    // The neck stays in the matte tone of the place the lens left.
-    property <color> drop: #141417;
-    property <length> lens-h: root.height - 8px + root.lift * 16px - root.stretch * 0.14;
-    property <length> lens-x: 4px + root.cursor - root.lift * 8px - root.stretch / 2;
-    property <length> lens-w: root.slot + root.lift * 16px + root.stretch;
-    property <length> anchor-h: (root.height - 8px) * (1 - 0.5 * root.tear);
-    property <length> anchor-w: max(root.anchor-h, root.slot * (1 - root.tear));
-    property <length> anchor-x: 4px + root.home + (root.slot - root.anchor-w) / 2;
-    property <bool> right: root.cursor > root.home;
-    if root.tear < 1: Rectangle {
-        x: root.anchor-x; y: (root.height - self.height) / 2;
-        width: root.anchor-w; height: root.anchor-h;
-        border-radius: self.height / 2;
-        background: root.drop;
+    if Graphics.liquid: GlassThumb {
+        inset: 4px;
+        first-center: 4px + root.slot/2;
+        last-center: root.width - 4px - root.slot/2;
+        home: self.first-center + root.selected-slot * (root.slot + 4px);
+        home-width: root.slot; hover-width: root.slot;
+        pointer: touch.mouse-x; origin: touch.pressed-x; held: touch.pressed;
     }
-    if root.tear < 1: Goo {
-        width: root.width; height: root.height;
-        x1: root.right ? root.anchor-x + root.anchor-w - root.anchor-h / 2 : root.anchor-x + root.anchor-h / 2;
-        r1: root.anchor-h / 2;
-        x2: root.right ? root.lens-x + root.lens-h / 2 : root.lens-x + root.lens-w - root.lens-h / 2;
-        r2: root.lens-h / 2;
-        cy: root.height / 2;
-        fill: root.drop;
-    }
-    SelectionPill {
-        x: root.lens-x; y: (root.height - self.height) / 2;
-        width: root.lens-w; height: root.lens-h;
+    if !Graphics.liquid: SelectionPill {
+        x: 4px + root.cursor - root.lift*8px;
+        y: 4px - root.lift*8px;
+        width: root.slot + root.lift*16px;
+        height: root.height - 2*self.y;
         lifted: touch.pressed;
     }
     for name[index] in ["Контакты", "Звонки", "Чаты", "Настройки"]: NavDestination {
