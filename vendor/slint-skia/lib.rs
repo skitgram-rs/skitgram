@@ -79,6 +79,17 @@ cfg_if::cfg_if! {
     }
 }
 
+// SkitGram: set when the default factory had to fall back to the CPU, so the
+// app can drop effects that are only cheap on a GPU (frosted glass).
+static SOFTWARE_FALLBACK: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// SkitGram: whether the last window surface made by the default Skia
+/// renderer draws on the CPU.
+pub fn software_fallback() -> bool {
+    SOFTWARE_FALLBACK.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 fn create_default_surface(
     context: &SkiaSharedContext,
     window_handle: Arc<dyn raw_window_handle::HasWindowHandle + Sync + Send>,
@@ -86,6 +97,35 @@ fn create_default_surface(
     size: PhysicalWindowSize,
     requested_graphics_api: Option<RequestedGraphicsAPI>,
 ) -> Result<Box<dyn Surface>, PlatformError> {
+    SOFTWARE_FALLBACK.store(false, std::sync::atomic::Ordering::Relaxed);
+    // SkitGram: upstream's default surface on Windows is the CPU one. Try the
+    // GPU first: Direct3D, then OpenGL, and only then fall back below.
+    #[cfg(target_family = "windows")]
+    if requested_graphics_api.is_none() {
+        match d3d_surface::D3DSurface::new(
+            context,
+            window_handle.clone(),
+            display_handle.clone(),
+            size,
+            None,
+        ) {
+            Ok(surface) => return Ok(Box::new(surface) as Box<dyn Surface>),
+            Err(err) => i_slint_core::debug_log!("Skia Direct3D unavailable: {}", err),
+        }
+        match opengl_surface::OpenGLSurface::new(
+            context,
+            window_handle.clone(),
+            display_handle.clone(),
+            size,
+            None,
+        ) {
+            Ok(surface) => return Ok(Box::new(surface) as Box<dyn Surface>),
+            Err(err) => i_slint_core::debug_log!("Skia OpenGL unavailable: {}", err),
+        }
+    }
+    // On Windows the default surface below is the CPU one.
+    #[cfg(target_family = "windows")]
+    SOFTWARE_FALLBACK.store(true, std::sync::atomic::Ordering::Relaxed);
     match DefaultSurface::new(
         context,
         window_handle.clone(),
@@ -100,6 +140,7 @@ fn create_default_surface(
                 "Failed to initialize Skia GPU renderer: {} . Falling back to software rendering",
                 err
             );
+            SOFTWARE_FALLBACK.store(true, std::sync::atomic::Ordering::Relaxed);
             software_surface::SoftwareSurface::new(
                 context,
                 window_handle,

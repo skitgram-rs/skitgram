@@ -1,6 +1,6 @@
 import { GlassMenu } from "glass-menu.slint";
 import { Avatar, ColoredTitle, ChatScroll } from "chats.slint";
-import { GlassSurface, BackButton, Palette, Metrics } from "theme.slint";
+import { GlassSurface, BackButton, Palette, Metrics, Graphics, Motion, SelectionPill } from "theme.slint";
 
 export struct Tile { date:int, sender:string, portrait:image, key:string, sid:int, pic:image, title:string, albums:string, hidden:bool, video:bool }
 export struct Album { key:string, title:string }
@@ -270,13 +270,14 @@ export component GalleryPage inherits Rectangle {
         property <length> second:self.track*(root.mine ? 0.43 : 0.57);
         property <length> third:root.mine ? self.track - self.first - self.second : 0px;
         property <int> active:drag.pressed ? (drag.mouse-x < 3px + first ? 0 : !root.mine || drag.mouse-x < 3px + first + second ? 1 : 2) : root.tab;
-        lens:=Rectangle {
-            width:parent.active==0 ? parent.first : parent.active==1 ? parent.second : parent.third;
-            x:drag.pressed ? clamp(drag.mouse-x - self.width/2,1px,parent.width - self.width - 1px) : 3px + (root.tab==0 ? 0px : root.tab==1 ? parent.first : parent.first + parent.second);
-            y:drag.pressed ? -2px : 3px;height:parent.height - 2*self.y;border-radius:self.height/2;
-            background:drag.pressed ? #535359de : #09090bcd;border-color:drag.pressed ? #ffffff60 : transparent;border-width:1px;
-            animate x {duration:drag.pressed ? 0ms : 165ms;easing:ease-out;}
-            animate width,y,background {duration:130ms;easing:ease-out;}
+        // The lens takes the width of the option under the finger.
+        lens:=SelectionPill {
+            width:(parent.active==0 ? parent.first : parent.active==1 ? parent.second : parent.third) + (drag.pressed ? 8px : 0px);
+            x:drag.pressed ? clamp(drag.mouse-x - self.width/2,-3px,parent.width - self.width + 3px) : 3px + (root.tab==0 ? 0px : root.tab==1 ? parent.first : parent.first + parent.second);
+            y:drag.pressed ? -3px : 3px;height:parent.height - 2*self.y;
+            lifted:drag.pressed;
+            animate x {duration:drag.pressed ? 0ms : Graphics.liquid ? 380ms : 165ms;easing:Graphics.liquid ? Motion.spring : ease-out;}
+            animate width,y {duration:Graphics.liquid ? 260ms : 130ms;easing:Graphics.liquid ? Motion.spring : ease-out;}
         }
         for name[i] in ["Публикации","Подарки","Архив"]: Rectangle {
             visible:root.mine || i<2;x:3px + (i==0 ? 0px : i==1 ? parent.first : parent.first + parent.second);

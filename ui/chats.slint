@@ -45,6 +45,9 @@ export component ChatScroll inherits Flickable {
     private property <bool> gliding;
     private property <int> glide-gesture;
     private property <duration> travel: 145ms;
+    // Release velocity decays exponentially with this time constant, as a
+    // finger flick does on iOS: long, smooth coasting with no hard stop.
+    private property <duration> decay: 420ms;
     private property <bool> kinetic;
     private property <length> coast;
     private property <float> last-fraction;
@@ -87,12 +90,27 @@ export component ChatScroll inherits Flickable {
         if root.tracking {root.aligned-y+=change;}
     }
     public function wheel(delta: length) -> bool {
-        if Metrics.mobile || abs(delta) < 24px { root.gliding = false; return false; }
+        if Metrics.mobile { root.gliding = false; return false; }
+        let low = min(0px, root.height - root.viewport-height);
+        if abs(delta) < 24px {
+            // Touchpad: the platform already smooths these small steps. Follow
+            // them 1:1 and fold them into a running wheel glide if any.
+            if root.gliding && !root.kinetic {
+                root.target = clamp(root.target + delta, low, 0px);
+                root.from = clamp(root.from + delta, low, 0px);
+            }
+            let next = clamp(root.viewport-y + delta, low, 0px);
+            if next == root.viewport-y { return false; }
+            root.viewport-y = next;
+            root.moved();
+            return true;
+        }
+        // Mouse wheel detents: one longer ease-out glide toward the summed
+        // target, restarted from the current position on every detent.
         root.kinetic = false;
-        root.travel = 145ms;
+        root.travel = 260ms;
         root.from = root.viewport-y;
-        root.target = clamp((root.gliding ? root.target : root.from) + delta,
-            min(0px, root.height - root.viewport-height), 0px);
+        root.target = clamp((root.gliding ? root.target : root.from) + delta, low, 0px);
         root.started = animation-tick();
         root.gliding = root.from != root.target;
         if root.gliding { root.moved(); }
@@ -115,14 +133,17 @@ export component ChatScroll inherits Flickable {
                 }
                 // Integrate only this frame's distance. A page may have shifted
                 // the origin since release, or changed the available travel.
-                let left = 1 - progress;
-                let fraction = 1 - left * left * left;
+                // Exponential decay, normalised so the glide ends exactly at
+                // the coast distance when the remaining motion is invisible.
+                let k = root.travel / root.decay;
+                let fraction = (1 - pow(2.718281828, -progress * k)) / (1 - pow(2.718281828, -k));
                 let next = root.viewport-y + root.coast * (fraction - root.last-fraction);
                 root.last-fraction = fraction;
                 root.viewport-y = clamp(next,root.height - root.viewport-height,0px);
                 if next != root.viewport-y { root.gliding = false; }
             } else {
-                root.viewport-y = root.target + (root.from - root.target) * (1 - progress) * (1 - progress);
+                let left = 1 - progress;
+                root.viewport-y = root.target + (root.from - root.target) * left * left * left;
             }
             root.moved();
             if progress >= 1 { root.gliding = false; }
@@ -151,9 +172,10 @@ export component ChatScroll inherits Flickable {
                 let current = self.viewport-y;
                 self.viewport-y = current;
                 let speed = Metrics.release-speed * 1px;
-                if abs(speed) > 0.13px && self.viewport-height > self.height {
-                    self.travel = clamp(340ms + 195ms * (abs(speed) / 1px),370ms,840ms);
-                    self.coast = speed * (self.travel / 3ms);
+                if abs(speed) > 0.05px && self.viewport-height > self.height {
+                    // Distance v·τ; run until less than half a pixel is left.
+                    self.coast = speed * (self.decay / 1ms);
+                    self.travel = clamp(self.decay * log(max(abs(self.coast) / 0.5px, 1.01), 2.718281828), 240ms, 2600ms);
                     self.last-fraction = 0;
                     self.kinetic = true;
                     self.glide-gesture = Metrics.gesture;

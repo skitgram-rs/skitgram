@@ -578,6 +578,7 @@ pub fn run_desktop() -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
     presentation::bind(&ui);
     graphics::bind(&ui, app_dir, frost);
+    graphics::watch_fallback(&ui);
     #[cfg(not(feature = "private-client"))]
     bind_ui(&ui);
     #[cfg(feature = "private-client")]

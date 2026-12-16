@@ -36,6 +36,14 @@ impl Heights {
         }
         (self.offset(range.end) - self.offset(range.start)) / range.len() as f32
     }
+    /// The row a correction keeps still on screen: the first one that starts
+    /// at or below `top`. A row cut by the top edge may change height (a photo
+    /// or a sticker arriving) without moving anything the reader can see.
+    fn anchor(&self, top: f32) -> usize {
+        self.prefix
+            .partition_point(|p| *p < top - 0.01)
+            .min(self.len())
+    }
     pub fn range(&self, start: f32, end: f32) -> Range<usize> {
         if self.len() == 0 || end <= start {
             return 0..0;
@@ -113,7 +121,7 @@ impl Heights {
         top: f32,
         live: Range<usize>,
     ) -> f32 {
-        let index = self.range(top, top + 1.).start;
+        let index = self.anchor(top);
         let old = self.offset(index);
         for (i, row) in self.rows.iter_mut().enumerate() {
             if !live.contains(&i) {
@@ -129,7 +137,7 @@ impl Heights {
         changes: impl IntoIterator<Item = (usize, i64, f32)>,
         top: f32,
     ) -> f32 {
-        let index = self.range(top, top + 1.).start;
+        let index = self.anchor(top);
         let old = self.offset(index);
         let mut dirty = self.len();
         for (i, id, h) in changes {
@@ -182,14 +190,25 @@ mod tests {
         h.reindex(&ids, &[], |_| (30 + next() % 400) as f32, 0.);
         for _ in 0..400 {
             let top = next() as f32 % (h.extent() - 800.);
-            let i = h.range(top, top + 800.).start;
+            let i = h.anchor(top);
             let y = h.offset(i) - top;
-            let j = next() as usize % (i + 1);
+            let j = next() as usize % (i + 1).min(h.len());
             let fresh = h.measure([(j, ids[j], (25 + next() % 800) as f32)], top);
             assert!((h.offset(i) - fresh - y).abs() < 0.51);
             let before = h.extent();
             h.measure([(j, -1, 12.)], fresh);
             assert_eq!(before, h.extent());
         }
+    }
+    #[test]
+    fn row_cut_by_the_top_edge_grows_upward() {
+        let mut h = Heights::default();
+        h.reindex(&[1, 2, 3], &[], |_| 100., 0.);
+        // Row 1 shows its lower 30 px; row 2 starts 30 px below the edge.
+        let top = h.measure([(1, 2, 400.)], 170.);
+        assert_eq!(h.offset(2) - top, 30.);
+        // A row fully above the edge shifts the coordinates as before.
+        let top = h.measure([(0, 1, 50.)], top);
+        assert_eq!(h.offset(2) - top, 30.);
     }
 }

@@ -484,9 +484,39 @@ impl SkiaItemRenderer<'_> {
     fn draw_frost(&mut self, rrect: skia_safe::RRect, sigma: f32, lens: f32) {
         let scale = self.scale_factor.get();
         let sigma = sigma * scale;
-        let Some(mut filter) =
-            skia_safe::image_filters::blur((sigma, sigma), TileMode::Clamp, None, None)
-        else {
+        // A wide blur loses nothing at a lower resolution: blur a copy scaled
+        // down by `down` and scale it back up, which cuts the work about down².
+        let down = if sigma >= 24. { 4. } else if sigma >= 8. { 2. } else { 1. };
+        let linear = skia_safe::SamplingOptions::new(
+            skia_safe::FilterMode::Linear,
+            skia_safe::MipmapMode::None,
+        );
+        let small = if down > 1. {
+            skia_safe::image_filters::matrix_transform(
+                &skia_safe::Matrix::scale((1. / down, 1. / down)),
+                linear,
+                None,
+            )
+        } else {
+            None
+        };
+        let Some(mut filter) = skia_safe::image_filters::blur(
+            (sigma / down, sigma / down),
+            TileMode::Clamp,
+            small,
+            None,
+        )
+        .and_then(|blur| {
+            if down > 1. {
+                skia_safe::image_filters::matrix_transform(
+                    &skia_safe::Matrix::scale((down, down)),
+                    linear,
+                    blur,
+                )
+            } else {
+                Some(blur)
+            }
+        }) else {
             return;
         };
         if lens > 0. {

@@ -170,6 +170,29 @@ pub fn select_renderer(dir: Option<&Path>) -> bool {
         && skia
 }
 
+/// Desktop: Skia may still end up drawing on the CPU (no usable GPU). The
+/// blur is then far too slow for every frame, so frost is switched off after
+/// the first frame shows which surface was made.
+#[cfg(not(target_os = "android"))]
+pub fn watch_fallback(ui: &crate::MainWindow) {
+    if !ui.global::<crate::Graphics>().get_frost() {
+        return;
+    }
+    let weak = ui.as_weak();
+    let checked = std::cell::Cell::new(false);
+    let _ = ui.window().set_rendering_notifier(move |state, _| {
+        if checked.get() || !matches!(state, slint::RenderingState::AfterRendering) {
+            return;
+        }
+        checked.set(true);
+        if i_slint_renderer_skia::software_fallback() {
+            if let Some(ui) = weak.upgrade() {
+                ui.global::<crate::Graphics>().set_frost(false);
+            }
+        }
+    });
+}
+
 /// `frost`: the window renderer draws the frosted backdrop (Skia). The
 /// renderer is fixed for the process, so a change to or from the flat level
 /// takes effect on the next start there.

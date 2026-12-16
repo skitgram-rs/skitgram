@@ -1,4 +1,4 @@
-import { Palette, Metrics, Graphics, Glass, Motion, Goo } from "theme.slint";
+import { Palette, Metrics, Graphics, Glass, Motion, Goo, SelectionPill } from "theme.slint";
 
 component NavDestination inherits Rectangle {
     in property <int> tab-index;
@@ -97,7 +97,8 @@ export component MainToolbar inherits Rectangle {
     property <length> goal: touch.pressed ? root.finger : root.home;
     property <length> stretch: Graphics.liquid ? min(abs(root.goal - root.cursor) * 0.5, root.slot * 0.55) : 0px;
     property <float> tear: Graphics.liquid && touch.pressed ? clamp(abs(root.cursor - root.home) / (root.slot * 1.5),0,1) : 1;
-    property <color> drop: #515158;
+    // The neck stays in the matte tone of the place the lens left.
+    property <color> drop: #141417;
     property <length> lens-h: root.height - 8px + root.lift * 16px - root.stretch * 0.14;
     property <length> lens-x: 4px + root.cursor - root.lift * 8px - root.stretch / 2;
     property <length> lens-w: root.slot + root.lift * 16px + root.stretch;
@@ -120,14 +121,10 @@ export component MainToolbar inherits Rectangle {
         cy: root.height / 2;
         fill: root.drop;
     }
-    Rectangle {
+    SelectionPill {
         x: root.lens-x; y: (root.height - self.height) / 2;
         width: root.lens-w; height: root.lens-h;
-        border-radius: self.height / 2;
-        background: touch.pressed ? (Graphics.liquid ? root.drop : #62626ab8) : #0c0c0ede;
-        animate background { duration: 140ms; }
-        border-width: 1px;
-        border-color: touch.pressed ? (Graphics.lit ? Glass.rim-pressed : #ffffff55) : Graphics.lit ? Glass.rim : transparent;
+        lifted: touch.pressed;
     }
     for name[index] in ["Контакты", "Звонки", "Чаты", "Настройки"]: NavDestination {
         x: 4px + index * (root.slot + 4px);

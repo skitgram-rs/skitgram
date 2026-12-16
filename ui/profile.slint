@@ -1,7 +1,7 @@
 import { GalleryPage, Vault } from "gallery.slint";
 import { Avatar, ChatScroll } from "chats.slint";
 import { SettingsMenu } from "settings-menu.slint";
-import { GlassSurface, BackButton, Palette, GroupCard, Metrics } from "theme.slint";
+import { GlassSurface, BackButton, Palette, GroupCard, Metrics, SelectionPill } from "theme.slint";
 
 export struct Account {
     first: string, last: string, handle: string, bio: string, birthday: string, tint: int,
@@ -266,7 +266,7 @@ export component ProfilePage inherits Rectangle {
                             padding: 3px;
                             for title[i] in ["Публикации", "Подарки"]: Rectangle {
                                 width: (parent.width - 6px) / 2;
-                                border-radius: 20px; background: root.gifts == (i == 1) ? #090909 : transparent;
+                                if root.gifts == (i == 1): SelectionPill { width: parent.width; height: parent.height; }
                                 Text { text: title; color: white; font-size: 17px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
                                 TouchArea { clicked => { root.gifts = i == 1; } }
                             }

@@ -52,6 +52,10 @@ export global Glass {
     out property <color> frost: Graphics.liquid ? rgba(4, 16, 167, 0) : rgba(14, 0, 167, 0);
     // How much of a glass tint to drop over a blurred backdrop.
     out property <float> thin: Graphics.liquid ? 0.6 : 0.42;
+    // Selected segment at rest: a matte, strongly frosted patch, no lens.
+    out property <color> matte: rgba(12, 0, 167, 0);
+    // Segment held by the finger: dense, clear glass that bends its edges.
+    out property <color> lens: Graphics.liquid ? rgba(1, 22, 167, 0) : rgba(3, 0, 167, 0);
 }
 
 export global Palette {
@@ -121,6 +125,32 @@ export component GlassSurface inherits Rectangle {
         }
     }
     @children
+}
+
+// Selection of a tab bar or a segmented control. At rest it is a matte
+// darkening of the glass; held by the finger it lifts into a clear glass lens.
+export component SelectionPill inherits Rectangle {
+    in property <bool> lifted;
+    property <length> radius: self.height / 2;
+    if Graphics.frosted: Rectangle {
+        width: root.width; height: root.height; border-radius: root.radius;
+        border-color: root.lifted ? Glass.lens : Glass.matte;
+    }
+    Rectangle {
+        width: root.width; height: root.height; border-radius: root.radius;
+        // Matte: one even, slightly milky dark tone with no gloss or rim.
+        background: root.lifted
+            ? (Graphics.frosted ? #ffffff12 : Graphics.lit ? #5c5c64e6 : #62626ab8)
+            : (Graphics.frosted ? #0a0a0cb0 : #0c0c0ede);
+        animate background { duration: 140ms; easing: ease-out; }
+        border-width: 1px;
+        border-color: root.lifted ? (Graphics.lit ? Glass.rim-pressed : #ffffff55)
+            : Graphics.lit ? #ffffff0a : transparent;
+    }
+    if root.lifted && Graphics.lit: Rectangle {
+        width: root.width; height: root.height; border-radius: root.radius;
+        background: Glass.sheen;
+    }
 }
 
 export component BackButton inherits GlassSurface {
