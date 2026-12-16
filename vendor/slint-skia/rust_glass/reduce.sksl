@@ -1,0 +1,9 @@
+// Each bilinear lookup covers 2x2 source pixels. The four together
+// average the whole 4x4 footprint instead of skipping fine glyph strokes.
+uniform shader source;
+half4 main(float2 p) {
+    float2 q = p * 4.0;
+    return (source.eval(q + float2(-1, -1)) + source.eval(q + float2(1, -1)) +
+            source.eval(q + float2(-1,  1)) + source.eval(q + float2(1,  1))) * 0.25;
+}
+

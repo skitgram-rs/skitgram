@@ -1,4 +1,5 @@
 [features]
+glass-lab = ["history-lab", "i-slint-renderer-skia/glass-lab"]
 history-lab = ["private-client"]
 classic-history = []
 public-client = ["private-client"]
@@ -39,6 +40,7 @@ slint = { version = "=1.15.1", default-features = false, features = ["std", "bac
 i-slint-renderer-skia = "=1.15.1"
 
 [target.'cfg(target_os = "android")'.dependencies]
+i-slint-renderer-skia = { version = "=1.15.1", default-features = false }
 i-slint-backend-android-activity = "=1.15.1"
 jni = "=0.21.1"
 bytemuck = "=1.25.2"

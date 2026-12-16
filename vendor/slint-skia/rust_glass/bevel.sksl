@@ -1,0 +1,21 @@
+// Adapted from MasterKPG/rust-glass gpu/glass.wgsl (MIT, see rust_glass/LICENSE-MIT).
+float bevel(float t) {
+    float u = 1.0 - clamp(t, 0.0, 1.0);
+    return 1.0 - sqrt(max(1.0 - u * u, 0.0));
+}
+
+float2 displacement(float2 p, float4 box, float radius, float3 profile) {
+    float2 delta = p - (box.xy + box.zw) * 0.5;
+    float2 q = abs(delta) - (box.zw - box.xy) * 0.5 + radius;
+    float2 corner = max(q, float2(0.0));
+    float len = length(corner);
+    float depth = radius - len - min(max(q.x, q.y), 0.0);
+    if (depth >= max(profile.x, profile.y)) {
+        return float2(0.0);
+    }
+    // Analytic normal on both the arcs and the straight sections.
+    float2 axis = q.x > q.y ? float2(1, 0) : float2(0, 1);
+    float2 n = sign(delta) * (len > 0.0001 ? corner / len : axis);
+    float d = profile.z * bevel(depth / profile.y) - bevel(depth / profile.x);
+    return n * d;
+}

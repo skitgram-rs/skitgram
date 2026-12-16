@@ -121,7 +121,7 @@ fn main() {
         assert!(window.draw_if_needed(|r| {
             let _ = r.render(pixels.make_mut_slice(), width as usize);
         }));
-        if kind == "drag" {
+        if kind == "drag" || kind == "ime" {
             let y = pixels
                 .as_slice()
                 .chunks_exact(width as usize)
@@ -136,38 +136,91 @@ fn main() {
     for _ in 0..28 {
         frame(0.);
     }
+    if kind == "ime" {
+        use slint::{LogicalPosition, LogicalSize, Model};
+        assert!(
+            compact && n > 0,
+            "use SKITGRAM_COMPACT=1 and at least one message"
+        );
+        let mut feed = Feed::new(n, "short");
+        feed.open(&ui, false);
+        feed.publish(&ui);
+        let model = g.get_messages();
+        let last = model.row_count() - 1;
+        let mut row = model.row_data(last).unwrap();
+        row.picked = true;
+        model.set_row_data(last, row);
+        for _ in 0..28 {
+            frame(0.);
+        }
+        let base = marked.get();
+        let size = ui.window().size().to_logical(ui.window().scale_factor());
+        let mut worst = 0_f32;
+        // Opening, resizing for an emoji panel, returning to keys and closing.
+        for bottom in (1..=16).chain((0..16).rev()) {
+            let h = bottom as f32 * 25.;
+            ui.window().set_virtual_keyboard(
+                LogicalPosition::new(0., size.height - h),
+                LogicalSize::new(size.width, h),
+                i_slint_core::InternalToken,
+            );
+            frame(0.);
+            let drift = (marked.get() - (base - h)).abs();
+            worst = worst.max(drift);
+            assert!(
+                marked.get() > 0. && drift <= 1.,
+                "IME height {h}, drift {drift}"
+            );
+        }
+        println!("32 IME frames, max drift {worst}px");
+        ui.hide().unwrap();
+        return;
+    }
     if kind == "chat-scroll" {
         use skitgram_core::{ListItem, PreviewLayout, PreviewLines};
         use slint::platform::WindowEvent;
+        assert!(steps > 0, "chat-scroll needs at least one frame");
         // Count preview rebindings independently of GPU and font performance.
         let splits = Rc::new(Cell::new(0usize));
         let counter = splits.clone();
         ui.global::<PreviewLayout>().on_split(move |text, _, _| {
             counter.set(counter.get() + 1);
-            PreviewLines { first: text, second: Default::default() }
+            PreviewLines {
+                first: text,
+                second: Default::default(),
+            }
         });
-        let rows: Vec<_> = (1..=n).map(|i| ListItem {
-            id: i as i32,
-            title: format!("Chat {i}").into(),
-            preview: format!("Message {i}").into(),
-            ..Default::default()
-        }).collect();
+        let rows: Vec<_> = (1..=n)
+            .map(|i| ListItem {
+                id: i as i32,
+                title: format!("Chat {i}").into(),
+                preview: format!("Message {i}").into(),
+                ..Default::default()
+            })
+            .collect();
         g.set_rows(slint::ModelRc::new(slint::VecModel::from(rows)));
         g.set_selected(0);
-        for _ in 0..28 { frame(0.); }
+        for _ in 0..28 {
+            frame(0.);
+        }
         let initial = splits.replace(0);
         let mut times = Vec::new();
         for i in 0..steps {
             ui.window().dispatch_event(WindowEvent::PointerScrolled {
                 position: slint::LogicalPosition::new(145., 290.),
                 delta_x: 0.,
-                delta_y: if i < steps/2 { -58. } else { 58. },
+                delta_y: if i < steps / 2 { -58. } else { 58. },
             });
             times.push(frame(0.));
         }
         times.sort_unstable();
-        println!("rows={n} frames={steps} initial={initial} splits={} p50_us={} p95_us={} rss_kib={}",
-            splits.get(), times[steps/2], times[steps*95/100], memory().0);
+        println!(
+            "rows={n} frames={steps} initial={initial} splits={} p50_us={} p95_us={} rss_kib={}",
+            splits.get(),
+            times[steps / 2],
+            times[steps * 95 / 100],
+            memory().0
+        );
         ui.hide().unwrap();
         return;
     }

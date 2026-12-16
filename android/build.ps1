@@ -2,6 +2,7 @@
 param(
     [string]$Sdk = $env:ANDROID_HOME,
     [string]$Ndk = $env:ANDROID_NDK_HOME,
+    [switch]$GlassLab,
     [switch]$Tdlib,
     [switch]$PrivateClient,
     [switch]$PublicClient,
@@ -31,6 +32,10 @@ New-Item -ItemType Directory -Force $out | Out-Null
 Push-Location $project
 try {
     $features = @()
+    if ($GlassLab) {
+        if ($PublicClient -or $PrivateClient -or $Tdlib) { throw 'GlassLab is an offline-only build' }
+        $features = @('--features', 'glass-lab')
+    }
     if ($PublicClient -and $PrivateClient) { throw 'Choose one edition' }
     if ($PublicClient -or $PrivateClient) { $Tdlib = $true }
     if ($Tdlib) {
@@ -46,6 +51,7 @@ try {
     if (!($elf -match 'GLOBAL.*DEFAULT\s+\d+\s+ANativeActivity_onCreate')) { throw 'Missing NativeActivity entry point' }
     Invoke-BuildTool "$tools\aapt2.exe" compile --dir "$PSScriptRoot\res" -o "$out\res.zip"
     $manifest="$PSScriptRoot\AndroidManifest.xml"
+    if ($GlassLab) { $manifest="$PSScriptRoot\GlassLab.xml" }
     if ($PublicClient) {
         $xml=(Get-Content -Raw $manifest).Replace('package="app.skitgram.demo"','package="app.skitgram.publicbeta"').Replace('app.skitgram.demo.photo','app.skitgram.publicbeta.photo').Replace('android:name=".SkitActivity"','android:name="app.skitgram.demo.SkitActivity"').Replace('android:label="SkitGram"','android:label="SkitGram Public"')
         $manifest="$out\AndroidManifest.xml"
@@ -85,7 +91,7 @@ try {
     $identity = if ($PublicClient) { 'public-beta' } else { 'demo' }
     $key = Join-Path $env:LOCALAPPDATA "SkitGram\$identity.p12"
     $secret = "$key.xml"
-    $apk = if ($PublicClient) { "$out\SkitGram-Public-arm64.apk" } elseif ($PrivateClient) { "$out\SkitGram-Private-arm64.apk" } else { "$out\SkitGram-arm64.apk" }
+    $apk = if ($GlassLab) { "$out\SkitGram-GlassLab.apk" } elseif ($PublicClient) { "$out\SkitGram-Public-arm64.apk" } elseif ($PrivateClient) { "$out\SkitGram-Private-arm64.apk" } else { "$out\SkitGram-arm64.apk" }
     $oldSign = $env:SKITGRAM_SIGN
     try {
         if (!(Test-Path -LiteralPath $key)) {

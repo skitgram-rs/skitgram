@@ -454,47 +454,50 @@ public class SlintAndroidJavaHelper {
             }
         });
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            activity.getWindow().getDecorView().getRootView()
-                    .getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener(){
-                        int last=-1;
-                        public void onGlobalLayout(){
-                            WindowInsets insets=mActivity.getWindow().getDecorView().getRootWindowInsets();
-                            if(insets==null)return;
-                            Insets ime=insets.getInsets(WindowInsets.Type.ime());
-                            if(last==ime.bottom)return;
-                            last=ime.bottom;
-                            Rect r=get_view_rect();
-                            Insets bars=insets.getInsets(WindowInsets.Type.systemBars());
-                            SlintAndroidJavaHelper.setInsets(r.top,r.left,r.bottom,r.right,
-                                bars.top,bars.left,bars.bottom,bars.right,ime.top,ime.left,ime.bottom,ime.right);
-                        }
-                    });
-            activity.getWindow().getDecorView().getRootView()
-                    .setWindowInsetsAnimationCallback(
-                            new WindowInsetsAnimation.Callback(
-                                    WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
-                                @Override
-                                public WindowInsets onProgress(WindowInsets insets,
-                                        java.util.List<WindowInsetsAnimation> runningAnimations) {
-                                    mActivity.runOnUiThread(new Runnable() {
-                                        @Override
-                                        public void run() {
-                                            Insets safeAreaInsets = insets.getInsets(WindowInsets.Type.systemBars());
-                                            Insets keyboardAreaInsets = insets.getInsets(WindowInsets.Type.ime());
-                                            Rect windowRect = get_view_rect();
+            // Global layout already sees the *target* IME height before the
+            // first progress callback. Only publish that value outside an
+            // animation, including Gboard panel changes with no animation.
+            final View decor = activity.getWindow().getDecorView();
+            class InsetTracker extends WindowInsetsAnimation.Callback
+                    implements ViewTreeObserver.OnGlobalLayoutListener {
+                final java.util.HashSet<WindowInsetsAnimation> active = new java.util.HashSet<>();
+                Insets lastIme, lastBars;
+                Rect lastBounds;
+                InsetTracker() { super(DISPATCH_MODE_CONTINUE_ON_SUBTREE); }
 
-                                            SlintAndroidJavaHelper.setInsets(
-                                                    windowRect.top, windowRect.left,
-                                                    windowRect.bottom, windowRect.right,
-                                                    safeAreaInsets.top, safeAreaInsets.left,
-                                                    safeAreaInsets.bottom, safeAreaInsets.right,
-                                                    keyboardAreaInsets.top, keyboardAreaInsets.left,
-                                                    keyboardAreaInsets.bottom, keyboardAreaInsets.right);
-                                        }
-                                    });
-                                    return insets;
-                                }
-                            });
+                private void publish(WindowInsets insets) {
+                    if (insets == null || decor.getWidth() == 0 || decor.getHeight() == 0) return;
+                    Insets ime = insets.getInsets(WindowInsets.Type.ime());
+                    Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                    // No WindowManager call for every animation frame.
+                    Rect r = new Rect(0, 0, decor.getWidth(), decor.getHeight());
+                    if (ime.equals(lastIme) && bars.equals(lastBars) && r.equals(lastBounds)) return;
+                    lastIme = ime;
+                    lastBars = bars;
+                    lastBounds = r;
+                    SlintAndroidJavaHelper.setInsets(r.top, r.left, r.bottom, r.right,
+                            bars.top, bars.left, bars.bottom, bars.right,
+                            ime.top, ime.left, ime.bottom, ime.right);
+                }
+                @Override public void onGlobalLayout() {
+                    if (active.isEmpty()) publish(decor.getRootWindowInsets());
+                }
+                @Override public void onPrepare(WindowInsetsAnimation animation) {
+                    if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0)
+                        active.add(animation);
+                }
+                @Override public WindowInsets onProgress(WindowInsets insets,
+                        java.util.List<WindowInsetsAnimation> running) {
+                    publish(insets);
+                    return insets;
+                }
+                @Override public void onEnd(WindowInsetsAnimation animation) {
+                    if (active.remove(animation) && active.isEmpty()) onGlobalLayout();
+                }
+            }
+            InsetTracker tracker = new InsetTracker();
+            decor.getViewTreeObserver().addOnGlobalLayoutListener(tracker);
+            decor.setWindowInsetsAnimationCallback(tracker);
         } else {
             activity.getWindow().getDecorView().getRootView().getViewTreeObserver()
                     .addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener() {

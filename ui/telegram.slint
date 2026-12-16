@@ -315,10 +315,71 @@ component CallSwitch inherits GlassSurface {
         }
     }
 }
+component DirectoryEntry inherits Rectangle {
+    in property <int> idx;
+    in property <ListItem> data;
+    in property <bool> calls;
+    in property <bool> sheet;
+    in property <bool> edit;
+    in property <bool> indexed;
+    in property <length> side;
+    in property <bool> heading;
+    in property <bool> shown: true;
+    visible: self.shown; height: self.shown ? (self.heading ? 86px : 62px) : 0px;
+    Text { visible: parent.heading;
+        x: root.side; y: 1px; height: 22px; color: Palette.secondary;
+        text: root.data.initials; font-size: 13px; vertical-alignment: center;
+    }
+    Rectangle { y: parent.height - 62px; height: 62px; width: parent.width - (root.indexed ? 18px : 0px); x: 0px;
+    background: tap.pressed ? #ffffff10 : transparent;
+    if root.sheet || root.edit: Rectangle {
+        x: root.side; width: 22px; height: 22px; border-radius: 11px;
+        background: root.data.marked ? Palette.accent : root.edit ? #ff453a : transparent;
+        border-color: root.data.marked || root.edit ? transparent : #67676b; border-width: 1px;
+        Text { text: root.data.marked ? "✓" : root.edit ? "−" : ""; color: white; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    if root.calls && !root.edit && root.data.outgoing-call: Image {
+        source: @image-url("icons/call-out.svg"); width: 16px; height: 16px;
+        x: root.side; colorize: #68686e;
+    }
+    face := Avatar {
+        x: root.side + (root.sheet || root.edit ? 35px : root.calls ? 24px : 0px); width: 43px; height: 43px;
+        initials: root.data.initials; photo: root.data.photo; uid: root.data.id;
+    }
+    Rectangle {
+        x: face.x + face.width + 12px; width: parent.width - self.x - root.side - (root.calls && !root.edit ? 31px : 0px);
+        Text { x: 0px; y: 9px; height: 22px; width: parent.width - (root.calls ? 62px : 0px);
+            text: root.data.title; color: root.data.missed ? #ff453a : white; font-size: 17px; font-weight: 600; overflow: elide; }
+        Text { x: 0px; y: 32px; height: 20px; width: parent.width - (root.calls ? 60px : 0px);
+            text: root.data.preview; color: root.data.online ? Palette.accent : Palette.secondary; font-size: 14px; overflow: elide; }
+        if root.calls: Text { width: 58px; x: parent.width - self.width; height: parent.height; text: root.data.time; horizontal-alignment: right; vertical-alignment: center; color: Palette.secondary; font-size: 14px; }
+        Rectangle { y: parent.height - 1px; height: 1px; background: Palette.divider; }
+    }
+    }
+    tap := TouchArea {
+        clicked => {
+            if root.sheet { Telegram.directory-action("select",root.idx); }
+            else if root.edit { Telegram.directory-action("mark",root.idx); }
+            else if root.calls { Telegram.navigate(0); Telegram.select(root.data.id,root.data.title); }
+            else { Telegram.open-user(root.data.id); }
+        }
+    }
+    if root.calls && !root.edit: Rectangle {
+        width: 40px; x: parent.width - root.side - 31px;
+        Image { source: @image-url("icons/call-info.svg"); width: 23px; height: 23px; colorize: Palette.accent; }
+        TouchArea { clicked => { Telegram.call-details=root.data; Telegram.call-info=true; } }
+    }
+}
+
 component Directory inherits Rectangle {
     // A row's y is computed by its owning layout. Tracking y on the
     // repeated item during layout would recursively instantiate the list.
-    property<int> band-start:max(0,floor(-list.viewport-y / 62px));
+    // Header room scrolls away with the list. The controls remain in the
+    // foreground, with the rows available to the glass backdrop underneath.
+    in property <length> top-inset;
+    property <bool> floating: !root.sheet && !root.picker;
+    property <length> top-room: search.y + search.height + (root.sheet ? 58px : 4px);
+    property<int> band-start:max(0,floor((-list.viewport-y - (root.floating ? root.top-room : 0px)) / 62px));
     property<int> band-length:max(1,ceil(list.height / 62px));
     property<{start:int,n:int,revision:int,query:string,indexed:bool,missed:bool}> demand:{
         start: root.band-start,n:root.band-length,revision:Telegram.directory-revision,
@@ -339,14 +400,25 @@ component Directory inherits Rectangle {
     property <[ListItem]> entries: root.calls ? Telegram.calls : Telegram.contacts;
     property <string> query;
     property <bool> indexed: root.sheet && root.query == "" && Telegram.contact-letters.length > 0;
+    // Only the unfiltered directories have fixed row heights. Keep all source
+    // indices for searches, missed calls and alphabetic section headers.
+    property <bool> uniform: !root.indexed && !root.missed && root.query == "";
+    property <int> mounted: root.uniform ? min(root.entries.length,root.band-length + 9) : root.entries.length;
+    property <int> skip: root.uniform ? clamp(root.band-start - 5,0,root.entries.length - root.mounted) : 0;
     property <bool> linked: root.sheet && Telegram.call-link != "";
     property <bool> missed: root.calls && Telegram.missed-only;
     changed missed => { list.rewind(); }
     changed query => { list.rewind(); }
     background: black; clip: true;
     TouchArea {}
+    if root.floating: Rectangle {
+        z: 1;
+        y: 0px; height: root.top-room + 8px;
+        background: @linear-gradient(180deg, #00000084, #00000036 62%, #00000000);
+    }
     Rectangle {
-        x: root.side; y: Metrics.action-top; height: root.bar; width: parent.width - 2 * root.side;
+        z: 2;
+        x: root.side; y: root.top-inset + Metrics.action-top; height: root.bar; width: parent.width - 2 * root.side;
         if root.calls: Rectangle {
             property <length> left: root.edit ? root.bar : 65px;
             property <length> right: root.edit ? min(116px,parent.width * 0.32) : root.bar;
@@ -382,6 +454,10 @@ component Directory inherits Rectangle {
                     else { root.by-status = !root.by-status; Telegram.directory-action("sort",root.by-status ? 1 : 0); list.viewport-y=0px; }
                 }
             }
+            if root.floating && list.viewport-y < -1px: GlassSurface {
+                width: min(parent.width - 2*root.bar - 12px, 146px); height: root.bar;
+                TouchArea {}
+            }
             Text { text: root.sheet ? "Новый звонок" : "Контакты"; font-size: 19px; font-weight: 700;
                 color: white; horizontal-alignment: center; vertical-alignment: center; }
             if root.sheet && Telegram.chosen > 0 && !root.linked: Action {
@@ -397,9 +473,11 @@ component Directory inherits Rectangle {
         }
     }
     search := Rectangle {
+        z: 2;
         visible: !root.calls; x: root.side; width: parent.width - 2 * root.side;
-        y: Metrics.action-top + root.bar + 10px; height: root.calls ? 0px : 42px;
-        background: Palette.group; border-radius: 21px;
+        y: root.top-inset + Metrics.action-top + root.bar + 10px; height: root.calls ? 0px : 42px;
+        background: root.floating ? transparent : Palette.group; border-radius: 21px;
+        if root.floating: GlassSurface { width: parent.width; height: parent.height; }
         if root.query == "" && !entry.has-focus: Text {
             text: "Поиск"; color: Palette.secondary; horizontal-alignment: center; vertical-alignment: center;
         }
@@ -421,11 +499,12 @@ component Directory inherits Rectangle {
         link := TextInput { visible: false; read-only: true; }
     }
     list := ChatScroll {
-        y: search.y + search.height + (root.sheet ? 58px : 4px);
+        y: root.floating ? 0px : root.top-room;
         height: max(0px,parent.height - self.y - (root.sheet && Telegram.chosen > 0 ? 70px : 0px));
         viewport-width: self.width; viewport-height: max(self.height,rows.preferred-height);
         rows := VerticalLayout {
             width: list.width;
+            Rectangle { height: root.floating ? root.top-room : 0px; }
             if !root.calls && !root.sheet && !root.picker && root.query == "": Rectangle {
                 height: 50px;
                 Image { x: root.side + 5px; width: 25px; height: 25px; source: @image-url("icons/contact-invite.svg"); colorize: Palette.accent; }
@@ -445,52 +524,25 @@ component Directory inherits Rectangle {
             if root.calls && !root.missed: Text {
                 x: 16px; height: 32px; text: "   НЕДАВНИЕ ЗВОНКИ"; color: Palette.secondary; font-size: 13px; vertical-alignment: center;
             }
-            for item[i] in root.entries: Rectangle {
-                property <bool> shown: root.calls ? (!root.missed || item.missed) : root.query == "" || Telegram.matches-name(item.title,root.query);
-                property <bool> heading: root.indexed && (i == 0 || root.entries[max(0,i - 1)].initials != item.initials);
-                visible: self.shown; height: self.shown ? (self.heading ? 86px : 62px) : 0px;
-                Text { visible: parent.heading;
-                    x: root.side; y: 1px; height: 22px; color: Palette.secondary;
-                    text: item.initials; font-size: 13px; vertical-alignment: center;
+            // Keep overlapping rows bound to the same contact while scrolling.
+            if root.uniform: Rectangle {
+                height: root.entries.length * 62px;
+                for slot in root.mounted: DirectoryEntry {
+                    property<int> mapped: root.skip + mod(slot + root.mounted - mod(root.skip,max(1,root.mounted)),max(1,root.mounted));
+                    property<int> stable;
+                    init => { self.stable = self.mapped; }
+                    changed mapped => { self.stable = self.mapped; }
+                    x: 0px; y: self.stable * 62px; width: list.width;
+                    idx: self.stable; data: root.entries[self.stable]; side: root.side;
+                    calls: root.calls; sheet: root.sheet; edit: root.edit;
                 }
-                Rectangle { y: parent.height - 62px; height: 62px; width: parent.width - (root.indexed ? 18px : 0px); x: 0px;
-                background: tap.pressed ? #ffffff10 : transparent;
-                if root.sheet || root.edit: Rectangle {
-                    x: root.side; width: 22px; height: 22px; border-radius: 11px;
-                    background: item.marked ? Palette.accent : root.edit ? #ff453a : transparent;
-                    border-color: item.marked || root.edit ? transparent : #67676b; border-width: 1px;
-                    Text { text: item.marked ? "✓" : root.edit ? "−" : ""; color: white; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
-                }
-                if root.calls && !root.edit && item.outgoing-call: Image {
-                    source: @image-url("icons/call-out.svg"); width: 16px; height: 16px;
-                    x: root.side; colorize: #68686e;
-                }
-                face := Avatar {
-                    x: root.side + (root.sheet || root.edit ? 35px : root.calls ? 24px : 0px); width: 43px; height: 43px;
-                    initials: item.initials; photo: item.photo; uid: item.id;
-                }
-                Rectangle {
-                    x: face.x + face.width + 12px; width: parent.width - self.x - root.side - (root.calls && !root.edit ? 31px : 0px);
-                    Text { x: 0px; y: 9px; height: 22px; width: parent.width - (root.calls ? 62px : 0px);
-                        text: item.title; color: item.missed ? #ff453a : white; font-size: 17px; font-weight: 600; overflow: elide; }
-                    Text { x: 0px; y: 32px; height: 20px; width: parent.width - (root.calls ? 60px : 0px);
-                        text: item.preview; color: item.online ? Palette.accent : Palette.secondary; font-size: 14px; overflow: elide; }
-                    if root.calls: Text { width: 58px; x: parent.width - self.width; height: parent.height; text: item.time; horizontal-alignment: right; vertical-alignment: center; color: Palette.secondary; font-size: 14px; }
-                    Rectangle { y: parent.height - 1px; height: 1px; background: Palette.divider; }
-                }
-                }
-                tap := TouchArea {
-                    clicked => {
-                        if root.sheet { Telegram.directory-action("select",i); }
-                        else if root.edit { Telegram.directory-action("mark",i); }
-                        else if root.calls { Telegram.navigate(0); Telegram.select(item.id,item.title); }
-                        else { Telegram.open-user(item.id); }
-                    }
-                }
-                if root.calls && !root.edit: Rectangle {
-                    width: 40px; x: parent.width - root.side - 31px;
-                    Image { source: @image-url("icons/call-info.svg"); width: 23px; height: 23px; colorize: Palette.accent; }
-                    TouchArea { clicked => { Telegram.call-details=item; Telegram.call-info=true; } }
+            }
+            if !root.uniform: VerticalLayout {
+                for item[i] in root.entries: DirectoryEntry {
+                    idx: i; data: item; side: root.side; indexed: root.indexed;
+                    calls: root.calls; sheet: root.sheet; edit: root.edit;
+                    shown: root.calls ? (!root.missed || item.missed) : root.query == "" || Telegram.matches-name(item.title,root.query);
+                    heading: root.indexed && (i == 0 || root.entries[max(0,i - 1)].initials != item.initials);
                 }
             }
             if root.entries.length == 0: ValueRow { label: root.calls ? "Нет звонков" : "Нет контактов"; }
@@ -708,6 +760,9 @@ export component TelegramPage inherits Rectangle {
         root.last-index = root.tab-index;
     }
     property <float> lag: clamp((root.tab-index - root.tab-position)/root.span,-1,1);
+    // Reuse the scroll fallback while two pages slide past each other.
+    property <bool> sliding: Metrics.mobile && (abs(root.lag) > 0.001 || (root.push > 0 && root.push < 1) || transition.running);
+    changed sliding => { Graphics.page-moving = root.sliding; }
     property <bool> hide-toolbar: Telegram.chat-edit || Telegram.editing || (root.compact && (root.chat-open || Telegram.tab == 3 || Telegram.section >= 0));
     property <float> toolbar-offset: root.hide-toolbar || Telegram.call-sheet || Telegram.call-edit ? 1 : 0;
     animate toolbar-offset { duration: 345ms; easing: cubic-bezier(0.35,0,0.25,1); }
@@ -729,18 +784,18 @@ export component TelegramPage inherits Rectangle {
     property <float> remaining: transition.running ? clamp(1 - (animation-tick() - root.start)/190ms,0,1) : 0;
     property <length> shift: root.direction * 44px * root.remaining * root.remaining;
     if Telegram.ready: Rectangle {
-        clip: (Telegram.tab != 0 && Telegram.tab != 3 && Telegram.tab != 2) || Telegram.confirm-logout || (root.status-inset == 0px && root.navigation-inset == 0px);
+        clip: Telegram.confirm-logout || (root.status-inset == 0px && root.navigation-inset == 0px);
         page := Rectangle {
             x: abs(root.lag) > 0.001 ? root.lag * min(root.width * 0.19,100px) : root.shift;
             width: parent.width; height: parent.height;
-            opacity: 1 - 0.45 * max(abs(root.lag),root.remaining);
+            opacity: Metrics.mobile ? 1 : 1 - 0.45 * max(abs(root.lag),root.remaining);
         inbox := ChatsPage {
             loading: Telegram.list-loading;
             status-inset: root.status-inset;
             x: root.push * root.master * (root.departing ? 0.08 : -0.22); y: -root.status-inset; width: root.master;
             transform-scale-x: 100% - root.push * 6%;
             transform-scale-y: self.transform-scale-x;
-            opacity: 1 - root.push * 0.42;
+            opacity: Metrics.mobile ? 1 : 1 - root.push * 0.42;
             height: parent.height + root.status-inset + root.navigation-inset;
             // Preserve scroll state but skip the covered translucent list after the transition.
             visible: Telegram.tab == 0 && (!root.compact || root.push < 1);
@@ -770,6 +825,10 @@ export component TelegramPage inherits Rectangle {
         }
         if Telegram.tab == 1 || Telegram.tab == 4: Directory {
             width: min(parent.width,690px); x: (parent.width - self.width)/2;
+            // Only the scrolling background extends behind Android system bars.
+            top-inset: Metrics.mobile ? root.status-inset : 0px;
+            y: -self.top-inset;
+            height: parent.height + self.top-inset + (Metrics.mobile ? root.navigation-inset : 0px);
             calls: Telegram.tab == 1;
         }
         if Telegram.tab == 2 || Telegram.tab == 3: AccountPane { top:root.status-inset; bottom:root.navigation-inset;compact: root.compact; master: root.master; }

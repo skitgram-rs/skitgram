@@ -36,6 +36,7 @@ pub struct SkiaItemRenderer<'a> {
     pub scale_factor: ScaleFactor,
     pub window: &'a i_slint_core::api::Window,
     surface: Option<&'a dyn crate::Surface>,
+    pub(crate) glass: Option<glass_frame::Frame>,
     state_stack: Vec<RenderState>,
     current_state: RenderState,
     image_cache: &'a ItemCache<Option<skia_safe::Image>>,
@@ -59,6 +60,7 @@ impl<'a> SkiaItemRenderer<'a> {
             scale_factor: ScaleFactor::new(window.scale_factor()),
             window,
             surface,
+            glass: None,
             state_stack: Vec::new(),
             current_state: RenderState { alpha: 1.0, translation: Default::default() },
             image_cache,
@@ -451,8 +453,10 @@ fn frost_tag(brush: &Brush) -> Option<(f32, f32)> {
 
 #[path = "rust_glass/mod.rs"]
 mod rust_glass;
+#[path = "rust_glass/frame.rs"]
+pub(crate) mod glass_frame;
 
-const LENS: &str = include_str!("rust_glass/lens.sksl");
+const LENS: &str = concat!(include_str!("rust_glass/bevel.sksl"), include_str!("rust_glass/lens.sksl"));
 
 thread_local! {
     static LENS_EFFECT: Option<skia_safe::RuntimeEffect> =
@@ -465,11 +469,35 @@ impl SkiaItemRenderer<'_> {
         let scale = self.scale_factor.get();
         let bounds = *rrect.rect();
         let radius = rrect.radii(skia_safe::rrect::Corner::UpperLeft).x;
-        let material = (lens > 0.).then(|| rust_glass::surface(&bounds, radius, scale, lens as u8));
+        let moving = lens as u8 & 8 != 0;
+        let preset = lens as u8 & 7;
+        let material = (preset != 0).then(|| rust_glass::surface(&bounds, radius, scale, preset));
+        #[cfg(feature = "glass-lab")]
+        let shared = moving && !crate::glass_lab::legacy();
+        #[cfg(not(feature = "glass-lab"))]
+        let shared = moving;
+        if shared {
+            // The selected segment already sits above a frosted parent.
+            if preset == 0 {
+                return;
+            }
+            if preset == 1 {
+                if let (Some(frame), Some(m)) = (self.glass.as_mut(), material.as_ref()) {
+                    if frame.draw(self.canvas, rrect, scale, m, self.current_state.alpha).is_some() {
+                        return;
+                    }
+                }
+            }
+        }
         let sigma = material.as_ref().map_or(sigma, |m| m.blur.max(1.0)) * scale;
         // A wide blur loses nothing at a lower resolution: blur a copy scaled
         // down by `down` and scale it back up, which cuts the work about down².
-        let down = if sigma >= 24. { 4. } else if sigma >= 8. { 2. } else { 1. };
+        // During motion evaluate the displacement field on the small image
+        // too. Keep sampling the current canvas (no stale or retained frames).
+        let down = if moving {
+            if preset == 2 || scale < 2.5 { 2. } else if sigma >= 24. { 4. } else { 3. }
+        } else if sigma >= 24. { 4. } else if sigma >= 8. { 2. } else { 1. };
+        let divisor = if moving { down } else { 1. };
         let linear = skia_safe::SamplingOptions::new(
             skia_safe::FilterMode::Linear,
             skia_safe::MipmapMode::None,
@@ -490,7 +518,7 @@ impl SkiaItemRenderer<'_> {
             None,
         )
         .and_then(|blur| {
-            if down > 1. {
+            if down > 1. && !moving {
                 skia_safe::image_filters::matrix_transform(
                     &skia_safe::Matrix::scale((down, down)),
                     linear,
@@ -511,13 +539,13 @@ impl SkiaItemRenderer<'_> {
                 builder
                     .set_uniform_float(
                         "box",
-                        &[bounds.left, bounds.top, bounds.right, bounds.bottom],
+                        &[bounds.left / divisor, bounds.top / divisor, bounds.right / divisor, bounds.bottom / divisor],
                     )
                     .ok()?;
-                builder.set_uniform_float("radius", &[radius]).ok()?;
+                builder.set_uniform_float("radius", &[radius / divisor]).ok()?;
                 builder.set_uniform_float(
                     "profile",
-                    &[m.depth.max(0.5), m.outer_depth.max(0.5), m.outer_refraction / depth],
+                    &[m.depth.max(0.5) / divisor, m.outer_depth.max(0.5) / divisor, m.outer_refraction / depth],
                 ).ok()?;
                 let shader = builder.make_shader(&skia_safe::Matrix::default())?;
                 skia_safe::image_filters::shader(shader, None::<skia_safe::image_filters::CropRect>)
@@ -527,7 +555,7 @@ impl SkiaItemRenderer<'_> {
             if let Some(lensed) = field.and_then(|field| {
                 skia_safe::image_filters::displacement_map(
                     (skia_safe::ColorChannel::R, skia_safe::ColorChannel::G),
-                    2. * depth,
+                    2. * depth / divisor,
                     field,
                     filter.clone(),
                     None::<skia_safe::image_filters::CropRect>,
@@ -535,6 +563,14 @@ impl SkiaItemRenderer<'_> {
             }) {
                 filter = lensed;
             }
+        }
+        if moving {
+            let Some(full) = skia_safe::image_filters::matrix_transform(
+                &skia_safe::Matrix::scale((down, down)),
+                linear,
+                filter,
+            ) else { return };
+            filter = full;
         }
         let mut paint = skia_safe::Paint::default();
         paint.set_alpha_f(self.current_state.alpha);
@@ -1032,6 +1068,7 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
     ) -> RenderingResult {
         let opacity = opacity_item.opacity();
         if Opacity::need_layer(item_rc, opacity) {
+            let glass = self.glass.take();
             self.canvas.save_layer_alpha(None, (opacity * 255.) as u32);
             self.state_stack.push(self.current_state);
             self.current_state.alpha = 1.0;
@@ -1045,6 +1082,7 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
                 &window_adapter,
             );
 
+            self.glass = glass;
             self.current_state = self.state_stack.pop().unwrap();
             self.canvas.restore();
             RenderingResult::ContinueRenderingWithoutChildren

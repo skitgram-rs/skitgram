@@ -108,12 +108,16 @@ fn filter(g: &Telegram) {
         .downcast_ref::<VecModel<ListItem>>()
         .filter(|old| old.row_count() <= rows.len())
     {
-        for (i, r) in rows.into_iter().enumerate() {
-            if i >= old.row_count() {
-                old.push(r);
-            } else if old.row_data(i).as_ref() != Some(&r) {
+        let count = old.row_count();
+        let mut rows = rows.into_iter();
+        for (i, r) in rows.by_ref().take(count).enumerate() {
+            if old.row_data(i).as_ref() != Some(&r) {
                 old.set_row_data(i, r);
             }
+        }
+        // One notification per loaded page, even on an empty list.
+        if rows.len() != 0 {
+            old.extend(rows);
         }
     } else {
         g.set_rows(ModelRc::new(VecModel::from(rows)));

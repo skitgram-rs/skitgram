@@ -18,7 +18,9 @@ fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
     let out = args[0].clone();
     let mode = args.get(1).map_or("compact", |s| s.as_str());
-    let compact = mode == "compact";
+    // Exercise the mobile glass path in a phone-sized desktop window.
+    let moving = std::env::var_os("SHOT_MOTION").is_some();
+    let compact = mode == "compact" || moving;
     let level: i32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(-1);
     let ui = MainWindow::new().unwrap();
     let _session = bind(&ui, None);
@@ -43,6 +45,12 @@ fn main() {
     }
     if let Some(tab) = std::env::var("SHOT_TAB").ok().and_then(|s| s.parse().ok()) {
         g.set_selected(0);
+        if tab == 1 || tab == 4 {
+            use slint::Model;
+            let data = (0..40).map(|i| g.get_rows().row_data(i % 12).unwrap()).collect::<Vec<_>>();
+            let entries = slint::ModelRc::new(slint::VecModel::from(data));
+            if tab == 1 { g.set_calls(entries); } else { g.set_contacts(entries); }
+        }
         g.set_tab(tab);
     }
     if std::env::var_os("SHOT_SETTINGS").is_some() {
@@ -67,6 +75,19 @@ fn main() {
         let w = ui.window();
         if n < 5 {
             w.set_size(slint::PhysicalSize::new(width, height));
+        }
+        if n == 5 {
+            ui.global::<Telegram>().set_notice(Default::default());
+        }
+        if moving && n >= 30 {
+            ui.global::<skitgram_core::Graphics>().set_page_moving(true);
+            if n == 30 {
+                w.dispatch_event(WindowEvent::PointerScrolled {
+                    position: slint::LogicalPosition::new(145., 290.),
+                    delta_x: 0.,
+                    delta_y: -245.,
+                });
+            }
         }
         let settle = 60;
         // SHOT_AT=<steps> holds the window longer, e.g. to watch idle frames

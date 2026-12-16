@@ -34,7 +34,9 @@ export global Graphics {
     out property <bool> frosted: root.frost && root.lit;
     in-out property <bool> in-motion;
     in-out property <duration> last-scroll;
-    out property <bool> backdrop: root.frosted && !root.in-motion;
+    in-out property <bool> page-moving;
+    out property <bool> moving: Metrics.mobile && (root.in-motion || root.page-moving);
+    out property <bool> backdrop: root.frosted && (root.liquid || !root.moving);
 }
 
 // iOS-like motion curves. spring overshoots slightly and settles.
@@ -55,14 +57,17 @@ export global Glass {
     // transparent, blue 167 is the tag, red the blur sigma and green the
     // rust-glass preset (regular, lens, thick). Invisible to every other renderer.
     // Liquid glass stays clear and bends the edges; lit glass is frosted.
-    out property <color> frost: Graphics.liquid ? rgba(4, 1, 167, 0) : rgba(14, 0, 167, 0);
-    out property <color> panel: Graphics.liquid ? rgba(11, 3, 167, 0) : root.frost;
+    // Bit 3 requests the moving, low-resolution optical pass. The
+    // foreground, clip and highlight are always at display resolution.
+    out property <int> quality-flag: Graphics.moving ? 8 : 0;
+    out property <color> frost: Graphics.liquid ? rgba(4, 1 + root.quality-flag, 167, 0) : rgba(14, 0, 167, 0);
+    out property <color> panel: Graphics.liquid ? rgba(11, 3 + root.quality-flag, 167, 0) : root.frost;
     // How much of a glass tint to drop over a blurred backdrop.
     out property <float> thin: Graphics.liquid ? 0.34 : 0.42;
     // Selected segment at rest: a matte, strongly frosted patch, no lens.
-    out property <color> matte: rgba(12, 0, 167, 0);
+    out property <color> matte: rgba(12, root.quality-flag, 167, 0);
     // Segment held by the finger: dense, clear glass that bends its edges.
-    out property <color> lens: Graphics.liquid ? rgba(1, 2, 167, 0) : rgba(3, 0, 167, 0);
+    out property <color> lens: Graphics.liquid ? rgba(1, 2 + root.quality-flag, 167, 0) : rgba(3, 0, 167, 0);
 }
 
 export global Palette {
@@ -145,7 +150,7 @@ export component GlassSurface inherits Rectangle {
     in property <length> finger-y: root.height/2;
     in property <length> delta-x;
     in property <length> delta-y;
-    property <length> limit: clamp(root.height*0.42,8px,18px);
+    property <length> limit: clamp(root.height*0.21,4px,9px);
     property <bool> holding: Graphics.liquid && root.engaged;
     property <bool> inside: finger-x >= 0px && finger-y >= 0px && finger-x <= self.width && finger-y <= self.height;
     force := GlassSpring {
@@ -345,7 +350,7 @@ export component GlassThumb inherits Rectangle {
     property <length> grab: abs(origin - home) < 20px ? origin - home : 0px;
     property <length> finger: pointer - grab;
     property <length> bounded: clamp(finger,first-center,last-center);
-    property <length> target: held ? bounded + Glass.elastic(finger - bounded,8px) : home;
+    property <length> target: held ? bounded + Glass.elastic(finger - bounded,4px) : home;
     travel := GlassSpring {
         goal: root.target / 1px; precision: 0.05;
         response: root.held ? 0.095 : 0.36;
@@ -358,7 +363,7 @@ export component GlassThumb inherits Rectangle {
     property <length> span: held ? hover-width : home-width;
     animate span {duration: 155ms; easing: ease-out;}
     property <float> up: clamp(lift.value + abs(travel.speed) / 1800,0,1.08);
-    property <length> flex: min(span * 0.20,abs(travel.speed)*0.009px);
+    property <length> flex: min(span * 0.10,abs(travel.speed)*0.0045px);
     SelectionPill {
         width: root.span + root.up * root.inset * 4 + root.flex;
         height: root.height - 2*root.inset + root.up * root.inset * 4 - root.flex * 0.35;

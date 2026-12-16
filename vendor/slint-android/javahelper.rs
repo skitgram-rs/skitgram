@@ -552,7 +552,23 @@ extern "system" fn Java_SlintAndroidJavaHelper_setInsets(
     keyboard_bottom: jint,
     keyboard_right: jint,
 ) {
-    i_slint_core::api::invoke_from_event_loop(move || {
+    // The render thread can be slower than Android's insets animation.
+    // Keep at most one queued callback, always with the latest geometry.
+    static NEXT: Mutex<Option<[jint; 12]>> = Mutex::new(None);
+    let sample = [
+        window_top, window_left, window_bottom, window_right,
+        safe_area_top, safe_area_left, safe_area_bottom, safe_area_right,
+        keyboard_top, keyboard_left, keyboard_bottom, keyboard_right,
+    ];
+    if NEXT.lock().unwrap().replace(sample).is_some() {
+        return;
+    }
+    if i_slint_core::api::invoke_from_event_loop(|| {
+        let Some([
+            window_top, window_left, window_bottom, window_right,
+            safe_area_top, safe_area_left, safe_area_bottom, safe_area_right,
+            keyboard_top, keyboard_left, keyboard_bottom, keyboard_right,
+        ]) = NEXT.lock().unwrap().take() else { return };
         if let Some(w) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) {
             w.update_window_insets(
                 PhysicalPosition::new(window_left as _, window_top as _),
@@ -574,8 +590,9 @@ extern "system" fn Java_SlintAndroidJavaHelper_setInsets(
                 ),
             );
         }
-    })
-    .unwrap()
+    }).is_err() {
+        NEXT.lock().unwrap().take();
+    }
 }
 
 /// Workaround before <https://github.com/jni-rs/jni-rs/pull/557> is merged.

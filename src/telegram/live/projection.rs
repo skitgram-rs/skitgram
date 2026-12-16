@@ -179,7 +179,27 @@ pub(super) fn apply(ui: &MainWindow, p: history::Patch) {
             recover(ui, p.open);
             return;
         };
-        if let Some(order) = &p.order {
+        // A page of older messages used to shift every MessageItem and
+        // notify Slint once per insert. Publish one ordered snapshot instead.
+        // Keep small edits and temporary ID replacements incremental.
+        let batch = p.prepend && changed_ids.len() >= 8 && p.replacements.is_empty();
+        if let Some(order) = p.order.as_ref().filter(|_| batch) {
+            let mut rows: HashMap<_, _> = changes.collect();
+            let page = CACHE.with_borrow(|c| {
+                order
+                    .iter()
+                    .map(|id| {
+                        rows.remove(id)
+                            .or_else(|| old.row_data(*c.message_rows.get(id)?))
+                    })
+                    .collect::<Option<Vec<_>>>()
+            });
+            let Some(page) = page else {
+                recover(ui, p.open);
+                return;
+            };
+            old.set_vec(page);
+        } else if let Some(order) = &p.order {
             let mut rows: HashMap<_, _> = changes.collect();
             let transferred = p
                 .replacements

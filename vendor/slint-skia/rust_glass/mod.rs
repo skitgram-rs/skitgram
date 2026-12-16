@@ -3,7 +3,7 @@
 #![allow(dead_code)]
 mod color;
 mod geometry;
-mod material;
+pub(super) mod material;
 
 use geometry::{vec2, Rect};
 use material::{Corner, GlassShape, Material};

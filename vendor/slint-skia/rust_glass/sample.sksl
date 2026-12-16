@@ -1,0 +1,9 @@
+uniform float4 box;
+uniform float4 profile;
+uniform float4 mapping;
+uniform shader backdrop;
+half4 main(float2 p) {
+    float2 bend = displacement(p, box, profile.w, profile.xyz);
+    return backdrop.eval((p + mapping.xy + mapping.z * bend) * mapping.w);
+}
+

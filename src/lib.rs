@@ -649,9 +649,13 @@ fn android_main(app: slint::android::AndroidApp) {
             }
         });
     }
+    #[cfg(feature = "glass-lab")]
+    let lab_dir = private_dir.clone().expect("private test directory");
     #[cfg(feature = "private-client")]
     let _session = telegram::live::bind(&ui, private_dir);
-    #[cfg(feature = "private-client")]
+    #[cfg(feature = "glass-lab")]
+    let _probe = glass_lab::run(&ui, lab_dir);
+    #[cfg(all(feature = "private-client", not(feature = "glass-lab")))]
     ui.global::<Telegram>().invoke_start();
     ui.run().expect("Slint UI failed");
 }
@@ -661,3 +665,6 @@ thread_local! { static ACTIVITY: std::cell::Cell<*mut std::ffi::c_void> = const 
 
 #[cfg(any(test, all(target_os = "android", feature = "private-client")))]
 mod touch_speed;
+
+#[cfg(all(target_os = "android", feature = "glass-lab"))]
+mod glass_lab;

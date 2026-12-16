@@ -167,6 +167,12 @@ export component MainWindow inherits Window {
     // Android may draw behind both system bars. IME and navigation insets overlap.
     property <length> keyboard-overlap: root.virtual-keyboard-size.height > 0px
         ? max(0px, root.height - root.virtual-keyboard-position.y) : 0px;
+    changed keyboard-overlap => {
+        if Metrics.mobile && Graphics.liquid && Graphics.frosted {
+            Graphics.last-scroll = animation-tick();
+            Graphics.in-motion = true;
+        }
+    }
     // Android usually consumes Back itself and reports only the final IME inset.
     property <bool> keyboard-visible: Metrics.mobile && root.virtual-keyboard-size.height > 0px;
     changed keyboard-visible => {

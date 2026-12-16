@@ -28,6 +28,10 @@ pub struct OpenGLSurface {
 }
 
 impl super::Surface for OpenGLSurface {
+    fn frame_source(&self) -> Option<skia_safe::Surface> {
+        Some(self.surface.try_borrow().ok()?.clone())
+    }
+
     fn new(
         _shared_context: &SkiaSharedContext,
         window_handle: Arc<dyn raw_window_handle::HasWindowHandle + Send + Sync>,
@@ -98,7 +102,10 @@ impl super::Surface for OpenGLSurface {
             }
         }
 
-        let skia_canvas = surface.canvas();
+        // Cloning a SkSurface handle keeps the target alive without copying pixels.
+        let mut active = skia_safe::Surface::clone(&surface);
+        drop(surface);
+        let skia_canvas = active.canvas();
 
         skia_canvas.save();
         callback(
@@ -113,8 +120,11 @@ impl super::Surface for OpenGLSurface {
         }
 
         self.glutin_surface.swap_buffers(current_context).map_err(|glutin_error| {
-            format!("Skia OpenGL Renderer: Error swapping buffers: {glutin_error}").into()
-        })
+            PlatformError::from(format!("Skia OpenGL Renderer: Error swapping buffers: {glutin_error}"))
+        })?;
+        #[cfg(feature = "glass-lab")]
+        crate::glass_lab::presented();
+        Ok(())
     }
 
     fn resize_event(&self, size: PhysicalWindowSize) -> Result<(), PlatformError> {

@@ -708,6 +708,11 @@ impl SkiaRenderer {
             &mut box_shadow_cache,
         );
 
+        if self.partial_rendering_state().is_none() {
+            skia_item_renderer.glass = surface
+                .and_then(|s| s.frame_source())
+                .map(itemrenderer::glass_frame::Frame::new);
+        }
         let scale_factor = ScaleFactor::new(window_inner.scale_factor());
         let logical_window_size = i_slint_core::lengths::logical_size_from_api(
             window.size().to_logical(window_inner.scale_factor()),
@@ -1048,6 +1053,11 @@ impl Drop for SkiaRenderer {
 /// This trait represents the interface between the Skia renderer and the underlying rendering surface, such as a window
 /// with a metal layer, a wayland window with an OpenGL context, etc.
 pub trait Surface {
+    /// Retain the current GPU target for bounded, in-frame backdrop copies.
+    fn frame_source(&self) -> Option<skia_safe::Surface> {
+        None
+    }
+
     /// Creates a new surface with the given window, display, and size.
     fn new(
         shared_context: &SkiaSharedContext,
@@ -1144,4 +1154,22 @@ impl SkiaRendererExt for SkiaRenderer {
             post_render_cb,
         )
     }
+}
+
+#[cfg(feature = "glass-lab")]
+pub mod glass_lab {
+    use std::cell::Cell;
+    thread_local! {
+        static FRAMES: Cell<u64> = const { Cell::new(0) };
+        static LEGACY: Cell<bool> = const { Cell::new(false) };
+        static STRIPS: Cell<u32> = const { Cell::new(0) };
+        static DRAWS: Cell<u32> = const { Cell::new(0) };
+    }
+    pub(crate) fn presented() { FRAMES.set(FRAMES.get() + 1); }
+    pub fn frames() -> u64 { FRAMES.get() }
+    pub fn set_legacy(value: bool) { LEGACY.set(value); }
+    pub(crate) fn legacy() -> bool { LEGACY.get() }
+    pub(crate) fn capture() { STRIPS.set(STRIPS.get() + 1); }
+    pub(crate) fn draw() { DRAWS.set(DRAWS.get() + 1); }
+    pub fn take() -> (u32, u32) { (STRIPS.replace(0), DRAWS.replace(0)) }
 }
