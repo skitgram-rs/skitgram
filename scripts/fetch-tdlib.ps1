@@ -16,6 +16,8 @@ foreach ($platform in $hashes.Keys) {
     }
     if ((Get-FileHash $file -Algorithm SHA256).Hash -ne $hashes[$platform]) { throw "SHA256 mismatch: $name" }
     $zip = [IO.Compression.ZipFile]::OpenRead($file)
+Add-Type -AssemblyName System.IO.Compression.FileSystem
+$zip = [IO.Compression.ZipFile]::OpenRead($file)
     try {
         foreach ($entry in $zip.Entries) {
             if ($entry.FullName -match '^tdlib/(bin/[\w.-]+\.dll|lib/libtdjson\.so)$') {

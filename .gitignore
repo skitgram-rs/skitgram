@@ -1,10 +1,10 @@
 # Private development materials, design references and previous local notes
-/references/
+references/
 /.codex/
 /.idea/
 /.vscode/
 /.agents/
-/docs/
+/docs/local/
 /outputs/
 /work/
 *codex-clipboard-*
@@ -31,6 +31,9 @@ Thumbs.db
 *.key
 *.pem
 *.pfx
+*.ppk
+*.gpg
+*.kdbx
 *.der
 *.crt
 *.mobileprovision

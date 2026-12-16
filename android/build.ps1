@@ -59,9 +59,18 @@ try {
         $libs += "$out\libc++_shared.so"
     }
     $jar = "$Sdk\platforms\android-35\android.jar"
-    Invoke-BuildTool javac -encoding UTF-8 --release 8 -classpath $jar -d $out "$PSScriptRoot\SkitActivity.java" "$PSScriptRoot\MediaHub.java"
-    $classes = Get-ChildItem "$out\app\skitgram\demo" -Filter '*.class' | ForEach-Object FullName
-    Invoke-BuildTool java -cp "$tools\lib\d8.jar" com.android.tools.r8.D8 --min-api 26 --lib $jar --output $out @classes
+    # Do not let stale inner classes from a previous build reach classes.dex.
+    $classesRoot = Join-Path $out ('javac-' + [guid]::NewGuid().ToString('N'))
+    $fresh = New-Item -ItemType Directory -Path $classesRoot
+    try {
+        Invoke-BuildTool javac -encoding UTF-8 --release 8 -classpath $jar -d $fresh.FullName "$PSScriptRoot\SkitActivity.java" "$PSScriptRoot\MediaHub.java"
+        $classes = Get-ChildItem -LiteralPath "$classesRoot\app\skitgram\demo" -Filter '*.class' -File | ForEach-Object FullName
+        Invoke-BuildTool java -cp "$tools\lib\d8.jar" com.android.tools.r8.D8 --min-api 26 --lib $jar --output $out @classes
+    } finally {
+        if ($fresh.Parent.FullName -eq (Get-Item -LiteralPath $out).FullName -and $fresh.Name -match '^javac-[a-f0-9]{32}$') {
+            Remove-Item -LiteralPath $fresh.FullName -Recurse -Force
+        }
+    }
     $zip = [IO.Compression.ZipFile]::Open("$out\base.apk", 'Update')
     try {
         [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,"$project/ui/emoji/Emoji-LICENSE.txt","assets/Emoji-LICENSE.txt") | Out-Null

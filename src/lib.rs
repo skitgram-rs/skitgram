@@ -570,6 +570,7 @@ mod preview {
 #[cfg(target_os = "windows")]
 pub mod desktop_frame;
 
+#[cfg(not(target_os = "android"))]
 pub fn run_desktop() -> Result<(), slint::PlatformError> {
     let app_dir =
         std::env::var_os("LOCALAPPDATA").map(|p| std::path::PathBuf::from(p).join("SkitGram"));
