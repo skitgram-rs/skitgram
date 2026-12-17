@@ -28,7 +28,13 @@ impl Api {
         #[cfg(not(target_os = "android"))]
         let path = std::env::current_exe()
             .map_err(|_| "Executable path unavailable")?
-            .with_file_name("tdjson.dll");
+            .with_file_name(if cfg!(windows) {
+                "tdjson.dll"
+            } else if cfg!(target_os = "macos") {
+                "libtdjson.dylib"
+            } else {
+                "libtdjson.so"
+            });
         // SAFETY: shipped td_json_client.h ABI. Keep the module resident because
         // TDLib may still own native threads after the last close update.
         unsafe {

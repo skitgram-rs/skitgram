@@ -23,8 +23,8 @@ name = "telegram-rust-desktop"
 version = "0.8.4"
 edition = "2021"
 rust-version = "1.90"
-description = "A responsive Windows and Android Telegram client prototype"
-license = "MIT"
+description = "An unofficial cross-platform Telegram client with an adaptive iOS-style interface"
+license = "PolyForm-Noncommercial-1.0.0"
 
 [lib]
 name = "skitgram_core"
