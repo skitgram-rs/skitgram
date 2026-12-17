@@ -25,7 +25,8 @@ fn main() {
     // Exercise the mobile glass path in a phone-sized desktop window.
     let moving = std::env::var_os("SHOT_MOTION").is_some();
     let keyboard = std::env::var_os("SHOT_IME").is_some();
-    let compact = mode == "compact" || moving || keyboard;
+    // SHOT_MOBILE: phone behaviour (taps, menus) in the narrow window.
+    let compact = mode == "compact" || moving || keyboard || std::env::var_os("SHOT_MOBILE").is_some();
     let level: i32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(-1);
     let ui = MainWindow::new().unwrap();
     let _session = bind(&ui, None);
@@ -92,6 +93,10 @@ fn main() {
         g.set_peer_open(true);
     }
     let drag: Option<Vec<f32>> = std::env::var("SHOT_DRAG")
+        .ok()
+        .map(|s| s.split(',').map(|v| v.parse().unwrap()).collect());
+    // SHOT_TAP="x,y": a short tap (press, release 4 frames later), e.g. to open the message menu.
+    let tap: Option<Vec<f32>> = std::env::var("SHOT_TAP")
         .ok()
         .map(|s| s.split(',').map(|v| v.parse().unwrap()).collect());
     let release: Option<u64> = std::env::var("SHOT_RELEASE")
@@ -178,12 +183,21 @@ fn main() {
             at
         } else {
             match (&drag, release) {
+                _ if tap.is_some() => settle + 40,
                 (None, _) if keyboard => 82,
                 (None, _) => 90,
                 (Some(_), None) => settle + 24 + 2,
                 (Some(_), Some(r)) => settle + 24 + 1 + r,
             }
         };
+        if let Some(t) = &tap {
+            let at = slint::LogicalPosition::new(t[0], t[1]);
+            if n == settle {
+                w.dispatch_event(WindowEvent::PointerPressed { position: at, button: PointerEventButton::Left });
+            } else if n == settle + 4 {
+                w.dispatch_event(WindowEvent::PointerReleased { position: at, button: PointerEventButton::Left });
+            }
+        }
         if let Some(d) = &drag {
             let at = |t: f32| {
                 slint::LogicalPosition::new(

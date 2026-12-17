@@ -45,6 +45,7 @@ enum Command {
     Peer(i32),
     Send(i32, String, Option<i64>),
     Manage(i32, Vec<i64>, Option<i32>),
+    Message(i32, i64, MessageOp),
     Seen(i32, u64, u32, Vec<i64>),
     Retry(u64),
     Jump(i32, u64, u64, i64),
@@ -68,6 +69,13 @@ enum Command {
     Back,
     Logout,
     Stop,
+}
+/// One action on a single message from the message menu.
+#[derive(Debug, Clone, PartialEq)]
+enum MessageOp {
+    Pin,
+    Edit(String),
+    React(String),
 }
 enum Update {
     Status(i32, String, bool),
@@ -308,6 +316,11 @@ fn preview(m: &Value) -> String {
     text
 }
 
+/// A chat that keeps the scope default is shown as not muted.
+fn muted(n: &Value) -> bool {
+    n["use_default_mute_for"] != true && n["mute_for"].as_i64().unwrap_or(0) > 0
+}
+
 fn summary(c: &Value) -> Option<ChatSummary> {
     Some(ChatSummary {
         id: c["id"].as_i64()?,
@@ -316,7 +329,7 @@ fn summary(c: &Value) -> Option<ChatSummary> {
             .as_object()
             .map(|_| preview(&c["last_message"])),
         unread_count: c["unread_count"].as_u64().unwrap_or(0) as u32,
-        is_muted: c["notification_settings"]["mute_for"].as_i64().unwrap_or(0) > 0,
+        is_muted: muted(&c["notification_settings"]),
     })
 }
 fn message(v: &Value, chat_id: i64, names: &HashMap<i64, String>) -> Option<MessageView> {
@@ -534,6 +547,15 @@ impl Inbox {
                         c.last_message = (!m.is_null()).then(|| preview(m))
                     }
                     self.dirty |= self.order.contains(&c.id);
+                }
+            }
+            "updateChatNotificationSettings" => {
+                if let Some(c) = v["chat_id"].as_i64().and_then(|id| self.chats.get_mut(&id)) {
+                    let quiet = muted(&v["notification_settings"]);
+                    if c.is_muted != quiet {
+                        c.is_muted = quiet;
+                        self.dirty |= self.order.contains(&c.id);
+                    }
                 }
             }
             "messages" => self.page(v),
@@ -959,6 +981,10 @@ fn run(
             Ok(Command::Manage(h,ids,destination)) if stage==State::Ready => {
                 if let Some(q)=inbox.manage_request(h,ids,destination) {client.send(q)}
                 else {emit(Update::Notice("Выбор устарел. Выберите сообщения заново."))}
+            }
+            Ok(Command::Message(h,id,op)) if stage==State::Ready => {
+                if let Some(q)=inbox.message_request(h,id,&op) {client.send(q)}
+                else {emit(Update::Notice("Сообщение недоступно. Откройте чат заново."))}
             }
             Ok(Command::Send(h, text, reply)) if stage == State::Ready => {
                 if let Some(mut q) = inbox.send_request(h, &text) {

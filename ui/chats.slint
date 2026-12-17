@@ -10,6 +10,9 @@ export component ColoredTitle inherits Rectangle {
     in property<int> weight:650;
     clip:true;
     in property<[TitlePart]> parts:Emoji.parts(root.text);
+    // Width of the whole title on one line, for marks placed right after it.
+    out property<length> natural:probe.preferred-width;
+    probe:=Text {visible:false;text:root.text;font-size:root.size;font-weight:root.weight;}
     if root.parts.length==0: Text {
         x:0px;y:0px;width:root.width;height:root.height;
         text:root.text;horizontal-alignment:root.centered ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
@@ -219,6 +222,7 @@ export struct ListItem {
     archived: bool,
     saved: bool,
     category: int,
+    muted: bool,
 }
 
 export enum ChatAction { toggle, reorder, read, archive, delete, clear }
@@ -338,10 +342,18 @@ export component ChatRow inherits Rectangle {
         source:root.entry.category==2 ? @image-url("icons/broadcast.svg") : @image-url("icons/people.svg");
         width:16px;height:16px;x:root.start;y:Metrics.phone ? 9px : 14px;
     }
-    ColoredTitle {
+    // A muted chat shows a speaker right after its name. When the name
+    // does not fit, it is cut earlier so that the mark keeps its place.
+    property <bool> quiet: root.entry.muted && !root.folder && !root.entry.saved;
+    title := ColoredTitle {
         x: root.start + (badge.visible ? 23px : 0px); y: Metrics.phone ? 5px : 10px; height: 24px;
-        width: max(0px, time.x - self.x - (root.entry.read_status != "" || root.entry.pinned ? 23px : 6px));
+        property <length> room: max(0px, time.x - self.x - (root.entry.read_status != "" || root.entry.pinned ? 23px : 6px));
+        width: root.quiet ? max(0px, min(self.natural + 1px, self.room - 20px)) : self.room;
         text: root.entry.title; size: Metrics.phone ? 17px : 18px;
+    }
+    if root.quiet: Image {
+        x: title.x + title.width + 3px; y: title.y + (title.height - self.height) / 2;
+        width: 15px; height: 15px; source: @image-url("icons/muted.svg"); colorize: #7c7c81;
     }
     preview := Rectangle {
         clip: true;
@@ -378,7 +390,7 @@ export component ChatRow inherits Rectangle {
     if !root.editing && root.entry.unread_count != "": Rectangle {
         width: max(23px, count.preferred-width + 12px); height: 23px;
         x: parent.width - root.inset - self.width; y: Metrics.phone ? 40px : 46px;
-        background: root.folder ? #68686b : #368aef; border-radius: 12px;
+        background: root.folder || root.quiet ? #68686b : #368aef; border-radius: 12px;
         count := Text { text: root.badge; color: root.folder ? black : white; font-size: 14px; font-weight: 600;
             horizontal-alignment: center; vertical-alignment: center; }
     }

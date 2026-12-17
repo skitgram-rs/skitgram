@@ -82,6 +82,7 @@ pub(super) fn apply(g: &Telegram, index: i32, open: u64, patch: dialogs::Patch) 
             } else {
                 row.title.into()
             },
+            muted: row.is_muted,
             preview: row.last_message.unwrap_or_default().into(),
             unread_count: if row.unread_count > 0 {
                 row.unread_count.to_string()

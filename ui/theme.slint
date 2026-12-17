@@ -59,12 +59,16 @@ export global Glass {
     out property <int> quality-flag: (Metrics.mobile ? 8 : 0) + (Graphics.liquid ? 16 : 0);
     out property <color> contour: Graphics.liquid ? rgba(0, 0, 167, 0) : transparent;
     out property <brush> touch: @radial-gradient(circle,#ffffff42 0%,#ffffff12 40%,#ffffff00 69%);
-    out property <color> frost: Graphics.liquid ? rgba(4, 1 + root.quality-flag, 167, 0) : rgba(14, root.quality-flag, 167, 0);
-    out property <color> panel: Graphics.liquid ? rgba(11, 3 + root.quality-flag, 167, 0) : root.frost;
+    // Blur strong enough that text under a bar reads as soft colour only.
+    out property <color> frost: Graphics.liquid ? rgba(26, 1 + root.quality-flag, 167, 0) : rgba(26, root.quality-flag, 167, 0);
+    out property <color> panel: Graphics.liquid ? rgba(30, 3 + root.quality-flag, 167, 0) : root.frost;
     // How much of a glass tint to drop over a blurred backdrop.
     out property <float> thin: Graphics.liquid ? 0.34 : 0.42;
     // Selected segment at rest: a matte, strongly frosted patch, no lens.
     out property <color> matte: rgba(12, root.quality-flag, 167, 0);
+    // Body of matte glass (GlassSurface.matte): opaque enough to need no
+    // backdrop, a touch lighter than the canvas so the shape still reads.
+    out property <color> matte-tint: Graphics.lit ? #2b2b30f0 : #2e2e33ea;
     // Segment held by the finger: dense, clear glass that bends its edges.
     out property <color> lens: Graphics.liquid ? rgba(1, 2 + root.quality-flag, 167, 0) : rgba(3, 0, 167, 0);
 }
@@ -164,6 +168,9 @@ export component GlassSurface inherits Rectangle {
     in property <color> marker;
     in property <bool> highlighted;
     in property <bool> panel;
+    // Matte glass: a dense, even tint with a faint rim. No backdrop sample,
+    // no specular highlight and no touch glow, so it stays quiet and cheap.
+    in property <bool> matte;
     in property <length> radius: self.height / 2;
     property <float> pressure: !Graphics.liquid && self.engaged ? 1 : 0;
     // The lower levels keep their lightweight transition.
@@ -209,12 +216,12 @@ export component GlassSurface inherits Rectangle {
     property <length> grow: min(root.height*0.16,7px)*force.value;
     property <length> extra-x: Graphics.liquid ? (grow + abs(pull-x)*0.55 - abs(pull-y)*0.22)/2 : min(3px,self.width*0.04)*pressure;
     property <length> extra-y: Graphics.liquid ? (grow + abs(pull-y)*0.55 - abs(pull-x)*0.22)/2 : min(2px,self.height*0.04)*pressure;
-    property <float> shine: holding ? 1 : 0;
+    property <float> shine: holding && !root.matte ? 1 : 0;
     animate shine {duration:root.holding ? 100ms : 420ms; easing:ease-out;}
 
     property <bool> light: root.tint == #fafafa;
     // Blurred (and on the liquid level refracted) backdrop under the body.
-    if Graphics.frosted: Rectangle {
+    if Graphics.frosted && !root.matte: Rectangle {
         x: body.x; y: body.y; width: body.width; height: body.height;
         border-radius: body.border-radius;
         border-color: root.panel ? Glass.panel : Glass.frost;
@@ -226,23 +233,25 @@ export component GlassSurface inherits Rectangle {
         height: root.height + 2 * root.extra-y;
         border-radius: min(self.width/2,self.height/2,root.radius + root.extra-y);
         // Over a blurred backdrop the tint can be thinner, as on iOS.
-        background: Graphics.frosted ? root.tint.transparentize(root.light ? 0.28 : root.panel && Graphics.liquid ? 0.32 : Glass.thin) : root.tint;
+        background: root.matte ? Glass.matte-tint
+            : Graphics.frosted ? root.tint.transparentize(root.light ? 0.28 : root.panel && Graphics.liquid ? 0.32 : Glass.thin) : root.tint;
         border-color: Glass.contour;
         Rectangle {
             width: body.width; height: body.height;
             border-radius: body.border-radius; background: Glass.contour;
             border-width: 1px;
             border-color: root.marker == #55D6F5 ? root.marker
+                : root.matte ? (root.engaged ? #ffffff26 : #ffffff12)
                 : Graphics.lit && !root.light ? (root.engaged ? Glass.rim-pressed : Glass.rim)
                 : root.engaged ? #ffffff60 : root.highlighted ? #ffffff38 : Palette.rim;
         }
         Rectangle {
             border-radius: parent.border-radius;
-            background: root.light ? #00000020 : #ffffff27;
+            background: root.light ? #00000020 : root.matte ? #ffffff14 : #ffffff27;
             border-color: Glass.contour;
             opacity: Graphics.liquid ? clamp(force.value*0.4,0,1) : root.pressure;
         }
-        if Graphics.liquid && !root.light: Rectangle {
+        if Graphics.liquid && !root.light && !root.matte: Rectangle {
             width: body.width; height: body.height;
             border-radius: body.border-radius;
             border-color: Glass.contour;
@@ -269,7 +278,7 @@ export component GlassSurface inherits Rectangle {
         }
         // Light from above: a soft sheen on the upper half and a faint
         // reflection along the lower edge, drawn under the content.
-        if Graphics.lit && !Graphics.liquid && !root.light: Rectangle {
+        if Graphics.lit && !Graphics.liquid && !root.light && !root.matte: Rectangle {
             width: body.width; height: body.height;
             border-radius: body.border-radius;
             background: Glass.sheen;
@@ -299,7 +308,7 @@ export component Segments inherits GlassSurface {
         width: root.selected == 0 ? root.first : root.selected == 1 ? root.second : root.third;
         border-radius: self.height / 2;
         border-color: Glass.contour;
-        background: Graphics.frosted ? #0a0a0cb0 : #0c0c0ede;
+        background: root.matte ? #131316 : Graphics.frosted ? #0a0a0cb0 : #0c0c0ede;
         animate x, width { duration: 215ms; easing: cubic-bezier(0.28,0.08,0.25,1); }
     }
     @children

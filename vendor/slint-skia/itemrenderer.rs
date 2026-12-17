@@ -473,7 +473,9 @@ impl SkiaItemRenderer<'_> {
         let compact = flags & 8 != 0;
         let preset = flags & 7;
         let material = (preset != 0).then(|| rust_glass::surface(shape.curve, scale, preset));
-        let sigma = material.as_ref().map_or(sigma, |m| m.blur.max(1.0)) * scale;
+        // The tag's sigma is a floor: rust-glass presets keep their own
+        // stronger blur, a lens keeps its one-pixel minimum.
+        let sigma = material.as_ref().map_or(sigma, |m| m.blur.max(sigma).max(1.0)) * scale;
         #[cfg(feature = "glass-lab")]
         let shared = compact && !crate::glass_lab::legacy();
         #[cfg(not(feature = "glass-lab"))]
@@ -493,7 +495,7 @@ impl SkiaItemRenderer<'_> {
         // too. Keep sampling the current canvas (no stale or retained frames).
         let down = if compact {
             if preset == 2 || scale < 2.5 { 2. } else if sigma >= 24. { 4. } else { 3. }
-        } else if sigma >= 24. { 4. } else if sigma >= 8. { 2. } else { 1. };
+        } else if sigma >= 48. { 8. } else if sigma >= 16. { 4. } else if sigma >= 8. { 2. } else { 1. };
         let divisor = if compact { down } else { 1. };
         let linear = skia_safe::SamplingOptions::new(
             skia_safe::FilterMode::Linear,

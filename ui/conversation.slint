@@ -1,5 +1,5 @@
 import { Avatar, ChatScroll, ColoredTitle, Emoji, TitlePart } from "chats.slint";
-import { GlassSurface, BackButton, Metrics, Palette } from "theme.slint";
+import { GlassSurface, BackButton, Metrics, Palette, Glass, Graphics, Motion } from "theme.slint";
 
 // Driven only by the synthetic history lab. No text or message identifiers.
 export global HistoryProbe {
@@ -106,11 +106,31 @@ export global Pick {
     in-out property <bool> held;
     callback offset(float,float) -> int;
     callback act(string) -> string;
+    // Message menu: the row it was opened for, where that row is on screen,
+    // and whether the rest of the chat is blurred behind it (phones only).
+    in-out property <int> menu: -1;
+    in-out property <string> menu-key;
+    in-out property <bool> menu-mine;
+    in-out property <bool> menu-text;
+    in-out property <bool> menu-blur;
+    in-out property <length> menu-y;
+    in-out property <length> menu-x;
+    in-out property <length> menu-width;
+    in-out property <length> menu-height;
+    in-out property <length> menu-left;
+    in-out property <length> menu-right;
+    in-out property <length> menu-top;
+    in-out property <length> menu-bottom;
+    // "Изменить": the composer holds this message's text until it is sent.
+    in-out property <string> edit-key;
+    in-out property <string> edit-text;
+    public function close-menu() { self.menu=-1; self.menu-key=""; }
     public function reset() {
         self.hold(-1);
         self.anchor=-1; self.endpoint=-1; self.panel=0;
         self.target=0; self.reply=""; self.snippet=""; self.reply-author="";
         self.count=0;
+        self.close-menu(); self.edit-key=""; self.edit-text="";
     }
 }
 
@@ -178,7 +198,7 @@ export component Bubble inherits Rectangle {
     property <float> remaining:root.entering ? clamp(1 - (animation-tick() - root.born)/245ms,0,1) : 0;
     property <float> phase:1 - root.remaining*root.remaining;
     property <length> stamp-width: stamp.preferred-width + (root.mine && root.msg.read_status != "" ? 19px : 0px);
-    property <color> fill: root.mine ? (root.msg.kind==5 && Metrics.mobile ? #9477eb : #285f90) : Palette.group;
+    property <color> fill: root.mine ? #285f90 : Palette.group;
     height: max(root.bare ? glyph.height : root.media ? visual.height : bubble.height, root.has-face && !root.joins-after ? 34px : 0px) + (root.joins-before ? 3px : 9px);
     if root.has-face && !root.joins-after && Pick.count == 0: Avatar {
         x: root.compact ? 8px : 12px; y: parent.height - self.height;
@@ -325,7 +345,8 @@ export component Bubble inherits Rectangle {
         if root.reply: ReplyPreview { x: 9px; y: root.reply-y; width: parent.width - 18px; msg: root.msg; }
         file-caption:=Text {visible:root.file-card && root.msg.caption!="";x:12px;y:body.y + 54px;width:parent.width - 24px;text:root.msg.caption;wrap:word-wrap;font-size:16px;color:white;}
         if root.file-card: Rectangle {
-            x:10px;y:body.y + 4px;height:46px;width:parent.width - 20px;
+            // Voice notes keep the play circle 10px from the top and bottom edges, like the sides.
+            x:10px;y:body.y + (root.msg.kind==5 ? 1.5px : 4px);height:46px;width:parent.width - 20px;
             Rectangle {x:0px;y:1.5px;width:43px;height:43px;border-radius:22px;background:root.mine ? white : Palette.accent;
                 if root.running-note: HorizontalLayout {width:14px;height:18px;spacing:4px;
                     for i in 2: Rectangle {background:root.mine ? #326699 : white;border-radius:2px;}
@@ -404,6 +425,27 @@ export component Bubble inherits Rectangle {
     }
     property <bool> moved-away;
     property <bool> selecting-text;
+    // The visible card of this row (text bubble, media or a big emoji), for the message menu.
+    property <length> card-x: root.bare ? glyph.x : root.media ? visual.x : bubble.x;
+    property <length> card-w: root.bare ? glyph.width : root.media ? visual.width : bubble.width;
+    property <length> card-y: root.bare ? glyph.y : root.media ? visual.y : bubble.y;
+    property <length> card-h: root.bare ? glyph.height : root.media ? visual.height : bubble.height;
+    function open-menu(blur: bool) {
+        if root.msg.key == "" || root.msg.key.to-float() <= 0 { return; }
+        Pick.menu-key = root.msg.key;
+        Pick.menu-mine = root.mine;
+        Pick.menu-text = (root.media ? root.msg.caption : root.msg.text) != "" && root.msg.kind != 5;
+        Pick.menu-blur = blur;
+        Pick.menu-y = root.absolute-position.y;
+        Pick.menu-x = root.absolute-position.x;
+        Pick.menu-width = root.width;
+        Pick.menu-height = root.height;
+        Pick.menu-left = root.absolute-position.x + root.card-x;
+        Pick.menu-right = root.absolute-position.x + root.card-x + root.card-w;
+        Pick.menu-top = root.absolute-position.y + root.card-y;
+        Pick.menu-bottom = root.absolute-position.y + root.card-y + root.card-h;
+        Pick.menu = root.idx;
+    }
     property <int> origin;
     property <length> tx: root.media ? visual.x + caption.x : bubble.x + body.x;
     property <length> ty: root.media ? visual.y + caption.y : bubble.y + body.y;
@@ -439,7 +481,16 @@ export component Bubble inherits Rectangle {
                           && self.mouse-x>=(root.media ? visual.x : bubble.x) && self.mouse-x<=(root.media ? visual.x + visual.width : bubble.x + bubble.width) {Timeline.jump(root.msg.reply-key);}
                         else if root.msg.kind>0 && ((root.file-card && self.mouse-x>=bubble.x && self.mouse-x<=bubble.x + bubble.width) || (root.media && self.mouse-x>=visual.x && self.mouse-x<=visual.x + visual.width && self.mouse-y>=visual.y + picture.y && self.mouse-y<=visual.y + picture.y + picture.height)) {Recorder.open(root.msg.key);}
                         else if root.msg.clip > 0 {Recorder.play(root.msg.clip);}
+                        else if Metrics.mobile && Pick.count == 0 {root.open-menu(true);}
                     }
+                }
+                // Right click on a computer: the same menu, without blurring the chat.
+                if e.kind == PointerEventKind.up && e.button == PointerEventButton.right && !Metrics.mobile && Pick.count == 0 {
+                    root.open-menu(false);
+                    Pick.menu-left = root.absolute-position.x + self.mouse-x;
+                    Pick.menu-right = Pick.menu-left;
+                    Pick.menu-top = root.absolute-position.y + self.mouse-y;
+                    Pick.menu-bottom = Pick.menu-top;
                 }
                 Pick.anchor=-1; Pick.endpoint=-1;
             }
@@ -480,6 +531,153 @@ export component Bubble inherits Rectangle {
     }
 }
 
+
+struct MenuEntry { label: string, icon: image, action: string }
+
+// Message menu (tap on a phone, right click on a computer): reactions on top,
+// actions below. On a phone the chat is blurred and the message stays sharp.
+component MessageMenu inherits Rectangle {
+    in property <MessageItem> msg;
+    in property <image> face;
+    in property <string> letter;
+    in property <bool> compact;
+    in property <bool> group-chat;
+    in property <int> text-offset;
+    in property <length> top-limit;
+    in property <length> bottom-limit;
+    property <length> ox: root.absolute-position.x;
+    property <length> oy: root.absolute-position.y;
+    property <bool> ready;
+    init => { root.ready = true; }
+    property <float> shown: root.ready ? 1 : 0;
+    animate shown { duration: 240ms; easing: Motion.spring; }
+    property <float> fade: root.ready ? 1 : 0;
+    animate fade { duration: 160ms; easing: ease-out; }
+
+    property <[MenuEntry]> own-text: [{label:"Ответить",icon:@image-url("icons/reply.svg"),action:"reply"},{label:"Скопировать",icon:@image-url("icons/copy.svg"),action:"copy"},{label:"Изменить",icon:@image-url("icons/edit.svg"),action:"edit"},{label:"Закрепить",icon:@image-url("icons/pin-line.svg"),action:"pin"},{label:"Переслать",icon:@image-url("icons/forward.svg"),action:"forward"},{label:"Удалить",icon:@image-url("icons/trash.svg"),action:"delete"}];
+    property <[MenuEntry]> other-text: [{label:"Ответить",icon:@image-url("icons/reply.svg"),action:"reply"},{label:"Скопировать",icon:@image-url("icons/copy.svg"),action:"copy"},{label:"Закрепить",icon:@image-url("icons/pin-line.svg"),action:"pin"},{label:"Переслать",icon:@image-url("icons/forward.svg"),action:"forward"},{label:"Удалить",icon:@image-url("icons/trash.svg"),action:"delete"}];
+    property <[MenuEntry]> no-text: [{label:"Ответить",icon:@image-url("icons/reply.svg"),action:"reply"},{label:"Закрепить",icon:@image-url("icons/pin-line.svg"),action:"pin"},{label:"Переслать",icon:@image-url("icons/forward.svg"),action:"forward"},{label:"Удалить",icon:@image-url("icons/trash.svg"),action:"delete"}];
+    property <[MenuEntry]> entries: !Pick.menu-text ? root.no-text : Pick.menu-mine ? root.own-text : root.other-text;
+    property <[string]> reactions: ["❤️","👍","👎","🔥","🥰","👏","😁"];
+
+    property <length> line-h: Metrics.phone ? 42px : 38px;
+    property <length> menu-w: Metrics.phone ? 214px : 224px;
+    property <length> menu-h: root.entries.length * root.line-h + 9px + 12px;
+    property <length> cell: Metrics.phone ? 40px : 38px;
+    property <length> react-h: root.cell + 10px;
+    property <length> react-w: root.reactions.length * root.cell + 12px;
+    property <length> gap: 8px;
+    property <bool> blur: Pick.menu-blur;
+
+    // Where the message card is now, relative to this overlay.
+    property <length> card-top: Pick.menu-top - root.oy;
+    property <length> card-bottom: Pick.menu-bottom - root.oy;
+    // Phone: move the message so the reactions fit above it and the menu below it.
+    property <length> want-down: max(0px, root.top-limit - (root.card-top - root.react-h - root.gap));
+    property <length> want-up: max(0px, root.card-bottom + root.gap + root.menu-h - root.bottom-limit);
+    property <length> lift: !root.blur ? 0px : root.want-down > 0px ? -root.want-down
+        : min(root.want-up, max(0px, root.card-top - root.react-h - root.gap - root.top-limit));
+    property <length> moved: root.lift * root.shown;
+
+    property <length> menu-x: clamp(Pick.menu-mine && root.blur ? Pick.menu-right - root.ox - root.menu-w : Pick.menu-left - root.ox,
+        12px, max(12px, root.width - root.menu-w - 12px));
+    property <length> menu-y: root.blur
+        ? clamp(root.card-bottom - root.lift + root.gap, root.top-limit, max(root.top-limit, root.bottom-limit - root.menu-h))
+        : (root.card-top + root.react-h + root.gap + root.menu-h > root.height - 8px
+            ? max(8px + root.react-h + root.gap, root.card-top - root.menu-h)
+            : root.card-top + root.react-h + root.gap);
+    property <length> react-x: clamp(Pick.menu-mine && root.blur ? Pick.menu-right - root.ox - root.react-w : root.menu-x,
+        8px, max(8px, root.width - root.react-w - 8px));
+    property <length> react-y: root.blur ? max(root.top-limit, root.card-top - root.lift - root.gap - root.react-h)
+        : root.menu-y - root.gap - root.react-h;
+
+    function run(action: string) {
+        if action == "copy" {
+            clipboard.text = Pick.act("copy");
+            if clipboard.text != "" { clipboard.select-all(); clipboard.copy(); clipboard.text = ""; }
+            Pick.close-menu();
+        } else if action == "forward" || action == "delete" {
+            let i = Pick.menu;
+            Pick.close-menu();
+            Pick.range(i, i);
+            Pick.panel = action == "forward" ? 1 : 2;
+        } else {
+            Pick.act(action);
+            Pick.close-menu();
+        }
+    }
+
+    // Phone: the whole chat goes soft and a little darker.
+    if root.blur && Graphics.frosted: Rectangle {
+        opacity: root.fade;
+        border-color: Glass.panel;
+    }
+    Rectangle {
+        background: root.blur ? #00000059 : transparent;
+        opacity: root.fade;
+    }
+    TouchArea { clicked => { Pick.close-menu(); } }
+    clipboard := TextInput { visible: false; read-only: true; single-line: false; }
+
+    // The message itself, drawn again above the blur.
+    if root.blur: Bubble {
+        x: Pick.menu-x - root.ox; y: Pick.menu-y - root.oy - root.moved;
+        width: Pick.menu-width;
+        msg: root.msg; idx: Pick.menu; live: false;
+        face: root.face; letter: root.letter;
+        compact: root.compact; group-chat: root.group-chat; text-offset: root.text-offset;
+        joins-before: true; joins-after: true;
+    }
+
+    // Reactions.
+    GlassSurface {
+        x: root.react-x; y: root.react-y + (1 - root.shown) * 10px;
+        width: root.react-w; height: root.react-h;
+        opacity: root.fade;
+        transform-scale: 0.9 + 0.1 * root.shown;
+        panel: true; tint: #2c2c30e8; highlighted: true;
+        TouchArea {}
+        for emoji[i] in root.reactions: Rectangle {
+            x: 6px + i * root.cell; y: 5px; width: root.cell; height: root.cell;
+            border-radius: self.height / 2;
+            background: tap.pressed ? #ffffff1c : transparent;
+            ColoredTitle { text: emoji; size: Metrics.phone ? 25px : 23px; centered: true;
+                transform-scale: tap.pressed ? 1.25 : 1; animate transform-scale { duration: 140ms; easing: Motion.spring; } }
+            tap := TouchArea { clicked => { root.run("react:" + emoji); } }
+        }
+    }
+
+    // Actions.
+    GlassSurface {
+        x: root.menu-x; y: root.menu-y + (1 - root.shown) * 14px;
+        width: root.menu-w; height: root.menu-h;
+        opacity: root.fade;
+        transform-scale: 0.88 + 0.12 * root.shown;
+        radius: Metrics.phone ? 18px : 14px;
+        panel: true; tint: #2c2c30e8; highlighted: true;
+        TouchArea {}
+        VerticalLayout {
+            padding-top: 6px; padding-bottom: 6px;
+            for entry[i] in root.entries: Rectangle {
+                property <bool> danger: entry.action == "delete";
+                height: root.line-h + (self.danger ? 9px : 0px);
+                if self.danger: Rectangle { x: 14px; y: 4px; width: parent.width - 28px; height: 1px; background: #ffffff1e; }
+                Rectangle {
+                    x: 6px; y: parent.danger ? 9px : 0px; width: parent.width - 12px; height: root.line-h;
+                    border-radius: Metrics.phone ? 11px : 8px;
+                    background: press.pressed ? #ffffff17 : press.has-hover && !Metrics.mobile ? #ffffff0d : transparent;
+                    Text { x: 12px; width: parent.width - 52px; text: entry.label;
+                        font-size: Metrics.phone ? 16px : 15px; font-weight: 500;
+                        color: entry.action == "delete" ? #ff5f57 : white; vertical-alignment: center; overflow: elide; }
+                    Image { x: parent.width - 34px; width: 21px; height: 21px; source: entry.icon;
+                        colorize: entry.action == "delete" ? #ff5f57 : white; }
+                    press := TouchArea { clicked => { root.run(entry.action); } }
+                }
+            }
+        }
+    }
+}
+
 component Composer inherits Rectangle {
     in property <bool> live;
     callback deliver(string) -> bool;
@@ -500,7 +698,10 @@ component Composer inherits Rectangle {
     property <length> bar: Metrics.phone ? 40px : 42px;
     property <length> inset-y: 8px;
     in property <bool> keyboard-visible;
-    property <length> quote: Pick.reply == "" ? 0px : 50px;
+    property <length> quote: Pick.reply == "" && Pick.edit-key == "" ? 0px : 50px;
+    // "Изменить" in the message menu: load that message's text for editing.
+    property <string> edit-key: Pick.edit-key;
+    changed edit-key => { if self.edit-key != "" { root.draft = Pick.edit-text; input.focus(); } }
     property <float> join: root.draft != "" ? 1 : 0;
     animate join { duration: 155ms; easing: ease-out; }
     property <length> extension: (root.bar + 6px) * root.join;
@@ -617,19 +818,23 @@ component Composer inherits Rectangle {
             x: 0px; y: root.quote; height: parent.height - root.quote; width: parent.width - root.extension - 45px;
             clicked => { input.focus(); }
         }
-        if Pick.reply != "": Rectangle {
+        if Pick.reply != "" || Pick.edit-key != "": Rectangle {
             x: 15px; y: 9px; width: parent.width - 20px; height: 40px;
+            property <bool> editing: Pick.edit-key != "";
             Rectangle { x: 0px; width: 3px; border-radius: 1.5px; background: Palette.accent; }
             Text { x: 10px; y: 0px; width: parent.width - 54px; height: 20px;
-                text: "В ответ " + Pick.reply-author; font-size: 15px; font-weight: 700;
+                text: parent.editing ? "Изменение" : "В ответ " + Pick.reply-author; font-size: 15px; font-weight: 700;
                 color: Palette.accent; overflow: elide; wrap: no-wrap; }
             Text { x: 10px; y: 20px; width: parent.width - 54px; height: 20px;
-                text: Pick.snippet; font-size: 15px; color: #ffffffe0; overflow: elide; wrap: no-wrap; }
+                text: parent.editing ? Pick.edit-text : Pick.snippet; font-size: 15px; color: #ffffffe0; overflow: elide; wrap: no-wrap; }
             Rectangle {
                 x: parent.width - self.width; width: 42px;
                 Text { text: "×"; font-size: 24px; color: Palette.secondary;
                     horizontal-alignment: center; vertical-alignment: center; }
-                TouchArea { clicked => { Pick.reply=""; Pick.snippet=""; Pick.reply-author=""; } }
+                TouchArea { clicked => {
+                    if Pick.edit-key != "" { Pick.edit-key=""; Pick.edit-text=""; root.draft=""; }
+                    Pick.reply=""; Pick.snippet=""; Pick.reply-author="";
+                } }
             }
         }
         sticker-hit := TouchArea {
@@ -988,6 +1193,14 @@ export component Conversation inherits Rectangle {
         hint(text) => { root.notice = text; dismiss.restart(); }
     }
     dismiss := Timer { interval: 2000ms; running: false; triggered => { root.notice = ""; self.stop(); } }
+    if Pick.menu >= 0 && Pick.menu < root.count && root.live: MessageMenu {
+        msg: root.items[Pick.menu];
+        face: self.msg.outgoing ? root.my-photo : self.msg.portrait.width > 0 ? self.msg.portrait : root.group-chat ? self.msg.portrait : root.photo;
+        letter: self.msg.outgoing ? root.my-letter : self.msg.letter != "" ? self.msg.letter : root.initials;
+        compact: root.compact; group-chat: root.group-chat; text-offset: root.text-offset;
+        top-limit: root.status-inset + 64px;
+        bottom-limit: root.height - root.navigation-inset - 16px;
+    }
     if root.notice != "": Rectangle {
         width: min(parent.width - 24px, 320px);
         y: compose.y - 54px; height: 42px;

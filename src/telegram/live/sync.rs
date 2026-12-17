@@ -398,6 +398,32 @@ impl Inbox {
             json!({"@type":"deleteMessages","chat_id":chat,"message_ids":ids,"revoke":false,"@extra":"manage"})
         })
     }
+    /// Pin, edit or react to one loaded message of the open chat.
+    pub(super) fn message_request(&self, h: i32, id: i64, op: &super::MessageOp) -> Option<Value> {
+        let chat = self.handles.resolve(h)?;
+        if self.selected != Some(chat) || id <= 0 {
+            return None;
+        }
+        let message = self.messages.iter().find(|m| m.id == id)?;
+        Some(match op {
+            super::MessageOp::Pin => json!({"@type":"pinChatMessage","chat_id":chat,"message_id":id,
+                "disable_notification":false,"only_for_self":false,"@extra":"manage"}),
+            super::MessageOp::Edit(text) => {
+                if !message.outgoing || text.trim().is_empty() || text.chars().count() > 4096 {
+                    return None;
+                }
+                json!({"@type":"editMessageText","chat_id":chat,"message_id":id,"@extra":"manage",
+                    "input_message_content":{"@type":"inputMessageText","text":{"@type":"formattedText","text":text,"entities":[]}}})
+            }
+            super::MessageOp::React(emoji) => {
+                if emoji.is_empty() || emoji.chars().count() > 8 {
+                    return None;
+                }
+                json!({"@type":"addMessageReaction","chat_id":chat,"message_id":id,"@extra":"manage",
+                    "reaction_type":{"@type":"reactionTypeEmoji","emoji":emoji},"is_big":false,"update_recent_reactions":true})
+            }
+        })
+    }
     pub fn send_request(&self, h: i32, text: &str) -> Option<Value> {
         let id = self.handles.resolve(h)?;
         if Some(id) != self.selected || text.trim().is_empty() || text.chars().count() > 4096 {

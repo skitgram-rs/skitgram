@@ -860,6 +860,15 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
             return false;
         }
         let pick = ui.global::<Pick>();
+        // A message picked with "Изменить" is replaced instead of sending a new one.
+        if let Ok(id) = pick.get_edit_key().parse::<i64>() {
+            let ok = pipe.borrow().send(Command::Message(h, id, MessageOp::Edit(s)));
+            if ok {
+                pick.set_edit_key("".into());
+                pick.set_edit_text("".into());
+            }
+            return ok;
+        }
         let ok = pipe
             .borrow()
             .send(Command::Send(h, s, pick.get_reply().parse().ok()));
@@ -1299,6 +1308,11 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
         ui.invoke_dismiss_input();
         let g = ui.global::<Telegram>();
         let pick = ui.global::<Pick>();
+        // System back first closes an open message menu.
+        if pick.get_menu() >= 0 {
+            pick.invoke_close_menu();
+            return;
+        }
         let v = ui.global::<crate::Vault>();
         if g.get_peer_open() || g.get_tab() == 3 || g.get_tab() == 2 {
             if v.get_panel() != 0 {

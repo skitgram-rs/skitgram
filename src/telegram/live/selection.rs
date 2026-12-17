@@ -94,7 +94,13 @@ pub(super) fn bind(ui: &MainWindow, pipe: Rc<RefCell<Channel>>) {
         let g = ui.global::<Telegram>();
         let pick = ui.global::<Pick>();
         let model = g.get_messages();
-        let rows = selected(&model);
+        // The message menu acts on the one message it was opened for.
+        let menu_key = pick.get_menu_key();
+        let rows = if menu_key.is_empty() {
+            selected(&model)
+        } else {
+            model.iter().filter(|m| m.key == menu_key).collect()
+        };
         let text = || {
             rows.iter()
                 .map(|m| {
@@ -133,6 +139,38 @@ pub(super) fn bind(ui: &MainWindow, pipe: Rc<RefCell<Channel>>) {
                 } else {
                     s.split_whitespace().collect::<Vec<_>>().join(" ").into()
                 });
+            }
+            "edit" if rows.len() == 1 && rows[0].outgoing => {
+                let s = text();
+                if s.is_empty() {
+                    return Default::default();
+                }
+                pick.set_reply("".into());
+                pick.set_edit_text(s.into());
+                pick.set_edit_key(rows[0].key.clone());
+            }
+            "pin" if rows.len() == 1 => {
+                let Ok(id) = rows[0].key.parse::<i64>() else {
+                    return Default::default();
+                };
+                if !pipe.borrow().send(Command::Message(g.get_selected(), id, MessageOp::Pin)) {
+                    g.set_notice("Клиент занят".into());
+                    return Default::default();
+                }
+                g.set_notice("Сообщение закреплено".into());
+            }
+            react if react.starts_with("react:") && rows.len() == 1 => {
+                let Ok(id) = rows[0].key.parse::<i64>() else {
+                    return Default::default();
+                };
+                let emoji = react["react:".len()..].to_string();
+                if !pipe
+                    .borrow()
+                    .send(Command::Message(g.get_selected(), id, MessageOp::React(emoji)))
+                {
+                    g.set_notice("Клиент занят".into());
+                    return Default::default();
+                }
             }
             "delete" | "forward" if !rows.is_empty() => {
                 let dest = if action == "forward" {

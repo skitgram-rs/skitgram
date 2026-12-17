@@ -27,6 +27,8 @@ export global Telegram {
     callback toggle-read;
     in-out property <bool> legacy;
     in-out property <bool> editing;
+    // Set by "Изм." in someone else's profile: the own profile opens straight into the editor.
+    in-out property <bool> edit-request;
     in-out property <bool> saving;
     in-out property <bool> profile-ready;
     in-out property <bool> chat-edit;
@@ -702,7 +704,7 @@ component AccountPane inherits Rectangle {
         if Telegram.section >= 0: Details { sidebar: root.compact ? 0px : root.master; }
         if Telegram.section < 0: ProfilePage {
             top:root.top;bottom:root.bottom;
-            account <=> Telegram.account; editing <=> Telegram.editing; photo: Telegram.my-photo; phone: Telegram.phone;
+            account <=> Telegram.account; editing <=> Telegram.editing; edit-request <=> Telegram.edit-request; photo: Telegram.my-photo; phone: Telegram.phone;
             live: true; loaded: Telegram.profile-ready; saving: Telegram.saving; initials: Telegram.letter;
             bottom-inset: self.overview ? Metrics.toolbar-height + Metrics.toolbar-gap + 12px : 16px;
             overview: root.compact && root.overview;
@@ -913,6 +915,7 @@ export component TelegramPage inherits Rectangle {
                 top:parent.top;bottom:parent.bottom;owner:Telegram.selected;title:Telegram.title;photo:Telegram.photo;initials:Telegram.initials;
                 subtitle:Telegram.subtitle;phone:Vault.phone;handle:Vault.handle;bio:Vault.bio;birthday:Vault.birthday;
                 back=>{Telegram.back();}
+                edit=>{Telegram.back();Telegram.navigate(3);Telegram.edit-request=true;}
                 call=>{Telegram.back();Telegram.directory-action("new",0);}
             }
             if Telegram.group-chat: ChatScroll {

@@ -85,6 +85,15 @@ export component ProfilePage inherits Rectangle {
     in property <bool> show-back: true;
     in property <color> marker;
     in-out property <bool> editing;
+    in-out property <bool> edit-request;
+    changed edit-request => { root.take-edit-request(); }
+    changed loaded => { root.take-edit-request(); }
+    function take-edit-request() {
+        if root.edit-request && root.loaded && !root.saving {
+            root.edit-request = false;
+            root.edit();
+        }
+    }
     in property <string> initials;
     callback select(int);
     callback back;
@@ -104,7 +113,7 @@ export component ProfilePage inherits Rectangle {
     property <bool> gifts;
     background: Palette.canvas;
     clip: !root.live || root.editing || root.overview;
-    init => { if root.editing { root.load-draft(); } }
+    init => { if root.editing { root.load-draft(); } root.take-edit-request(); }
     function load-draft() {
         root.draft-first = root.account.first;
         root.draft-last = root.account.last;
@@ -263,6 +272,7 @@ export component ProfilePage inherits Rectangle {
                 if !root.live: Rectangle {
                     height: 46px;
                     Segments {
+                        matte: true;
                         width: min(334px, parent.width); height: parent.height;
                         marker: root.marker;
                         selected: root.gifts ? 1 : 0;
