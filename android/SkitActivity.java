@@ -28,15 +28,20 @@ public final class SkitActivity extends NativeActivity {
         if (!focused) return;
         android.view.Display display = getWindowManager().getDefaultDisplay();
         android.view.Display.Mode current = display.getMode();
-        float rate = current.getRefreshRate();
+        android.view.Display.Mode best = current;
         for (android.view.Display.Mode mode : display.getSupportedModes()) {
             if (mode.getPhysicalWidth() == current.getPhysicalWidth()
-                    && mode.getPhysicalHeight() == current.getPhysicalHeight())
-                rate = Math.max(rate, mode.getRefreshRate());
+                    && mode.getPhysicalHeight() == current.getPhysicalHeight()
+                    && mode.getRefreshRate() > best.getRefreshRate())
+                best = mode;
         }
+        // Ask for the fastest mode by id as well as by rate: many phones keep
+        // apps at 60 Hz unless the window names the 120 Hz mode itself.
         android.view.WindowManager.LayoutParams params = getWindow().getAttributes();
-        if (params.preferredRefreshRate != rate) {
-            params.preferredRefreshRate = rate;
+        if (params.preferredRefreshRate != best.getRefreshRate()
+                || params.preferredDisplayModeId != best.getModeId()) {
+            params.preferredRefreshRate = best.getRefreshRate();
+            params.preferredDisplayModeId = best.getModeId();
             getWindow().setAttributes(params);
         }
     }

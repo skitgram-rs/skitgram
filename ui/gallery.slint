@@ -4,6 +4,11 @@ import { GlassSurface, BackButton, Palette, Metrics, Graphics, ContinuousFill, S
 
 export struct Tile { date:int, sender:string, portrait:image, key:string, sid:int, pic:image, title:string, albums:string, hidden:bool, video:bool }
 export struct Album { key:string, title:string }
+// One row of the files, music, voice, links or groups shelf of a profile.
+export struct Entry { key:string, title:string, detail:string, pic:image, pic-key:string, chat:string }
+// A profile shelf that has something in it: 0 Медиа, 1 Файлы, 2 Музыка,
+// 3 Голосовые, 4 Ссылки, 5 GIF, 6 Группы.
+export struct Shelf { kind:int, label:string, count:int }
 export global Vault {
     in-out property <int> epoch;
     in-out property <bool> has-user;
@@ -49,6 +54,16 @@ export global Vault {
     in-out property <bool> more-stories;
     in-out property <bool> more-gifts;
     in-out property <bool> more-archive;
+    // First page of each grid answered (or failed); placeholders until then.
+    in-out property <bool> loaded-stories;
+    in-out property <bool> loaded-archive;
+    in-out property <bool> loaded-gifts;
+    in-out property <[Shelf]> shelves;
+    in-out property <[Tile]> media;
+    in-out property <[Entry]> entries;
+    in-out property <int> shelf: -1;
+    in-out property <bool> loaded-media;
+    in-out property <bool> more-media;
     in-out property <bool> large;
     in-out property <int> panel;
     callback request(string,string);
@@ -82,6 +97,67 @@ component Line inherits VerticalLayout {
     Text { text:root.value; color:root.link && (!Vault.premium || Vault.themed) ? Palette.accent : white; font-size:18px; wrap:word-wrap; }
     Rectangle { height: 13px; }
 }
+// Profile grid of stories, gifts or archive. While the first page is on its
+// way it shows six softly pulsing placeholder tiles.
+component TileGrid inherits Rectangle {
+    in property <[Tile]> rows;
+    in property <length> side;
+    in property <color> card;
+    in property <bool> gift;
+    in property <bool> loading;
+    callback open(int);
+    property <bool> waiting: root.loading && root.rows.length == 0;
+    property <float> pulse: root.waiting && root.visible ? 0.55 + 0.25 * sin(animation-tick() / 1ms * 0.3deg) : 1;
+    height: root.waiting ? 2 * (root.side + 8px) : ceil(root.rows.length/3)*(root.side + 8px);
+    if root.waiting: Rectangle {
+        for k in 6: Rectangle {
+            width:root.side;height:root.side;x:mod(k,3)*(self.width + 8px);y:floor(k/3)*(self.height + 8px);
+            background:root.card;border-radius:14px;opacity:root.pulse;
+        }
+    }
+    for tile[i] in root.rows: Rectangle {
+        width:root.side;height:root.side;x:mod(i,3)*(self.width + 8px);y:floor(i/3)*(self.height + 8px);
+        background:root.card;border-radius:14px;clip:true;border-width:1px;border-color:#ffffff14;
+        if tile.pic.width>0: Image {width:parent.width * (root.gift ? 0.83 : 1);height:self.width;source:tile.pic;image-fit:root.gift ? contain : cover;}
+        // A picture still on its way: a quiet tile instead of "…".
+        if tile.pic.width==0 && tile.title=="": Rectangle {background:@linear-gradient(135deg,#ffffff10 0%,#ffffff05 100%);}
+        if tile.pic.width==0 && tile.title!="": Text {text:tile.title;font-size:21px;color:white;overflow:elide;horizontal-alignment:center;vertical-alignment:center;}
+        if tile.portrait.width>0: Image { x:5px;y:5px;width:21px;height:21px;source:tile.portrait; }
+        if tile.video || tile.hidden: Text {y:parent.height - 21px;x:6px;text:tile.video ? "Видео" : "Скрыт";color:white;font-size:12px;}
+        TouchArea {clicked=>{root.open(i);}}
+    }
+}
+
+// Rows of a list shelf. Until the first page comes it shows three softly
+// pulsing placeholder rows.
+component EntryList inherits Rectangle {
+    in property <int> kind;
+    in property <color> card;
+    in property <bool> loading;
+    callback open(string);
+    property <bool> waiting: root.loading && Vault.entries.length == 0;
+    property <float> pulse: root.waiting && root.visible ? 0.55 + 0.25 * sin(animation-tick() / 1ms * 0.3deg) : 1;
+    property <image> glyph: root.kind == 1 ? @image-url("icons/folder.svg") : root.kind == 2 ? @image-url("icons/media-play.svg")
+        : root.kind == 3 ? @image-url("icons/microphone.svg") : root.kind == 4 ? @image-url("icons/clip.svg") : @image-url("icons/people.svg");
+    height: (root.waiting ? 3 : Vault.entries.length) * 64px;
+    if root.height > 0px: ContinuousFill {fill:root.card;opacity:root.pulse;}
+    if !root.waiting: Rectangle {
+        for e[i] in Vault.entries: Rectangle {
+            y:i * 64px;height:64px;
+            if i > 0: Rectangle {x:68px;y:0px;width:parent.width - 68px;height:max(1phx,0.65px);background:#ffffff1c;}
+            Rectangle {
+                x:14px;y:11px;width:42px;height:42px;border-radius:13px;clip:true;
+                background:@linear-gradient(150deg,#5a8dee,#3a5fc4);
+                if e.pic.width > 0: Image {width:parent.width;height:parent.height;source:e.pic;image-fit:cover;}
+                if e.pic.width == 0: Image {width:22px;height:22px;source:root.glyph;colorize:white;}
+            }
+            Text {x:68px;y:12px;width:parent.width - 82px;text:e.title;color:white;font-size:16px;font-weight:600;overflow:elide;}
+            Text {x:68px;y:35px;width:parent.width - 82px;text:e.detail;color:#ffffff99;font-size:13px;overflow:elide;}
+            if e.chat != "": TouchArea {clicked=>{root.open(e.chat);}}
+        }
+    }
+}
+
 export component GalleryPage inherits Rectangle {
     in property <length> top;
     in property <length> bottom;
@@ -126,8 +202,17 @@ export component GalleryPage inherits Rectangle {
     property <bool> compact: scroll.viewport-y < -150px;
     property <bool> sticky: scroll.viewport-y + tabs.y + content.y <= root.top + 68px;
     property <color> card: Vault.premium && !Vault.themed ? #07142648 : Palette.group;
-    property <[Tile]> rows: tab == 1 ? (reverse ? Vault.subset(Vault.gifts,"reverse") : Vault.gifts) : tab == 2 ? Vault.archive : album > 0 ? Vault.subset(Vault.stories,Vault.albums[album - 1].key) : Vault.stories;
+    property <[Tile]> rows: tab >= 10 ? Vault.media : tab == 1 ? (reverse ? Vault.subset(Vault.gifts,"reverse") : Vault.gifts) : tab == 2 ? Vault.archive : album > 0 ? Vault.subset(Vault.stories,Vault.albums[album - 1].key) : Vault.stories;
     property <length> side: (content.width - 16px)/3;
+    property <bool> grid-shelf: root.tab == 10 || root.tab == 15;
+    property <bool> loading: root.tab>=10 ? !Vault.loaded-media : root.tab==1 ? !Vault.loaded-gifts : root.tab==2 ? !Vault.loaded-archive : !Vault.loaded-stories;
+    // Load the next page by itself once less than two screens are left below,
+    // so the whole list shows without a "Показать ещё" button.
+    property <bool> has-more: root.tab>=10 ? Vault.more-media : root.tab==1 ? Vault.more-gifts : root.tab==2 ? Vault.more-archive : Vault.more-stories;
+    property <length> below: content.preferred-height + scroll.viewport-y - scroll.height;
+    property <string> more-key: root.has-more && root.below < 2 * scroll.height
+        ? root.tab + ":" + (root.tab>=10 ? Vault.media.length + Vault.entries.length : root.tab==1 ? Vault.gifts.length : root.tab==2 ? Vault.archive.length : Vault.stories.length) : "";
+    changed more-key => { if root.more-key != "" { Vault.request("more",root.tab>=10 ? "m:" + (root.tab - 10) : root.tab==1 ? "gifts" : root.tab==2 ? "archive" : "stories"); } }
     property <string> count: Vault.gift-count + (mod(Vault.gift-count,100) >= 11 && mod(Vault.gift-count,100) <= 14 ? " подарков" : mod(Vault.gift-count,10)==1 ? " подарок" : mod(Vault.gift-count,10)>=2 && mod(Vault.gift-count,10)<=4 ? " подарка" : " подарков");
     property <string> status: root.subtitle != "" ? root.subtitle : Vault.status=="" ? "…" : Vault.status;
     init => { Vault.owner=root.owner; Vault.request("open",""); }
@@ -135,6 +220,11 @@ export component GalleryPage inherits Rectangle {
     function move(step:int) { if step>0 && root.index>=Vault.photos.length - 3 && Vault.more-photos {Vault.request("more","photos");}root.index=clamp(root.index + step,0,max(0,Vault.photos.length - 1)); }
     function choose(i:int) {
         if i==2 && Vault.archive.length==0 { Vault.request("archive",""); }
+        if i>=10 && i!=root.tab {
+            // A new shelf starts empty; a late page of the old one is dropped.
+            Vault.media=[];Vault.entries=[];Vault.loaded-media=false;Vault.more-media=false;
+            Vault.shelf=i - 10;Vault.request("media",i - 10);
+        }
         root.tab=i; Vault.error="";
         if root.sticky { scroll.viewport-y=root.top + 68px - tabs.y - content.y; }
     }
@@ -249,6 +339,28 @@ export component GalleryPage inherits Rectangle {
                 }
             }
             tabs := Rectangle {height:48px;}
+            // Shelves with something in them, four to a row; empty ones get no tab.
+            if Vault.shelves.length > 0: Rectangle {
+                property <int> columns: min(4,Vault.shelves.length);
+                property <length> chip: (self.width - (self.columns - 1) * 6px) / self.columns;
+                height:ceil(Vault.shelves.length / 4) * 40px - 6px;
+                for shelf[i] in Vault.shelves: GlassSurface {
+                    matte:true;x:mod(i,4) * (parent.chip + 6px);y:floor(i / 4) * 40px;width:parent.chip;height:34px;
+                    engaged:chip-area.pressed;
+                    // The open shelf reads as a lit chip, like the selected segment.
+                    Rectangle {
+                        border-radius:self.height / 2;border-width:1px;border-color:#ffffff30;
+                        background:#ffffff26;opacity:root.tab == 10 + shelf.kind ? 1 : 0;
+                        animate opacity {duration:150ms;}
+                    }
+                    HorizontalLayout {
+                        alignment:center;spacing:5px;padding-left:8px;padding-right:8px;
+                        Text {text:shelf.label;color:white;font-size:14px;font-weight:600;vertical-alignment:center;overflow:elide;}
+                        Text {text:shelf.count;color:#ffffff88;font-size:12px;vertical-alignment:center;}
+                    }
+                    chip-area := TouchArea {clicked=>{root.choose(10 + shelf.kind);}}
+                }
+            }
             if root.tab==0: HorizontalLayout {
                 height:36px;spacing:6px;
                 Button {matte:true;height:35px;width:root.mine ? (content.width - 6px)/2 : content.width;label:root.album==0 ? "Все истории" : Vault.albums[root.album - 1].title;
@@ -257,22 +369,37 @@ export component GalleryPage inherits Rectangle {
                 if root.mine: Button {matte:true;height:35px;width:(content.width - 6px)/2;label:"+ Альбом";tap=>{root.selected="";root.draft="";if Vault.archive.length==0 {Vault.request("archive","");}Vault.panel=4;}}
             }
             if Vault.error!="": Text {text:Vault.error;color:#ffad86;horizontal-alignment:center;wrap:word-wrap;}
+            // One grid per tab stays alive: switching tabs only flips which
+            // is drawn, so no tile or picture is rebuilt on the switch.
             grid := Rectangle {
-                height:ceil(root.rows.length/3)*(root.side + 8px);
-                for tile[i] in root.rows: Rectangle {
-                    width:root.side;height:root.side;x:mod(i,3)*(self.width + 8px);y:floor(i/3)*(self.height + 8px);
-                    background:root.card;border-radius:14px;clip:true;border-width:1px;border-color:#ffffff14;
-                    if tile.pic.width>0: Image {width:parent.width * (root.tab==1 ? 0.83 : 1);height:self.width;source:tile.pic;image-fit:root.tab==1 ? contain : cover;}
-                    if tile.pic.width==0: Text {text:tile.title=="" ? "…" : tile.title;font-size:21px;color:white;overflow:elide;horizontal-alignment:center;vertical-alignment:center;}
-                    if tile.portrait.width>0: Image { x:5px;y:5px;width:21px;height:21px;source:tile.portrait; }
-                    if tile.video || tile.hidden: Text {y:parent.height - 21px;x:6px;text:tile.video ? "Видео" : "Скрыт";color:white;font-size:12px;}
-                    TouchArea {clicked=>{root.viewing=i;Vault.panel=1;}}
+                height:root.tab>=10 ? (root.grid-shelf ? media-grid.height : entry-list.height) : root.tab==1 ? gift-grid.height : root.tab==2 ? archive-grid.height : story-grid.height;
+                story-grid := TileGrid {
+                    visible:root.tab==0;rows:root.album > 0 ? Vault.subset(Vault.stories,Vault.albums[root.album - 1].key) : Vault.stories;
+                    side:root.side;card:root.card;loading:!Vault.loaded-stories;
+                    open(i)=>{root.viewing=i;Vault.panel=1;}
+                }
+                gift-grid := TileGrid {
+                    visible:root.tab==1;rows:root.reverse ? Vault.subset(Vault.gifts,"reverse") : Vault.gifts;gift:true;
+                    side:root.side;card:root.card;loading:!Vault.loaded-gifts;
+                    open(i)=>{root.viewing=i;Vault.panel=1;}
+                }
+                archive-grid := TileGrid {
+                    visible:root.tab==2;rows:Vault.archive;
+                    side:root.side;card:root.card;loading:!Vault.loaded-archive;
+                    open(i)=>{root.viewing=i;Vault.panel=1;}
+                }
+                media-grid := TileGrid {
+                    visible:root.tab>=10 && root.grid-shelf;rows:Vault.media;
+                    side:root.side;card:root.card;loading:!Vault.loaded-media;
+                    open(i)=>{root.viewing=i;Vault.panel=1;}
+                }
+                entry-list := EntryList {
+                    visible:root.tab>=10 && !root.grid-shelf;kind:root.tab - 10;
+                    card:root.card;loading:!Vault.loaded-media;
+                    open(chat)=>{Vault.request("chat",chat);}
                 }
             }
-            if root.rows.length==0: Text {text:root.tab==1 ? "Нет подарков" : "Нет историй";color:#ffffffaa;horizontal-alignment:center;height:56px;}
-            if root.tab==1 ? Vault.more-gifts : root.tab==2 ? Vault.more-archive : Vault.more-stories: Button {
-                width:content.width;label:"Показать ещё";tap=>{Vault.request("more",root.tab==1 ? "gifts" : root.tab==2 ? "archive" : "stories");}
-            }
+            if root.tab<10 && root.rows.length==0 && !root.loading: Text {text:root.tab==1 ? "Нет подарков" : "Нет историй";color:#ffffffaa;horizontal-alignment:center;height:56px;}
             if root.tab==1 && root.rows.length>0: Text {text:"Нажмите на подарок, чтобы рассмотреть его поближе.";color:#ffffffaa;wrap:word-wrap;horizontal-alignment:center;font-size:14px;}
         }
         // Keep the sticky selector inside the Flickable so the profile owns
@@ -287,7 +414,7 @@ export component GalleryPage inherits Rectangle {
             x:content.x;width:content.width;height:46px;
             first-share:root.mine ? 0.35 : 0.43;
             last-share:root.mine ? 0.22 : 0;
-            selected:root.tab;
+            selected:root.tab < 3 ? root.tab : -1;
             choose(i)=>{ root.choose(i); }
             for name[i] in ["Публикации","Подарки","Архив"]: Rectangle {
                 visible:root.mine || i<2;x:3px + (i==0 ? 0px : i==1 ? parent.first : parent.first + parent.second);

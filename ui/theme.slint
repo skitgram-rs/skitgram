@@ -309,7 +309,10 @@ export component Segments inherits GlassSurface {
         border-radius: self.height / 2;
         border-color: Glass.contour;
         background: root.matte ? #131316 : Graphics.frosted ? #0a0a0cb0 : #0c0c0ede;
+        // -1 selects nothing here, as when a profile shelf below is open.
+        opacity: root.selected < 0 ? 0 : 1;
         animate x, width { duration: 215ms; easing: cubic-bezier(0.28,0.08,0.25,1); }
+        animate opacity { duration: 150ms; }
     }
     @children
     hit := TouchArea {

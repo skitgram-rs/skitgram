@@ -50,7 +50,7 @@ fn main() {
     g.set_ready(true);
     g.set_tab(0);
     g.set_read_enabled(false);
-    let _feed = lab::showcase(&ui);
+    let feed = Rc::new(std::cell::RefCell::new(lab::showcase(&ui)));
     if std::env::var_os("SHOT_LIST").is_some() {
         g.set_selected(0);
     }
@@ -152,6 +152,53 @@ fn main() {
                 16
             ])));
             v.set_stories(slint::ModelRc::new(slint::VecModel::from(vec![tile; 18])));
+            v.set_loaded_stories(true);
+            v.set_loaded_gifts(true);
+            v.set_loaded_archive(true);
+            use skitgram_core::Shelf;
+            let shelf = |kind: i32, label: &str, count: i32| Shelf {
+                kind,
+                label: label.into(),
+                count,
+            };
+            v.set_shelves(slint::ModelRc::new(slint::VecModel::from(vec![
+                shelf(0, "Медиа", 128),
+                shelf(1, "Файлы", 7),
+                shelf(2, "Музыка", 3),
+                shelf(3, "Голосовые", 24),
+                shelf(4, "Ссылки", 15),
+                shelf(6, "Группы", 2),
+            ])));
+        }
+        // SHOT_SHELF=1: fill the open shelf at step 90, after a SHOT_TAP on its chip.
+        if n == 90 && std::env::var_os("SHOT_SHELF").is_some() {
+            use skitgram_core::{Entry, Tile, Vault};
+            let v = ui.global::<Vault>();
+            let heart =
+                slint::Image::load_from_path(std::path::Path::new("ui/icons/heart.svg")).unwrap();
+            v.set_media(slint::ModelRc::new(slint::VecModel::from(vec![
+                Tile {
+                    pic: heart,
+                    ..Default::default()
+                };
+                9
+            ])));
+            let row = |t: &str, d: &str| Entry {
+                key: t.into(),
+                title: t.into(),
+                detail: d.into(),
+                ..Default::default()
+            };
+            v.set_entries(slint::ModelRc::new(slint::VecModel::from(vec![
+                row("report-2026.pdf", "1.4 МБ · 12.12.2026"),
+                row("Схема проекта.png", "820 КБ · 03.12.2026"),
+                row("notes.txt", "4 КБ · 28.11.2026"),
+            ])));
+            v.set_loaded_media(true);
+        }
+        // SHOT_ARRIVE=1: an own message arrives at step 60, as after Send.
+        if n == 60 && std::env::var_os("SHOT_ARRIVE").is_some() {
+            feed.borrow_mut().arrive(&ui, "Новое сообщение после отправки");
         }
         if n == 60 {
             if let Some(tab) = switch {

@@ -757,7 +757,11 @@ export component TelegramPage inherits Rectangle {
     // pointer down, and mount the incoming page only once it has visible pixels.
     property <bool> preparing;
     property <bool> warming: root.preparing && Metrics.mobile && root.compact && !root.hide-toolbar;
-    property <bool> cache-page: (root.paging || root.warming) && (root.width / 1phx)*(root.height / 1phx) <= 4200000;
+    property <bool> small-page: (root.width / 1phx)*(root.height / 1phx) <= 4200000;
+    property <bool> cache-page: (root.paging || root.warming) && root.small-page;
+    // While a chat slides in or out, the list only moves and scales: keep it
+    // as one cached layer instead of drawing every row and its glass per frame.
+    property <bool> pushing: root.compact && root.push > 0.001 && root.push < 0.999;
     pure function show-page(tab:int) -> bool {
         return root.leaving == tab || (Telegram.tab == tab && (!root.paging || (1 - abs(root.lag))*root.width >= 0.5phx));
     }
@@ -797,7 +801,7 @@ export component TelegramPage inherits Rectangle {
             status-inset: root.status-inset;
             x: root.page-x(0) + root.push * root.master * (root.departing ? 0.08 : -0.22);
             y: -root.status-inset; width: root.master;
-            cache-rendering-hint: root.cache-page && self.visible;
+            cache-rendering-hint: (root.cache-page || (root.pushing && root.small-page)) && self.visible;
             transform-scale-x: 100% - root.push * 6%;
             transform-scale-y: self.transform-scale-x;
             opacity: Metrics.mobile ? 1 : 1 - root.push * 0.42;

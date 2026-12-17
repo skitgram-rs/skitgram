@@ -222,6 +222,7 @@ impl AndroidWindowAdapter {
             PollEvent::Main(MainEvent::InputAvailable) => self.process_inputs()?,
             PollEvent::Main(MainEvent::InitWindow { .. }) => {
                 if let Some(w) = self.app.native_window() {
+                    request_fast_frames(w.ptr().as_ptr().cast());
                     let size = PhysicalSize { width: w.width() as u32, height: w.height() as u32 };
 
                     let scale_factor =
@@ -986,3 +987,24 @@ impl raw_window_handle::HasDisplayHandle for DummyDisplayHandle {
         Ok(raw_window_handle::DisplayHandle::android())
     }
 }
+
+/// Tell the compositor this surface animates at up to 120 frames per second.
+/// Android 11+ then keeps a 90/120 Hz panel at its high rate for the app.
+/// Looked up at run time: the call is missing before API 30 (minSdk is 26).
+#[cfg(target_pointer_width = "64")]
+fn request_fast_frames(window: *mut std::ffi::c_void) {
+    use std::ffi::{c_char, c_void};
+    type SetFrameRate = unsafe extern "C" fn(*mut c_void, f32, i8) -> i32;
+    unsafe extern "C" {
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    }
+    // RTLD_DEFAULT is a null handle on 64-bit Android.
+    let f = unsafe { dlsym(std::ptr::null_mut(), c"ANativeWindow_setFrameRate".as_ptr()) };
+    if !f.is_null() {
+        let f: SetFrameRate = unsafe { std::mem::transmute(f) };
+        // 0 = ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT.
+        unsafe { f(window, 120.0, 0) };
+    }
+}
+#[cfg(not(target_pointer_width = "64"))]
+fn request_fast_frames(_: *mut std::ffi::c_void) {}

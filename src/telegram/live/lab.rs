@@ -64,6 +64,20 @@ impl Feed {
             g.set_messages(ModelRc::new(VecModel::from(recent)));
         }
     }
+    /// An own text message lands at the end, as after Send.
+    pub fn arrive(&mut self, ui: &MainWindow, text: &str) {
+        let id = self.inbox.messages.len() as i64 + 1;
+        let item = message(
+            &json!({"id":id,"chat_id":1,"sender_id":{"user_id":1},
+              "is_outgoing":true,"date":1700000000+id,
+              "content":{"@type":"messageText","text":{"text":text}}}),
+            1,
+            &self.inbox.names,
+        )
+        .unwrap();
+        self.inbox.messages.push(item);
+        self.publish(ui);
+    }
     pub fn publish(&mut self, ui: &MainWindow) {
         self.inbox.history_dirty = true;
         self.inbox.flush(&|update| display(ui, update));

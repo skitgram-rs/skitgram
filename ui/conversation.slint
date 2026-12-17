@@ -193,7 +193,9 @@ export component Bubble inherits Rectangle {
     property <length> maximum: min(self.width - root.inset - 12px, self.width * 0.83, root.compact ? 510px : 560px);
     property <duration> born;
     property <bool> entering;
-    init=>{if root.live && Timeline.active {Timeline.measure(root.idx,root.msg.key,root.height,root.width);} if HistoryProbe.active && root.live { HistoryProbe.created(); } if root.msg.arriving {root.born=animation-tick();root.entering=true;}}
+    // A new message at the end: the list slides up by its height instead of jumping.
+    callback arrived(length);
+    init=>{if root.live && Timeline.active {Timeline.measure(root.idx,root.msg.key,root.height,root.width);} if HistoryProbe.active && root.live { HistoryProbe.created(); } if root.msg.arriving {root.born=animation-tick();root.entering=true;root.arrived(root.height);}}
     Timer {running:root.entering;interval:270ms;triggered=>{root.entering=false;}}
     property <float> remaining:root.entering ? clamp(1 - (animation-tick() - root.born)/245ms,0,1) : 0;
     property <float> phase:1 - root.remaining*root.remaining;
@@ -316,7 +318,7 @@ export component Bubble inherits Rectangle {
         width: root.file-card ? min(root.maximum,root.msg.kind==5 ? (Metrics.phone ? 246px : 342px) : 292px) : min(root.maximum, max(root.reply ? 260px : 0px, root.named ? name.preferred-width + 24px : 0px,
             natural.preferred-width + root.stamp-width + 30px));
         x: root.right ? parent.width - root.inset - self.width : root.inset;
-        y: parent.height - self.height + (root.mine ? 62px : 6px)*(1 - root.phase);
+        y: parent.height - self.height + (root.mine ? 26px : 6px)*(1 - root.phase);
         height: root.file-card ? body.y + (root.msg.kind==5 && root.msg.caption=="" ? 56px : 71px) + (root.msg.caption=="" ? 0px : file-caption.preferred-height + 6px) : body.y + body.preferred-height + 7px;
         background: root.fill;
         border-top-left-radius: !root.right && root.joins-before ? 7px : 18px;
@@ -1042,6 +1044,19 @@ export component Conversation inherits Rectangle {
         }
     }
     function bottom() { root.following = true; history.viewport-y = root.scroll-end; }
+    // Slide for messages that arrive while the list follows the end.
+    property <length> settle;
+    property <duration> settle-born;
+    property <bool> settling;
+    settle-timer := Timer { running: root.settling; interval: 300ms; triggered => { root.settling = false; root.settle = 0px; } }
+    property <float> settle-left: root.settling ? clamp(1 - (animation-tick() - root.settle-born) / 280ms, 0, 1) : 0;
+    function settle-from(h: length) {
+        if !root.live || !root.following || h <= 0px { return; }
+        root.settle = min(root.settle * root.settle-left * root.settle-left + h, history.height);
+        root.settle-born = animation-tick();
+        root.settling = true;
+        settle-timer.restart();
+    }
     init => { root.bottom(); }
     changed count => { if !root.live { root.bottom(); } }
 
@@ -1076,7 +1091,8 @@ export component Conversation inherits Rectangle {
             width: history.width;
             height: self.preferred-height;
             // Pin on the render pass, including intermediate Android inset frames.
-            y: (root.following ? history.height - history.viewport-y : max(history.height,history.content-height)) - self.height - root.safe-bottom;
+            y: (root.following ? history.height - history.viewport-y : max(history.height,history.content-height)) - self.height - root.safe-bottom
+                + root.settle * root.settle-left * root.settle-left;
             spacing: 0px;
             Rectangle {height:root.windowed ? Timeline.above : 0px;}
             for slot in (root.windowed ? Timeline.indices : Timeline.all(root.count)): Bubble {
@@ -1086,6 +1102,7 @@ export component Conversation inherits Rectangle {
                 changed sample => {
                     if root.windowed {Timeline.measure(self.i,self.entry.key,self.height,self.width);}
                 }
+                arrived(h) => { root.settle-from(h); }
                 width:history.width;
 
                 group-chat: !root.live || root.group-chat;

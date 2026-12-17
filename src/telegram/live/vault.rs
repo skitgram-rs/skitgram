@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Album, Tile, Vault};
+use crate::{Album, Entry, Shelf, Tile, Vault};
 pub(super) fn reset(v: &Vault) {
     CACHE.with_borrow_mut(|c| c.gallery_images.clear());
     v.set_epoch(v.get_epoch().wrapping_add(1));
@@ -42,6 +42,15 @@ pub(super) fn reset(v: &Vault) {
     v.set_more_gifts(false);
     v.set_more_stories(false);
     v.set_more_archive(false);
+    v.set_loaded_stories(false);
+    v.set_loaded_archive(false);
+    v.set_loaded_gifts(false);
+    v.set_shelves(Default::default());
+    v.set_media(Default::default());
+    v.set_entries(Default::default());
+    v.set_shelf(-1);
+    v.set_loaded_media(false);
+    v.set_more_media(false);
     v.set_error(Default::default());
 }
 pub(super) fn image(ui: &MainWindow, e: i32, id: i64, img: image::RgbaImage) {
@@ -71,8 +80,16 @@ pub(super) fn image(ui: &MainWindow, e: i32, id: i64, img: image::RgbaImage) {
         v.get_gifts(),
         v.get_archive(),
         v.get_stories(),
+        v.get_media(),
     ] {
         apply_image(&m, &key, &pic);
+    }
+    let entries = v.get_entries();
+    for (i, mut r) in entries.iter().enumerate() {
+        if r.pic_key == key {
+            r.pic = pic.clone();
+            entries.set_row_data(i, r);
+        }
     }
 }
 fn remember(key: &str, image: &Image) {
@@ -231,7 +248,11 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
         } else {
             text(&data)
         }),
-        "error" => v.set_error(
+        "error" => v.set_error({
+            // A failed first page is still an answer: stop the placeholders.
+            if let Some(k @ ("archive" | "stories" | "gifts")) = data.as_str() {
+                mark_loaded(&v, k);
+            }
             match data.as_str() {
                 Some("created") => "Не удалось создать альбом",
                 Some("muted") => "Не удалось изменить уведомления",
@@ -240,8 +261,74 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
                 Some("stories") => "Публикации недоступны",
                 _ => "Подарки недоступны",
             }
-            .into(),
-        ),
+            .into()
+        }),
+        "count" => {
+            let (kind, n) = (data[0].as_i64().unwrap_or(-1) as i32, data[1].as_i64().unwrap_or_default());
+            if !(0..=6).contains(&kind) {
+                return;
+            }
+            let mut shelves = v
+                .get_shelves()
+                .iter()
+                .filter(|s| s.kind != kind)
+                .collect::<Vec<_>>();
+            if n > 0 {
+                shelves.push(Shelf {
+                    kind,
+                    label: SHELF_NAMES[kind as usize].into(),
+                    count: n.min(i32::MAX as i64) as i32,
+                });
+            }
+            shelves.sort_by_key(|s| s.kind);
+            v.set_shelves(ModelRc::new(VecModel::from(shelves)));
+        }
+        "shelf" => {
+            // A late page of a shelf the user has already left is dropped.
+            if data["kind"].as_i64() != Some(v.get_shelf() as i64) {
+                return;
+            }
+            let items = data["items"].as_array().cloned().unwrap_or_default();
+            if matches!(v.get_shelf(), 0 | 5) {
+                let mut rows = v.get_media().iter().collect::<Vec<_>>();
+                for item in &items {
+                    let key = item["key"].as_str().unwrap_or_default();
+                    if key != "0" && rows.iter().any(|r| r.key == key) {
+                        continue;
+                    }
+                    rows.push(Tile {
+                        key: key.into(),
+                        pic: pic(key),
+                        date: item["date"].as_i64().unwrap_or_default() as i32,
+                        video: item["video"] == true,
+                        ..Default::default()
+                    });
+                }
+                v.set_media(ModelRc::new(VecModel::from(rows)));
+            } else {
+                let mut rows = v.get_entries().iter().collect::<Vec<_>>();
+                for item in &items {
+                    let key = item["key"].as_str().unwrap_or_default();
+                    if rows.iter().any(|r| r.key == key) {
+                        continue;
+                    }
+                    let pic_key = item["pic"].as_str().unwrap_or_default();
+                    rows.push(Entry {
+                        key: key.into(),
+                        title: text(&item["title"]),
+                        detail: text(&item["detail"]),
+                        pic: if pic_key.is_empty() { Default::default() } else { pic(pic_key) },
+                        pic_key: pic_key.into(),
+                        chat: text(&item["chat"]),
+                    });
+                }
+                v.set_entries(ModelRc::new(VecModel::from(rows)));
+            }
+            if let Some(more) = data["more"].as_bool() {
+                v.set_more_media(more);
+                v.set_loaded_media(true);
+            }
+        }
         "stories" | "archive" | "photos" | "gifts" => {
             let mut rows = match k {
                 "stories" => v.get_stories(),
@@ -286,6 +373,7 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
                 });
             }
             let more = data["more"] == true;
+            mark_loaded(&v, k);
             let n = rows.len() as i32;
             let model = ModelRc::new(VecModel::from(rows));
             match k {
@@ -313,6 +401,27 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
                 }
             }
         }
+        _ => {}
+    }
+}
+
+const SHELF_NAMES: [&str; 7] = [
+    "Медиа",
+    "Файлы",
+    "Музыка",
+    "Голосовые",
+    "Ссылки",
+    "GIF",
+    "Группы",
+];
+
+/// Lists that have had their first answer. Until then the profile grid
+/// shows placeholder tiles instead of "Нет подарков".
+fn mark_loaded(v: &Vault, k: &str) {
+    match k {
+        "stories" => v.set_loaded_stories(true),
+        "archive" => v.set_loaded_archive(true),
+        "gifts" => v.set_loaded_gifts(true),
         _ => {}
     }
 }

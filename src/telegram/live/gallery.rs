@@ -15,6 +15,114 @@ pub(super) struct Gallery {
     next: HashMap<String, String>,
     archive: Vec<i64>,
     photo_offset: usize,
+    groups: std::collections::HashSet<i64>,
+}
+/// Profile shelves in tab order: Медиа, Файлы, Музыка, Голосовые, Ссылки,
+/// GIF. Index 6 is the groups in common, which has no message filter.
+const SHELVES: [&str; 6] = [
+    "searchMessagesFilterPhotoAndVideo",
+    "searchMessagesFilterDocument",
+    "searchMessagesFilterAudio",
+    "searchMessagesFilterVoiceNote",
+    "searchMessagesFilterUrl",
+    "searchMessagesFilterAnimation",
+];
+const GROUPS: usize = 6;
+fn grid_shelf(i: usize) -> bool {
+    i == 0 || i == 5
+}
+fn shelf_of(k: &str) -> Option<usize> {
+    k.strip_prefix("m:")?.parse().ok().filter(|i| *i <= GROUPS)
+}
+fn day(t: i64) -> String {
+    chrono::DateTime::from_timestamp(t, 0)
+        .map(|d| d.with_timezone(&chrono::Local).format("%d.%m.%Y").to_string())
+        .unwrap_or_default()
+}
+fn clock(seconds: i64) -> String {
+    let s = seconds.max(0);
+    format!("{}:{:02}", s / 60, s % 60)
+}
+fn bytes(n: i64) -> String {
+    match n {
+        n if n >= 1 << 30 => format!("{:.1} ГБ", n as f64 / (1u64 << 30) as f64),
+        n if n >= 1 << 20 => format!("{:.1} МБ", n as f64 / (1u64 << 20) as f64),
+        n if n >= 1 << 10 => format!("{} КБ", n >> 10),
+        n => format!("{n} Б"),
+    }
+}
+/// The first link of a message: its preview, else a URL entity of the text
+/// or caption. Entity offsets count UTF-16 units.
+fn first_link(c: &Value) -> Option<(String, String)> {
+    let p = &c["link_preview"];
+    if !s(&p["url"]).is_empty() {
+        let title = [s(&p["title"]), s(&p["site_name"]), s(&p["display_url"])]
+            .into_iter()
+            .find(|t| !t.is_empty())
+            .unwrap_or_default();
+        return Some((title.into(), s(&p["url"]).into()));
+    }
+    let t = if c["text"].is_object() { &c["text"] } else { &c["caption"] };
+    let units = s(&t["text"]).encode_utf16().collect::<Vec<_>>();
+    for e in list(&t["entities"]) {
+        let url = match s(&e["type"]["@type"]) {
+            "textEntityTypeTextUrl" => s(&e["type"]["url"]).to_owned(),
+            "textEntityTypeUrl" => {
+                let from = (num(&e["offset"]).max(0) as usize).min(units.len());
+                let to = (from + num(&e["length"]).max(0) as usize).min(units.len());
+                String::from_utf16_lossy(&units[from..to])
+            }
+            _ => continue,
+        };
+        if !url.is_empty() {
+            let title = url
+                .trim_start_matches("https://")
+                .trim_start_matches("http://")
+                .split('/')
+                .next()
+                .unwrap_or_default()
+                .to_owned();
+            return Some((title, url));
+        }
+    }
+    None
+}
+/// Title and detail line of one row in the files, music, voice or links shelf.
+fn row(i: usize, m: &Value) -> Option<(String, String)> {
+    let c = &m["content"];
+    let date = day(num(&m["date"]));
+    let join = |a: String, b: String| {
+        [a, b].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(" · ")
+    };
+    Some(match i {
+        1 => {
+            let d = &c["document"];
+            (
+                s(&d["file_name"]).into(),
+                join(bytes(num(&d["document"]["size"])), date),
+            )
+        }
+        2 => {
+            let a = &c["audio"];
+            let title = [s(&a["title"]), s(&a["file_name"])]
+                .into_iter()
+                .find(|t| !t.is_empty())
+                .unwrap_or("Аудио");
+            (
+                title.into(),
+                join(s(&a["performer"]).into(), clock(num(&a["duration"]))),
+            )
+        }
+        3 => (
+            if m["is_outgoing"] == true { "Вы" } else { "Голосовое сообщение" }.into(),
+            join(clock(num(&c["voice_note"]["duration"])), date),
+        ),
+        4 => {
+            let (title, url) = first_link(c)?;
+            (if title.is_empty() { url.clone() } else { title }, url)
+        }
+        _ => return None,
+    })
 }
 fn num(v: &Value) -> i64 {
     v.as_i64().unwrap_or_default()
@@ -76,6 +184,13 @@ impl Gallery {
             for kind in ["photos", "stories", "gifts"] {
                 self.page(c, kind, "");
             }
+            // Counts decide which shelves show; an empty shelf gets no tab.
+            if !own {
+                for (i, filter) in SHELVES.iter().enumerate() {
+                    self.send(c,&format!("count:{i}"),json!({"@type":"getChatMessageCount","chat_id":id,"filter":{"@type":filter},"return_local":false}));
+                }
+                self.send(c,&format!("count:{GROUPS}"),json!({"@type":"getGroupsInCommon","user_id":id,"offset_chat_id":0,"limit":1}));
+            }
             return;
         }
         if self.epoch != e || self.uid <= 0 {
@@ -88,6 +203,18 @@ impl Gallery {
                 }
             }
             "archive" if self.own => self.page(c, k, ""),
+            "media" if !self.own => {
+                if let Some(i) = arg.parse::<usize>().ok().filter(|i| *i <= GROUPS) {
+                    let key = format!("m:{i}");
+                    self.next.remove(&key);
+                    self.page(c, &key, "");
+                }
+            }
+            "chat" => {
+                if let Some(id) = arg.parse::<i64>().ok().filter(|id| self.groups.contains(id)) {
+                    c.send(json!({"@type":"getChat","chat_id":id,"@extra":"open-chat"}))
+                }
+            }
             "album" if self.own => {
                 let ids = arg
                     .split(',')
@@ -146,6 +273,14 @@ impl Gallery {
     }
     fn page(&self, c: &Client, k: &str, cursor: &str) {
         let n = cursor.parse::<i64>().unwrap_or_default();
+        if let Some(i) = shelf_of(k) {
+            let q = if i == GROUPS {
+                json!({"@type":"getGroupsInCommon","user_id":self.uid,"offset_chat_id":n,"limit":30})
+            } else {
+                json!({"@type":"searchChatMessages","chat_id":self.uid,"query":"","from_message_id":n,"offset":0,"limit":40,"filter":{"@type":SHELVES[i]}})
+            };
+            return self.send(c, k, q);
+        }
         let q = match k {
             "gifts" => {
                 json!({"@type":"getReceivedGifts","owner_id":{"@type":"messageSenderUser","user_id":self.uid},"exclude_unsaved":!self.own,"offset":cursor,"limit":30})
@@ -250,6 +385,10 @@ impl Gallery {
             return true;
         }
         if v["@type"] == "error" {
+            if let Some(i) = shelf_of(k) {
+                post("shelf", json!({"kind":i,"items":[],"more":false}));
+                return true;
+            }
             if matches!(
                 k,
                 "gifts" | "stories" | "archive" | "created" | "muted" | "results"
@@ -258,7 +397,59 @@ impl Gallery {
             }
             return true;
         }
+        if let Some(i) = k.strip_prefix("count:").and_then(|i| i.parse::<usize>().ok()) {
+            let n = if i == GROUPS { num(&v["total_count"]) } else { num(&v["count"]) };
+            post("count", json!([i, n]));
+            return true;
+        }
+        if let Some(i) = shelf_of(k) {
+            let mut items = vec![];
+            let mut cursor = String::new();
+            if i == GROUPS {
+                let ids = list(&v["chat_ids"]).map(num).collect::<Vec<_>>();
+                for &id in &ids {
+                    self.groups.insert(id);
+                    self.send(c, "group", json!({"@type":"getChat","chat_id":id}));
+                }
+                if ids.len() >= 30 {
+                    cursor = ids.last().unwrap().to_string();
+                }
+            } else {
+                for m in list(&v["messages"]) {
+                    let ct = &m["content"];
+                    let id = num(&m["id"]);
+                    if grid_shelf(i) {
+                        let f = match s(&ct["@type"]) {
+                            "messagePhoto" => size(&ct["photo"]),
+                            "messageVideo" => &ct["video"]["thumbnail"]["file"],
+                            "messageAnimation" => &ct["animation"]["thumbnail"]["file"],
+                            _ => continue,
+                        };
+                        let file = self.file(c, f);
+                        items.push(json!({"key":file.to_string(),"id":id,"video":ct["@type"]=="messageVideo","date":m["date"]}));
+                    } else if let Some((title, detail)) = row(i, m) {
+                        items.push(json!({"key":id.to_string(),"title":title,"detail":detail}));
+                    }
+                }
+                let from = num(&v["next_from_message_id"]);
+                if from != 0 && list(&v["messages"]).next().is_some() {
+                    cursor = from.to_string();
+                }
+            }
+            let more = !cursor.is_empty();
+            if more {
+                self.next.insert(k.into(), cursor);
+            }
+            post("shelf", json!({"kind":i,"items":items,"more":more}));
+            return true;
+        }
         match k {
+            "group" => {
+                let id = num(&v["id"]);
+                let channel = v["type"]["is_channel"] == true;
+                let photo = self.file(c, &v["photo"]["small"]);
+                post("shelf", json!({"kind":GROUPS,"items":[{"key":id.to_string(),"title":v["title"],"detail":if channel {"Канал"} else {"Группа"},"pic":photo.to_string(),"chat":id.to_string()}]}));
+            }
             "user" => {
                 let status = presence::user_label(&v["status"], chrono::Utc::now().timestamp());
                 let status_type = &v["emoji_status"]["type"];
@@ -560,4 +751,22 @@ fn visibility() {
         true,
         false
     ));
+}
+#[test]
+fn shelf_rows() {
+    // UTF-16 offsets: the emoji before the link takes two units.
+    let link = json!({"content":{"@type":"messageText","text":{"text":"😀 see example.org/a now",
+        "entities":[{"offset":7,"length":13,"type":{"@type":"textEntityTypeUrl"}}]}}});
+    assert_eq!(
+        row(4, &link),
+        Some(("example.org".into(), "example.org/a".into()))
+    );
+    let file = json!({"date":0,"content":{"@type":"messageDocument","document":{"file_name":"a.pdf","document":{"size":1536}}}});
+    assert_eq!(row(1, &file).unwrap().0, "a.pdf");
+    assert!(row(1, &file).unwrap().1.starts_with("1 КБ"));
+    let song = json!({"content":{"@type":"messageAudio","audio":{"title":"","file_name":"t.mp3","performer":"P","duration":75}}});
+    assert_eq!(row(2, &song), Some(("t.mp3".into(), "P · 1:15".into())));
+    assert_eq!(row(4, &json!({"content":{"text":{"text":"no links"}}})), None);
+    assert_eq!(shelf_of("m:6"), Some(6));
+    assert_eq!(shelf_of("m:7"), None);
 }
