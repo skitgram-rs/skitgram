@@ -371,6 +371,9 @@ impl<'a> SkiaItemRenderer<'a> {
                 None,
             );
             let mut surface = self.canvas.new_surface(&image_info, None)?;
+            // A cached page has its own canvas. Sample that page with the same
+            // strip grid as a live frame, never with the parent framebuffer.
+            let layer_glass = self.glass.as_ref().map(|_| glass_frame::Frame::new(surface.clone()));
             let canvas = surface.canvas();
             canvas.clear(skia_safe::Color::TRANSPARENT);
 
@@ -383,6 +386,7 @@ impl<'a> SkiaItemRenderer<'a> {
                 self.path_cache,
                 self.box_shadow_cache,
             );
+            sub_renderer.glass = layer_glass;
             sub_renderer.translate(-bounding_rect.origin.to_vector());
 
             i_slint_core::item_rendering::render_item_children(

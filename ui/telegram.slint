@@ -737,7 +737,7 @@ export component TelegramPage inherits Rectangle {
     }
     property <float> tab-position: root.tab-index;
     animate tab-position {
-        duration: Metrics.mobile ? 360ms : 300ms;
+        duration: Metrics.mobile ? 285ms : 300ms;
         easing: Metrics.mobile ? cubic-bezier(0.38,0,0.24,1) : cubic-bezier(0.23,0.78,0.24,1);
     }
     property <int> tab-index: [2,1,3,3,0][Telegram.tab];
@@ -772,10 +772,17 @@ export component TelegramPage inherits Rectangle {
     }
     property <bool> hide-toolbar: Telegram.chat-edit || Telegram.editing || (root.compact && (root.chat-open || Telegram.tab == 3 || Telegram.section >= 0));
     property <float> toolbar-offset: root.hide-toolbar || Telegram.call-sheet || Telegram.call-edit ? 1 : 0;
-    animate toolbar-offset { duration: 345ms; easing: cubic-bezier(0.35,0,0.25,1); }
+    animate toolbar-offset { duration: Metrics.mobile ? 270ms : 345ms; easing: cubic-bezier(0.35,0,0.25,1); }
     property <bool> departing: !root.chat-open;
     property <float> push: root.compact && root.chat-open ? 1 : 0;
-    animate push { duration: 330ms; easing: cubic-bezier(0.24,0.72,0.22,1); }
+    animate push {
+        duration: Metrics.mobile ? 270ms : 330ms;
+        easing: Metrics.mobile ? cubic-bezier(0.28,0.12,0.22,1) : cubic-bezier(0.24,0.72,0.22,1);
+    }
+    // Trace the same path on Back, including an interrupted entry. Only the
+    // layer origin moves, so text and glass stay aligned to physical pixels.
+    property <length> chat-x: round((1 - root.push) * root.width / 1phx) * 1phx;
+    property <length> list-x: round(-root.push * root.master * 0.18 / 1phx) * 1phx;
     property <int> route: Telegram.section + (Telegram.archive ? 20 : 0)
         + (Telegram.editing ? 40 : 0) + (Telegram.peer-open ? 60 : 0);
     property <int> previous-route: -1;
@@ -799,10 +806,11 @@ export component TelegramPage inherits Rectangle {
         inbox := ChatsPage {
             loading: Telegram.list-loading;
             status-inset: root.status-inset;
-            x: root.page-x(0) + root.push * root.master * (root.departing ? 0.08 : -0.22);
+            x: root.page-x(0) + (Metrics.mobile ? root.list-x
+                : root.push * root.master * (root.departing ? 0.08 : -0.22));
             y: -root.status-inset; width: root.master;
             cache-rendering-hint: (root.cache-page || (root.pushing && root.small-page)) && self.visible;
-            transform-scale-x: 100% - root.push * 6%;
+            transform-scale-x: Metrics.mobile ? 100% : 100% - root.push * 6%;
             transform-scale-y: self.transform-scale-x;
             opacity: Metrics.mobile ? 1 : 1 - root.push * 0.42;
             height: parent.height + root.status-inset + root.navigation-inset;
@@ -852,7 +860,12 @@ export component TelegramPage inherits Rectangle {
         }
         Conversation {
             resting-height: root.resting-height;
-            x: root.compact ? (root.departing ? -1 : 1) * (1 - root.push) * parent.width : root.master;
+            x: !root.compact ? root.master : Metrics.mobile ? root.chat-x
+                : (root.departing ? -1 : 1) * (1 - root.push) * parent.width;
+            // Keep the dialog as well as the list on a temporary layer.
+            // Live updates invalidate it. Avoid nesting the keyboard layer.
+            cache-rendering-hint: Metrics.mobile && root.pushing && root.small-page
+                && self.visible && !Metrics.keyboard-moving;
             width: root.compact ? parent.width : parent.width - root.master;
             status-inset: root.status-inset;
             y: -root.status-inset;

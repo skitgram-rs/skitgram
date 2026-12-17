@@ -39,6 +39,12 @@ export global Graphics {
 export global Motion {
     out property <easing> spring: cubic-bezier(0.34, 1.36, 0.64, 1);
     out property <easing> glide: cubic-bezier(0.24, 0.85, 0.28, 1);
+    // Use the same clock for an arriving message and its history shift.
+    out property <duration> arrival: Metrics.mobile ? 235ms : 245ms;
+    public pure function arrival-left(elapsed: duration) -> float {
+        let t = clamp(1 - elapsed / root.arrival, 0, 1);
+        return t * t * (2 - t);
+    }
 }
 
 // Lit glass: a rim brighter at the top and bottom edges, as on iOS.
