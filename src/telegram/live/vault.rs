@@ -125,6 +125,36 @@ fn shared_gift_thumbnail_in_either_order() {
         [3, 0, 3]
     );
 }
+// Keep the Slint model (and its existing delegates) alive between pages.
+// The initial empty array comes from Slint and need not be a VecModel.
+fn append_page<T: Clone + 'static>(
+    current: ModelRc<T>,
+    page: Vec<T>,
+    replace: impl FnOnce(ModelRc<T>),
+) {
+    if page.is_empty() {
+        return;
+    }
+    if let Some(model) = current.as_any().downcast_ref::<VecModel<T>>() {
+        model.extend(page);
+    } else {
+        replace(ModelRc::new(VecModel::from(
+            current.iter().chain(page).collect::<Vec<_>>(),
+        )));
+    }
+}
+
+#[test]
+fn shelf_updates_keep_previous_rows_and_model() {
+    let mut list = ModelRc::<i32>::default();
+    append_page(list.clone(), vec![1, 2], |m| list = m);
+    let original = list.clone();
+    for page in [vec![], vec![3], vec![4, 5]] {
+        append_page(list.clone(), page, |_| panic!("rebuilt shelf"));
+    }
+    assert_eq!(original.iter().collect::<Vec<_>>(), [1, 2, 3, 4, 5]);
+}
+
 pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
     let v = ui.global::<Vault>();
     if v.get_epoch() != e {
@@ -288,14 +318,11 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
             if data["kind"].as_i64() != Some(v.get_shelf() as i64) {
                 return;
             }
-            let items = data["items"].as_array().cloned().unwrap_or_default();
+            let items = data["items"].as_array().map(Vec::as_slice).unwrap_or_default();
             if matches!(v.get_shelf(), 0 | 5) {
-                let mut rows = v.get_media().iter().collect::<Vec<_>>();
-                for item in &items {
+                let mut rows = Vec::with_capacity(items.len());
+                for item in items {
                     let key = item["key"].as_str().unwrap_or_default();
-                    if key != "0" && rows.iter().any(|r| r.key == key) {
-                        continue;
-                    }
                     rows.push(Tile {
                         key: key.into(),
                         pic: pic(key),
@@ -304,14 +331,11 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
                         ..Default::default()
                     });
                 }
-                v.set_media(ModelRc::new(VecModel::from(rows)));
+                append_page(v.get_media(), rows, |model| v.set_media(model));
             } else {
-                let mut rows = v.get_entries().iter().collect::<Vec<_>>();
-                for item in &items {
+                let mut rows = Vec::with_capacity(items.len());
+                for item in items {
                     let key = item["key"].as_str().unwrap_or_default();
-                    if rows.iter().any(|r| r.key == key) {
-                        continue;
-                    }
                     let pic_key = item["pic"].as_str().unwrap_or_default();
                     rows.push(Entry {
                         key: key.into(),
@@ -322,7 +346,7 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
                         chat: text(&item["chat"]),
                     });
                 }
-                v.set_entries(ModelRc::new(VecModel::from(rows)));
+                append_page(v.get_entries(), rows, |model| v.set_entries(model));
             }
             if let Some(more) = data["more"].as_bool() {
                 v.set_more_media(more);

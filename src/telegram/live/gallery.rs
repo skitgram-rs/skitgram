@@ -16,6 +16,26 @@ pub(super) struct Gallery {
     archive: Vec<i64>,
     photo_offset: usize,
     groups: std::collections::HashSet<i64>,
+    shelf: ShelfSession,
+}
+
+// Requests for A can still be in flight after switching A → B → A.
+// Only retain identifiers for the currently displayed shelf.
+#[derive(Default)]
+struct ShelfSession {
+    generation: u64,
+    messages: std::collections::HashSet<i64>,
+}
+
+impl ShelfSession {
+    fn restart(&mut self) {
+        self.generation = self.generation.wrapping_add(1);
+        self.messages.clear();
+    }
+
+    fn accepts(&self, extra: &Value) -> bool {
+        extra["shelf"].as_u64() == Some(self.generation)
+    }
 }
 /// Profile shelves in tab order: Медиа, Файлы, Музыка, Голосовые, Ссылки,
 /// GIF. Index 6 is the groups in common, which has no message filter.
@@ -149,6 +169,9 @@ fn visible(x: &Value, own: bool, gift: bool) -> bool {
 impl Gallery {
     fn send(&self, c: &Client, k: &str, mut q: Value) {
         q["@extra"] = json!({"gallery":self.epoch,"kind":k});
+        if k == "group" || shelf_of(k).is_some() {
+            q["@extra"]["shelf"] = json!(self.shelf.generation);
+        }
         c.send(q)
     }
     pub fn command(
@@ -206,7 +229,9 @@ impl Gallery {
             "media" if !self.own => {
                 if let Some(i) = arg.parse::<usize>().ok().filter(|i| *i <= GROUPS) {
                     let key = format!("m:{i}");
-                    self.next.remove(&key);
+                    self.shelf.restart();
+                    self.groups.clear();
+                    self.next.retain(|name, _| shelf_of(name).is_none());
                     self.page(c, &key, "");
                 }
             }
@@ -375,6 +400,9 @@ impl Gallery {
             return true;
         }
         let k = s(&v["@extra"]["kind"]);
+        if (k == "group" || shelf_of(k).is_some()) && !self.shelf.accepts(&v["@extra"]) {
+            return true;
+        }
         let post = |name: &str, data: Value| emit(Update::Gallery(e as i32, name.into(), data));
         if k == "changed" {
             emit(Update::Notice(if v["@type"] == "error" {
@@ -408,8 +436,9 @@ impl Gallery {
             if i == GROUPS {
                 let ids = list(&v["chat_ids"]).map(num).collect::<Vec<_>>();
                 for &id in &ids {
-                    self.groups.insert(id);
-                    self.send(c, "group", json!({"@type":"getChat","chat_id":id}));
+                    if self.groups.insert(id) {
+                        self.send(c, "group", json!({"@type":"getChat","chat_id":id}));
+                    }
                 }
                 if ids.len() >= 30 {
                     cursor = ids.last().unwrap().to_string();
@@ -418,6 +447,11 @@ impl Gallery {
                 for m in list(&v["messages"]) {
                     let ct = &m["content"];
                     let id = num(&m["id"]);
+                    // Paginated results can overlap. A thumbnail file id,
+                    // unlike a message id, can be shared by multiple posts.
+                    if id == 0 || !self.shelf.messages.insert(id) {
+                        continue;
+                    }
                     if grid_shelf(i) {
                         let f = match s(&ct["@type"]) {
                             "messagePhoto" => size(&ct["photo"]),
@@ -752,6 +786,20 @@ fn visibility() {
         false
     ));
 }
+#[test]
+fn shelf_reopen_discards_old_responses_and_cursors_do_not_share_ids() {
+    let mut shelf = ShelfSession::default();
+    shelf.restart();
+    let first = json!({"shelf":shelf.generation});
+    assert!(shelf.accepts(&first));
+    assert!(shelf.messages.insert(17));
+    assert!(!shelf.messages.insert(17));
+    shelf.restart();
+    shelf.restart();
+    assert!(!shelf.accepts(&first));
+    assert!(shelf.messages.insert(17));
+}
+
 #[test]
 fn shelf_rows() {
     // UTF-16 offsets: the emoji before the link takes two units.

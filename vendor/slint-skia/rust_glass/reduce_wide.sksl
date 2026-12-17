@@ -1,0 +1,13 @@
+// Average all 64 source pixels. Each bilinear tap integrates a 2x2
+// block. Sparse taps would make small text shimmer as it moves past a bar.
+uniform shader source;
+half4 main(float2 p) {
+    float2 q = p * 8.0;
+    half4 color = half4(0.0);
+    for (int y = -3; y <= 3; y += 2) {
+        for (int x = -3; x <= 3; x += 2) {
+            color += source.eval(q + float2(float(x), float(y)));
+        }
+    }
+    return color * 0.0625;
+}

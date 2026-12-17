@@ -13,6 +13,8 @@ Bit 4 of the green marker channel opts a backdrop into continuous corners. A tra
 
 The contour uses the radius and capsule parameters from rust-glass. It extends the shoulder on elongated controls and blends to the panel shape when a field grows vertically. The two cubic segments per quadrant approximate the shader's superellipse. Bit 3 selects a reduced backdrop on mobile. It stays set across scrolling, keyboard animation, page transitions and idle frames. Plain frost and regular liquid glass reuse a screen-aligned strip per frame when possible. The sampling grid is fixed and only the backdrop is downsampled. The renderer keeps up to 48 local paths per render thread, independent of screen position and message contents.
 
+A shared strip uses a 4×4 box filter, or an 8×8 box filter for a blur sigma of at least 48 physical pixels. Each pass covers every source pixel. Both the Gaussian and the sampling coordinates use the same divisor, preserving the requested blur in screen space. The bevel and the foreground still use physical coordinates. Matte panels skip these passes entirely.
+
 ## Interaction ports
 
 The shared GlassSpring and GlassThumb in ui/theme.slint adapt the underdamped branch of animation.rs, rubber band and press geometry from widgets/press.rs, and thumb tracking from widgets/thumb.rs, tab_bar.rs and segmented.rs at the same revision. Only the main tab bar uses the draggable thumb. Call and profile segments commit on a tap. The Slint animation clock supplies elapsed time. The thumb uses speed to stretch, and releases select by pointer location. The hit area and text layout stay fixed when the glass moves. No extra input layer is installed.

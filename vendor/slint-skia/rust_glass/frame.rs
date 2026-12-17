@@ -7,6 +7,7 @@ use skia_safe::{
 
 thread_local! {
     static REDUCE: Option<RuntimeEffect> = compile(include_str!("reduce.sksl"));
+    static WIDE: Option<RuntimeEffect> = compile(include_str!("reduce_wide.sksl"));
     static GLASS: Option<RuntimeEffect> = compile(concat!(
         include_str!("bevel.sksl"), include_str!("sample.sksl")
     ));
@@ -26,6 +27,16 @@ fn linear(image: &Image) -> Option<Shader> {
     )
 }
 
+// Sigma is in physical pixels. Keep at least six samples per sigma on
+// the coarser grid. This choice never depends on motion or frame time.
+fn sample_step(sigma: f32) -> i32 {
+    if sigma >= 48. {
+        8
+    } else {
+        4
+    }
+}
+
 struct Strip {
     bounds: IRect,
     sigma: f32,
@@ -40,14 +51,19 @@ impl Strip {
         if !image.is_texture_backed() {
             return None;
         }
+        let step = sample_step(sigma);
         let info = ImageInfo::new(
-            ((bounds.width() + 3) / 4, (bounds.height() + 3) / 4),
+            (
+                (bounds.width() + step - 1) / step,
+                (bounds.height() + step - 1) / step,
+            ),
             ColorType::RGBA8888,
             AlphaType::Premul,
             None,
         );
         let mut small = canvas.new_surface(&info, None)?;
-        let shader = REDUCE.with(|effect| {
+        let reduce = if step == 8 { &WIDE } else { &REDUCE };
+        let shader = reduce.with(|effect| {
             effect
                 .as_ref()?
                 .make_shader(Data::new_empty(), &[linear(&image)?.into()], None)
@@ -55,10 +71,10 @@ impl Strip {
         let mut paint = Paint::default();
         paint.set_blend_mode(BlendMode::Src).set_shader(shader);
         small.canvas().draw_paint(&paint);
-        // The same Gaussian at 1/16 the area, including settled frames.
+        // Keep the Gaussian radius fixed in display pixels on either grid.
         let mut blurred = canvas.new_surface(&info, None)?;
         let mut paint = Paint::default();
-        let small_sigma = (sigma * 0.25).max(0.5);
+        let small_sigma = (sigma / step as f32).max(0.5);
         let filter = skia_safe::image_filters::blur(
             (small_sigma, small_sigma),
             TileMode::Clamp,
@@ -134,18 +150,20 @@ impl Frame {
             } else {
                 0
             };
-            let bounds = IRect::new(
-                0,
-                needed.top & !3,
-                size.width,
-                ((needed.bottom + extra + 3) & !3).min(size.height),
-            );
-            if i64::from(bounds.width()) * i64::from(bounds.height()) > 1_200_000 {
+            let step = sample_step(sigma);
+            let top = needed.top & -step;
+            // Do not lose the shared path just because speculative rows
+            // under the buttons would exceed the snapshot budget.
+            let limit = top + (1_200_000 / size.width / step) * step;
+            if needed.bottom > limit {
                 return None;
             }
+            let bottom = (needed.bottom + extra + step - 1) & -step;
+            let bounds = IRect::new(0, top, size.width, bottom.min(limit).min(size.height));
             self.strip = Some(Strip::capture(canvas, &mut self.source, bounds, sigma)?);
         }
         let strip = self.strip.as_ref()?;
+        let step = sample_step(strip.sigma) as f32;
         let offset = (tx - strip.bounds.left as f32, ty - strip.bounds.top as f32);
         let shader = if let Some(material) = material {
             let [rx, ry, power] = shape.curve.uniforms(1.);
@@ -162,7 +180,7 @@ impl Frame {
                 offset.0,
                 offset.1,
                 material.refraction,
-                0.25,
+                1. / step,
                 rx,
                 ry,
                 power,
@@ -182,9 +200,9 @@ impl Frame {
             })?
         } else {
             // Plain frost samples the same grid without a displacement shader.
-            // Skia inverts this local matrix to sample (p + offset) / 4.
+            // Skia inverts this local matrix to sample (p + offset) / step.
             let mut local = Matrix::translate((-offset.0, -offset.1));
-            local.pre_scale((4., 4.), None);
+            local.pre_scale((step, step), None);
             strip.background.with_local_matrix(&local)
         };
         let mut paint = Paint::default();
@@ -196,5 +214,45 @@ impl Frame {
         #[cfg(feature = "glass-lab")]
         crate::glass_lab::draw();
         Some(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn moving_highlights_keep_their_energy_on_both_grids() {
+        use skia_safe::{surfaces, Color, Rect};
+        GLASS.with(|shader| assert!(shader.is_some()));
+        for (sigma, step, effect) in [(26., 4, &REDUCE), (78., 8, &WIDE)] {
+            assert_eq!(sample_step(sigma), step);
+            let mut input = surfaces::raster_n32_premul((step, step)).unwrap();
+            let mut output = surfaces::raster_n32_premul((1, 1)).unwrap();
+            let mut white = Paint::default();
+            white.set_color(Color::WHITE);
+            // Move one bright pixel across every possible offset. A sparse
+            // sampler would drop some positions and exaggerate others.
+            for y in 0..step {
+                for x in 0..step {
+                    input
+                        .canvas()
+                        .clear(Color::BLACK)
+                        .draw_rect(Rect::from_xywh(x as f32, y as f32, 1., 1.), &white);
+                    let source = linear(&input.image_snapshot()).unwrap();
+                    let shader = effect.with(|e| {
+                        e.as_ref()
+                            .unwrap()
+                            .make_shader(Data::new_empty(), &[source.into()], None)
+                            .unwrap()
+                    });
+                    output
+                        .canvas()
+                        .draw_paint(Paint::default().set_shader(shader));
+                    let color = output.peek_pixels().unwrap().get_color((0, 0));
+                    assert_eq!(color.r() as i32, 256 / (step * step), "at {x},{y}");
+                }
+            }
+        }
     }
 }
