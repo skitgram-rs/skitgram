@@ -24,6 +24,7 @@ Thumbs.db
 .secrets.*
 !/.secrets.example
 /android/local.properties
+/scripts/build-release.local.json
 *.p12
 *.p12.xml
 *.jks

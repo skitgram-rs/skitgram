@@ -34,6 +34,24 @@ You need stable Rust 1.90 or newer. On Windows, install the MSVC toolchain with 
 2. Run `./scripts/fetch-tdlib.ps1` in PowerShell 7. The script downloads the TDLib 1.8.61 archives for Windows, Android and Linux, checks their SHA-256 hashes and unpacks the libraries into `target/tdlib`.
 3. Build for your platform. The paths below assume the default `CARGO_TARGET_DIR`.
 
+### All three Public artifacts on Windows
+
+Run `./scripts/build-release.ps1` from PowerShell after completing the setup above and the Android prerequisites below. It builds the current working tree, including local edits. It runs the existing Windows smoke tests and Android signing checks, then copies the versioned Portable EXE, Windows x64 ZIP and ARM64 APK to `outputs/release`. Use `-CheckOnly` to check paths and toolchains, `-AndroidOnly` for the APK alone or `-OutputDir <path>` to change the destination.
+
+The defaults use the SDK and Java environment variables and Cargo's target directory. To keep build caches on another drive, create an ignored `scripts/build-release.local.json` with optional path overrides. Use absolute paths. For example
+
+```json
+{
+  "Sdk": "C:/Android/sdk",
+  "Ndk": "C:/Android/sdk/android-ndk-r28c",
+  "JavaHome": "C:/Java/jdk-21",
+  "WindowsTarget": "C:/Build/SkitGram/windows",
+  "AndroidTarget": "C:/Build/SkitGram/android"
+}
+```
+
+If `pwsh.exe` is missing from PATH in Windows PowerShell 5.1, set `PowerShell` to its absolute path in that file. To select a specific MSVC installation, set `Msvc`, `WindowsKit` and `WindowsKitVersion` together. Keep signing keys and API credentials out of the config file and Git.
+
 ### Windows
 
 ```powershell
