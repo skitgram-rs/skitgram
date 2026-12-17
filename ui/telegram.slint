@@ -737,7 +737,7 @@ export component TelegramPage inherits Rectangle {
     }
     property <float> tab-position: root.tab-index;
     animate tab-position {
-        duration: Metrics.mobile ? 285ms : 300ms;
+        duration: Metrics.mobile ? 250ms : 300ms;
         easing: Metrics.mobile ? cubic-bezier(0.38,0,0.24,1) : cubic-bezier(0.23,0.78,0.24,1);
     }
     property <int> tab-index: [2,1,3,3,0][Telegram.tab];

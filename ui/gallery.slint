@@ -297,16 +297,16 @@ export component GalleryPage inherits Rectangle {
                     music := Text { x:32px;width:parent.width - 44px;text:Vault.song;color:white;horizontal-alignment:center;vertical-alignment:center;overflow:elide;font-size:14px; }
                 }
             }
-            // Four actions grouped in the middle, a short gap apart, as on iOS.
+            // Spread the four actions across the profile while keeping labels centred.
             if !root.mine: HorizontalLayout {
-                height:root.action-size + 42px;spacing:Metrics.phone ? 8px : 12px;alignment:center;
+                height:root.action-size + 42px;spacing:0px;alignment:center;
                 for name[i] in ["Звонок",Vault.muted || Vault.silent ? "Без звука" : "Звук","Поиск","Ещё"]: Rectangle {
-                    width:root.action-size + 8px;
-                    Button {y:0px;width:root.action-size;height:self.width;tint:root.profile-glass;icon-size:26px;
+                    width:min(content.width / 4,root.action-size + 40px);
+                    Button {x:(parent.width - self.width)/2;y:0px;width:root.action-size;height:self.width;tint:root.profile-glass;icon-size:26px;
                         icon:i==0 ? @image-url("icons/phone.svg") : i==1 ? @image-url("icons/bell.svg") : i==2 ? @image-url("icons/search.svg") : @image-url("icons/more.svg");
                         tap=>{ if i==0 {root.call();}else if i==1 {Vault.panel=7;}else if i==2 {root.draft="";Vault.results="";Vault.panel=2;}else{Vault.panel=3;} }
                     }
-                    Text {y:root.action-size + 6px;width:parent.width + 8px;text:name;color:white;font-size:12px;font-weight:500;horizontal-alignment:center;overflow:elide;}
+                    Text {y:root.action-size + 6px;width:parent.width;text:name;color:white;font-size:12px;font-weight:500;horizontal-alignment:center;overflow:elide;}
                 }
             }
             if Vault.channel!="": VerticalLayout {
@@ -440,7 +440,7 @@ export component GalleryPage inherits Rectangle {
     BackButton {x:12px;y:root.top + 10px;tint:root.profile-glass;tapped=>{root.close();}}
     // In someone else's profile "Изм." opens the editor of your own profile.
     if !root.compact: Button {x:parent.width - self.width - 12px;y:root.top + 10px;width:Metrics.edit-width;tint:root.profile-glass;label:"Изм.";tap=>{root.edit();}}
-    if root.mine && !root.compact: Button {x:parent.width - self.width - Metrics.edit-width - 20px;y:root.top + 10px;icon:@image-url("icons/story.svg");tap=>{root.post();}}
+    if root.mine && !root.compact: Button {x:parent.width - self.width - Metrics.edit-width - 20px;y:root.top + 10px;tint:root.profile-glass;icon:@image-url("icons/story.svg");tap=>{root.post();}}
     if root.compact && root.tab==1: Button {x:parent.width - self.width - 12px;y:root.top + 10px;icon:@image-url("icons/contact-sort.svg");tap=>{Vault.panel=6;}}
     if Vault.panel==3: GlassMenu {
         top:root.top;bottom:root.bottom;anchor:root.width*0.84;

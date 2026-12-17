@@ -1,7 +1,7 @@
 import { GalleryPage, Vault } from "gallery.slint";
 import { Avatar, ChatScroll } from "chats.slint";
 import { SettingsMenu } from "settings-menu.slint";
-import { GlassSurface, BackButton, Palette, GroupCard, Metrics, Segments } from "theme.slint";
+import { GlassSurface, BackButton, Palette, GroupCard, ContinuousFill, Metrics, Segments } from "theme.slint";
 
 export struct Account {
     first: string, last: string, handle: string, bio: string, birthday: string, tint: int,
@@ -17,13 +17,18 @@ component Action inherits GlassSurface {
     engaged: hit.pressed;
     finger-x: hit.mouse-x; finger-y: hit.mouse-y;
     delta-x: hit.mouse-x - hit.pressed-x; delta-y: hit.mouse-y - hit.pressed-y;
-    Text {
-        text: root.label; color: white;
-        font-size: root.label == "Изм." ? 19px : 32px;
-        font-weight: root.label == "Изм." ? 600 : 400;
+    if root.label != "": Text {
+        text: root.label; color: white; font-size: 19px; font-weight: 600;
         horizontal-alignment: center; vertical-alignment: center;
     }
-    if root.save: Image { source: @image-url("icons/check.svg"); width: 26px; height: 26px; }
+    if root.label == "": Path {
+        width: 24px; height: 24px;
+        x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
+        viewbox-width: 24; viewbox-height: 24;
+        commands: root.save ? "M3 12 L9 19 L21 5" : "M5 5 L19 19 M19 5 L5 19";
+        fill: transparent; stroke: white; stroke-width: 2.2px;
+        stroke-line-cap: round; stroke-line-join: round;
+    }
     hit := TouchArea { clicked => { root.tapped(); } }
 }
 
@@ -184,7 +189,6 @@ export component ProfilePage inherits Rectangle {
                 if root.editing: Action {
                     marker: root.marker;
                     x: 0px; y: 0px;
-                    label: "×";
                     tapped => { if root.editing { root.finish(false); } else { root.back(); } }
                 }
                 if root.loaded && !root.saving: Action {
@@ -203,8 +207,7 @@ export component ProfilePage inherits Rectangle {
             }
             if root.overview || root.editing: Rectangle {
                 height: root.editing ? 42px : Metrics.menu-row;
-                background: root.editing ? transparent : Palette.group;
-                border-radius: self.height / 2;
+                if !root.editing: ContinuousFill { fill: Palette.group; }
                 if !root.editing: Image {
                     x: 18px; width: 30px; height: 30px;
                     source: @image-url("icons/camera.svg"); colorize: Palette.accent;

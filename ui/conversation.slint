@@ -433,6 +433,9 @@ export component Bubble inherits Rectangle {
     property <length> card-w: root.bare ? glyph.width : root.media ? visual.width : bubble.width;
     property <length> card-y: root.bare ? glyph.y : root.media ? visual.y : bubble.y;
     property <length> card-h: root.bare ? glyph.height : root.media ? visual.height : bubble.height;
+    callback blank-tap();
+    property <bool> over-card: hit.mouse-x >= root.card-x && hit.mouse-x <= root.card-x + root.card-w
+        && hit.mouse-y >= root.card-y && hit.mouse-y <= root.card-y + root.card-h;
     function open-menu(blur: bool) {
         if root.msg.key == "" || root.msg.key.to-float() <= 0 { return; }
         Pick.menu-key = root.msg.key;
@@ -464,7 +467,7 @@ export component Bubble inherits Rectangle {
                 root.moved-away=false;
                 root.selecting-text=false;
                 if Metrics.mobile {
-                    if Pick.count == 0 { Pick.hold(root.idx); }
+                    if Pick.count == 0 && root.over-card { Pick.hold(root.idx); }
                 } else if root.over-text && Pick.count == 0 {
                     root.selecting-text=true;
                     if root.media {caption.focus();} else {body.focus();}
@@ -479,6 +482,7 @@ export component Bubble inherits Rectangle {
                     if Pick.anchor >= 0 { Pick.range(Pick.anchor,Pick.endpoint); }
                     else if !Pick.held && !root.moved-away {
                         if Pick.count > 0 {Pick.range(root.idx,root.idx);}
+                        else if !root.over-card { root.blank-tap(); }
                         else if root.reply && root.msg.reply-key!="" && self.mouse-y>=(root.media ? visual.y : bubble.y) + root.reply-y
                           && self.mouse-y<=(root.media ? visual.y : bubble.y) + root.reply-y + 43px
                           && self.mouse-x>=(root.media ? visual.x : bubble.x) && self.mouse-x<=(root.media ? visual.x + visual.width : bubble.x + bubble.width) {Timeline.jump(root.msg.reply-key);}
@@ -682,6 +686,9 @@ component MessageMenu inherits Rectangle {
 }
 
 component Composer inherits Rectangle {
+    public function dismiss-input() {
+        if input.has-focus { input.clear-focus(); }
+    }
     in property <bool> live;
     callback deliver(string) -> bool;
     in-out property <string> draft;
@@ -1102,6 +1109,13 @@ export component Conversation inherits Rectangle {
         property<length> content-height: messages.preferred-height + root.status-inset + 70px + root.safe-bottom;
         property<length> pending-shift: root.windowed && Timeline.aim>=0px ? Timeline.aim - Timeline.origin : 0px;
         viewport-height: max(self.height, self.content-height - self.pending-shift);
+        // Below the rows so media, text selection and swipe gestures win.
+        TouchArea {
+            x: 0px; y: -history.viewport-y;
+            width: history.width; height: history.height;
+            enabled: Pick.count == 0;
+            clicked => { compose.dismiss-input(); }
+        }
         messages := VerticalLayout {
             width: history.width;
             height: self.preferred-height;
@@ -1117,6 +1131,7 @@ export component Conversation inherits Rectangle {
                     if root.windowed {Timeline.measure(self.i,self.entry.key,self.height,self.width);}
                 }
                 arrived(h) => { root.settle-from(h); }
+                blank-tap => { compose.dismiss-input(); }
                 carried-by-history: root.live && root.following;
                 width:history.width;
 

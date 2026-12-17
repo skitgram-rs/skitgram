@@ -65,9 +65,9 @@ export global Glass {
     out property <int> quality-flag: (Metrics.mobile ? 8 : 0) + (Graphics.liquid ? 16 : 0);
     out property <color> contour: Graphics.liquid ? rgba(0, 0, 167, 0) : transparent;
     out property <brush> touch: @radial-gradient(circle,#ffffff42 0%,#ffffff12 40%,#ffffff00 69%);
-    // Blur strong enough that text under a bar reads as soft colour only.
-    out property <color> frost: Graphics.liquid ? rgba(26, 1 + root.quality-flag, 167, 0) : rgba(26, root.quality-flag, 167, 0);
-    out property <color> panel: Graphics.liquid ? rgba(30, 3 + root.quality-flag, 167, 0) : root.frost;
+    // Keep the blur radius constant throughout scrolling and transitions.
+    out property <color> frost: Graphics.liquid ? rgba(13, 1 + root.quality-flag, 167, 0) : rgba(13, root.quality-flag, 167, 0);
+    out property <color> panel: Graphics.liquid ? rgba(15, 3 + root.quality-flag, 167, 0) : root.frost;
     // How much of a glass tint to drop over a blurred backdrop.
     out property <float> thin: Graphics.liquid ? 0.34 : 0.42;
     // Selected segment at rest: a matte, strongly frosted patch, no lens.
