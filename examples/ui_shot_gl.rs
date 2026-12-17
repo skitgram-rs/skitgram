@@ -3,7 +3,11 @@
 //! GPU. SLINT_BACKEND=winit-femtovg draws the old renderer without frost.
 //! Run under a display, e.g. `xvfb-run -s "-screen 0 1700x2700x24"`.
 //! Usage: ui_shot_gl <out.png> [compact|narrow|wide] [graphics level 0..2]
-//! Env as in ui_shot: SHOT_LIST, SHOT_SETTINGS, SHOT_DRAG="x0,y,x1", SHOT_RELEASE.
+//! Env as in ui_shot: SHOT_LIST, SHOT_SETTINGS, SHOT_DRAG="x0,y0,x1[,y1]", SHOT_RELEASE.
+//! SHOT_PEER shows a scrollable profile. SHOT_SWITCH=<tab> navigates at step 60.
+//! Use SHOT_MOTION=1 to enable phone gestures even in a narrow desktop window.
+//! SHOT_IME=1 simulates Android's keyboard opening (steps 60..75), staying
+//! open, then closing (90..105). SHOT_AT chooses the frame for the snapshot.
 use skitgram_core::{
     telegram::live::{bind, lab},
     MainWindow, Telegram,
@@ -20,14 +24,20 @@ fn main() {
     let mode = args.get(1).map_or("compact", |s| s.as_str());
     // Exercise the mobile glass path in a phone-sized desktop window.
     let moving = std::env::var_os("SHOT_MOTION").is_some();
-    let compact = mode == "compact" || moving;
+    let keyboard = std::env::var_os("SHOT_IME").is_some();
+    let compact = mode == "compact" || moving || keyboard;
     let level: i32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(-1);
     let ui = MainWindow::new().unwrap();
     let _session = bind(&ui, None);
     ui.global::<skitgram_core::Metrics>().set_mobile(compact);
     // narrow: a phone-sized desktop window (no touch), as on Windows.
-    let (width, height) = match mode { "compact" => (1179, 2556), "narrow" => (500, 1060), _ => (1600, 1000) };
-    ui.window().set_size(slint::PhysicalSize::new(width, height));
+    let (width, height) = match mode {
+        "compact" => (1179, 2556),
+        "narrow" => (500, 1060),
+        _ => (1600, 1000),
+    };
+    ui.window()
+        .set_size(slint::PhysicalSize::new(width, height));
     if level >= 0 {
         lab::set_graphics(&ui, level);
     }
@@ -43,15 +53,30 @@ fn main() {
     if std::env::var_os("SHOT_LIST").is_some() {
         g.set_selected(0);
     }
-    if let Some(tab) = std::env::var("SHOT_TAB").ok().and_then(|s| s.parse().ok()) {
+    let tab = std::env::var("SHOT_TAB").ok().and_then(|s| s.parse().ok());
+    let switch = std::env::var("SHOT_SWITCH")
+        .ok()
+        .and_then(|s| s.parse().ok());
+    if tab.is_some() || switch.is_some() {
         g.set_selected(0);
-        if tab == 1 || tab == 4 {
-            use slint::Model;
-            let data = (0..40).map(|i| g.get_rows().row_data(i % 12).unwrap()).collect::<Vec<_>>();
-            let entries = slint::ModelRc::new(slint::VecModel::from(data));
-            if tab == 1 { g.set_calls(entries); } else { g.set_contacts(entries); }
+        use slint::Model;
+        let rows = g.get_rows();
+        for index in [tab, switch].into_iter().flatten() {
+            if index == 1 || index == 4 {
+                let data = (0..60)
+                    .map(|i| rows.row_data(i % rows.row_count()).unwrap())
+                    .collect::<Vec<_>>();
+                let entries = slint::ModelRc::new(slint::VecModel::from(data));
+                if index == 1 {
+                    g.set_calls(entries);
+                } else {
+                    g.set_contacts(entries);
+                }
+            }
         }
-        g.set_tab(tab);
+        if let Some(index) = tab {
+            g.set_tab(index);
+        }
     }
     if std::env::var_os("SHOT_SETTINGS").is_some() {
         g.set_selected(0);
@@ -59,10 +84,19 @@ fn main() {
         g.set_section(0);
         g.set_section_name("Оформление".into());
     }
+    let peer = std::env::var_os("SHOT_PEER").is_some();
+    if peer {
+        g.set_selected(11);
+        g.set_title("Тестовый контакт".into());
+        g.set_initials("Т".into());
+        g.set_peer_open(true);
+    }
     let drag: Option<Vec<f32>> = std::env::var("SHOT_DRAG")
         .ok()
         .map(|s| s.split(',').map(|v| v.parse().unwrap()).collect());
-    let release: Option<u64> = std::env::var("SHOT_RELEASE").ok().map(|s| s.parse().unwrap_or(4));
+    let release: Option<u64> = std::env::var("SHOT_RELEASE")
+        .ok()
+        .map(|s| s.parse().unwrap_or(4));
     // Steps of 16 ms: settle 60 frames, then 12 drag moves 2 frames apart,
     // then the optional release wait, then one snapshot.
     let step = Rc::new(Cell::new(0u64));
@@ -79,7 +113,57 @@ fn main() {
         if n == 5 {
             ui.global::<Telegram>().set_notice(Default::default());
         }
-        if moving && n >= 30 {
+        // A desktop show/resize resets the safe area. Supply Android insets
+        // after that initial layout, as the real window adapter would.
+        if n == 9 && keyboard {
+            i_slint_core::window::WindowInner::from_pub(w).set_window_item_safe_area(
+                i_slint_core::lengths::LogicalEdges::new(40., 16., 0., 0.),
+            );
+        }
+        if n == 9 && peer {
+            use skitgram_core::{Tile, Vault};
+            let v = ui.global::<Vault>();
+            v.set_status("в сети".into());
+            v.set_themed(true);
+            v.set_premium(true);
+            v.set_top(slint::Color::from_rgb_u8(135, 148, 158));
+            v.set_bottom(slint::Color::from_rgb_u8(97, 112, 123));
+            v.set_handle("@example".into());
+            v.set_birthday("22 мая".into());
+            v.set_bio("Пример описания с переносом строки в профиле.".into());
+            v.set_channel("Канал".into());
+            v.set_last_post("Новая публикация для проверки переноса строки".into());
+            v.set_post_time("вт".into());
+            v.set_members("200 подписчиков".into());
+            v.set_song("Summer — Example".into());
+            let heart =
+                slint::Image::load_from_path(std::path::Path::new("ui/icons/heart.svg")).unwrap();
+            let tile = Tile {
+                pic: heart,
+                ..Default::default()
+            };
+            v.set_gifts(slint::ModelRc::new(slint::VecModel::from(vec![
+                tile.clone();
+                16
+            ])));
+            v.set_stories(slint::ModelRc::new(slint::VecModel::from(vec![tile; 18])));
+        }
+        if n == 60 {
+            if let Some(tab) = switch {
+                ui.global::<Telegram>().invoke_navigate(tab);
+            }
+        }
+        if keyboard && ((60..=75).contains(&n) || (90..=105).contains(&n)) {
+            let frame = if n < 90 { n - 59 } else { 105 - n };
+            let size = w.size().to_logical(w.scale_factor());
+            let h = size.height * 0.42 * frame as f32 / 16.;
+            w.set_virtual_keyboard(
+                slint::LogicalPosition::new(0., size.height - h),
+                slint::LogicalSize::new(size.width, h),
+                i_slint_core::InternalToken,
+            );
+        }
+        if moving && n >= 30 && !peer && switch.is_none() && !keyboard {
             ui.global::<skitgram_core::Graphics>().set_page_moving(true);
             if n == 30 {
                 w.dispatch_event(WindowEvent::PointerScrolled {
@@ -93,20 +177,38 @@ fn main() {
         // SHOT_AT=<steps> holds the window longer, e.g. to watch idle frames
         // with SLINT_DEBUG_PERFORMANCE=refresh_lazy,console.
         let hold: Option<u64> = std::env::var("SHOT_AT").ok().and_then(|s| s.parse().ok());
-        let shot_at = if let Some(at) = hold { at } else { match (&drag, release) {
-            (None, _) => 90,
-            (Some(_), None) => settle + 24 + 2,
-            (Some(_), Some(r)) => settle + 24 + 1 + r,
-        } };
+        let shot_at = if let Some(at) = hold {
+            at
+        } else {
+            match (&drag, release) {
+                (None, _) if keyboard => 82,
+                (None, _) => 90,
+                (Some(_), None) => settle + 24 + 2,
+                (Some(_), Some(r)) => settle + 24 + 1 + r,
+            }
+        };
         if let Some(d) = &drag {
-            let at = |x: f32| slint::LogicalPosition::new(x, d[1]);
+            let at = |t: f32| {
+                slint::LogicalPosition::new(
+                    d[0] + (d[2] - d[0]) * t,
+                    d[1] + (d.get(3).copied().unwrap_or(d[1]) - d[1]) * t,
+                )
+            };
             if n == settle {
-                w.dispatch_event(WindowEvent::PointerPressed { position: at(d[0]), button: PointerEventButton::Left });
+                w.dispatch_event(WindowEvent::PointerPressed {
+                    position: at(0.),
+                    button: PointerEventButton::Left,
+                });
             } else if n > settle && n <= settle + 24 && (n - settle) % 2 == 0 {
                 let i = (n - settle) / 2;
-                w.dispatch_event(WindowEvent::PointerMoved { position: at(d[0] + (d[2] - d[0]) * i as f32 / 12.) });
+                w.dispatch_event(WindowEvent::PointerMoved {
+                    position: at(i as f32 / 12.),
+                });
             } else if release.is_some() && n == settle + 25 {
-                w.dispatch_event(WindowEvent::PointerReleased { position: at(d[2]), button: PointerEventButton::Left });
+                w.dispatch_event(WindowEvent::PointerReleased {
+                    position: at(1.),
+                    button: PointerEventButton::Left,
+                });
             }
         }
         if hold.is_none() || n < 5 {
@@ -115,10 +217,14 @@ fn main() {
         if n == shot_at {
             let img = w.take_snapshot().expect("snapshot");
             let file = std::fs::File::create(&out).unwrap();
-            let mut enc = png::Encoder::new(std::io::BufWriter::new(file), img.width(), img.height());
+            let mut enc =
+                png::Encoder::new(std::io::BufWriter::new(file), img.width(), img.height());
             enc.set_color(png::ColorType::Rgba);
             enc.set_depth(png::BitDepth::Eight);
-            enc.write_header().unwrap().write_image_data(img.as_bytes()).unwrap();
+            enc.write_header()
+                .unwrap()
+                .write_image_data(img.as_bytes())
+                .unwrap();
             let _ = slint::quit_event_loop();
         }
     });

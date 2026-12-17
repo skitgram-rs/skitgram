@@ -117,6 +117,24 @@ fn motion(ui: &MainWindow) {
                             let size = ui.window().size().to_logical(ui.window().scale_factor());
                             let position = slint::LogicalPosition::new(size.width / 2. - 6., 30.);
                             let button = PointerEventButton::Left;
+                            // A vertical drag that ends inside the same label and
+                            // a slide across labels must both leave "All" selected.
+                            for start in [
+                                slint::LogicalPosition::new(position.x, position.y - 14.),
+                                slint::LogicalPosition::new(position.x - 42., position.y),
+                            ] {
+                                ui.window().dispatch_event(WindowEvent::PointerPressed {
+                                    position: start,
+                                    button,
+                                });
+                                ui.window()
+                                    .dispatch_event(WindowEvent::PointerMoved { position });
+                                ui.window().dispatch_event(WindowEvent::PointerReleased {
+                                    position,
+                                    button,
+                                });
+                                assert!(!g.get_missed_only(), "segment changed during drag");
+                            }
                             ui.window()
                                 .dispatch_event(WindowEvent::PointerPressed { position, button });
                             ui.window()

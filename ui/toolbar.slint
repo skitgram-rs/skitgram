@@ -64,21 +64,29 @@ export component MainToolbar inherits Rectangle {
     callback select(int);
     height: Metrics.toolbar-height;
     // Frosted: the tint moves to a child above the blurred backdrop.
-    background: Graphics.backdrop ? transparent : Palette.glass;
+    background: Graphics.backdrop || Graphics.liquid ? transparent : Palette.glass;
     drop-shadow-color: Graphics.backdrop ? #00000038 : #00000070;
     drop-shadow-blur: 10px;
     drop-shadow-offset-y: 3px;
     border-radius: self.height / 2;
     border-width: 1px;
     border-color: root.marker == #55D6F5 ? root.marker : Graphics.liquid ? transparent : Graphics.lit ? Glass.rim : Palette.rim;
-    property <float> lift: touch.pressed ? 1 : 0;
+    // Prepare the page below a real press before the user releases the tab.
+    out property <bool> preparing: touch.pressed && root.destination != root.active-tab;
+    property <bool> dragging;
+    property <bool> direct: touch.pressed && (!Metrics.mobile || root.dragging);
+    property <float> lift: touch.pressed ? (root.direct ? 1 : 0.45) : 0;
     animate lift { duration: Graphics.liquid ? 300ms : 165ms; easing: Graphics.liquid ? Motion.spring : ease-out; }
     if Graphics.backdrop: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; border-color: Glass.frost; }
-    if Graphics.backdrop: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; background: Palette.glass.transparentize(Glass.thin); }
+    if Graphics.backdrop || Graphics.liquid: Rectangle {
+        width: root.width; height: root.height; border-radius: root.height / 2;
+        border-color: Glass.contour;
+        background: Graphics.backdrop ? Palette.glass.transparentize(Glass.thin) : Palette.glass;
+    }
     if Graphics.lit && !Graphics.liquid: Rectangle { width: root.width; height: root.height; border-radius: root.height / 2; background: Glass.sheen; }
     if Graphics.liquid && root.marker != #55D6F5: Rectangle {
         width: root.width; height: root.height; border-radius: root.height/2;
-        border-width: 1px; border-color: Glass.rim;
+        background: Glass.contour; border-width: 1px; border-color: Glass.rim;
     }
     property <float> position: clamp((touch.mouse-x - 4px - root.slot/2)/(root.slot + 4px),0,3);
     // Visual slots are independent of stable route ids.
@@ -89,9 +97,9 @@ export component MainToolbar inherits Rectangle {
     property <length> finger: root.position * (root.slot + 4px);
     property <length> trail: root.finger;
     animate trail { duration: 35ms; easing: ease-out; }
-    property <length> cursor: touch.pressed ? root.finger + clamp((root.trail - root.finger) * 0.12,-4px,4px) : root.selected-slot * (root.slot + 4px);
+    property <length> cursor: root.direct ? root.finger + clamp((root.trail - root.finger) * 0.12,-4px,4px) : root.selected-slot * (root.slot + 4px);
     animate cursor {
-        duration: touch.pressed ? 0ms : Graphics.liquid ? 420ms : 175ms;
+        duration: root.direct ? 0ms : Metrics.mobile ? 310ms : 175ms;
         easing: Graphics.liquid ? Motion.spring : Motion.glide;
     }
     property <length> slot: (self.width - 20px) / 4;
@@ -101,7 +109,7 @@ export component MainToolbar inherits Rectangle {
         last-center: root.width - 4px - root.slot/2;
         home: self.first-center + root.selected-slot * (root.slot + 4px);
         home-width: root.slot; hover-width: root.slot;
-        pointer: touch.mouse-x; origin: touch.pressed-x; held: touch.pressed;
+        pointer: touch.mouse-x; origin: touch.pressed-x; held: root.direct || (touch.pressed && root.destination == root.active-tab);
     }
     if !Graphics.liquid: SelectionPill {
         x: 4px + root.cursor - root.lift*8px;
@@ -118,11 +126,15 @@ export component MainToolbar inherits Rectangle {
         label: name;
         unread: root.unread;
         marker: root.marker;
-        active-tab: touch.pressed ? root.destination : root.active-tab;
+        active-tab: root.direct ? root.destination : root.active-tab;
         hovering: touch.pressed && root.destination == root.routes[index];
     }
     touch := TouchArea {
+        moved => {
+            if self.pressed && abs(self.mouse-x - self.pressed-x) > 5px { root.dragging = true; }
+        }
         pointer-event(e) => {
+            if e.kind == PointerEventKind.down { root.dragging = false; }
             if e.kind == PointerEventKind.up && e.button == PointerEventButton.left
                 && self.mouse-y >= -12px && self.mouse-y <= self.height + 12px {
                 root.select(root.destination);

@@ -1,6 +1,6 @@
 import { GlassMenu } from "glass-menu.slint";
 import { Avatar, ColoredTitle, ChatScroll } from "chats.slint";
-import { GlassSurface, BackButton, Palette, Metrics, Graphics, Motion, SelectionPill, GlassThumb } from "theme.slint";
+import { GlassSurface, BackButton, Palette, Metrics, Graphics, ContinuousFill, Segments } from "theme.slint";
 
 export struct Tile { date:int, sender:string, portrait:image, key:string, sid:int, pic:image, title:string, albums:string, hidden:bool, video:bool }
 export struct Album { key:string, title:string }
@@ -59,21 +59,28 @@ export global Vault {
 component Button inherits GlassSurface {
     in property <string> label;
     in property <image> icon;
+    in property <length> icon-size: 22px;
     callback tap;
     height: Metrics.action-height; width: self.height;
     engaged: area.pressed;
     finger-x: area.mouse-x; finger-y: area.mouse-y;
     delta-x: area.mouse-x - area.pressed-x; delta-y: area.mouse-y - area.pressed-y;
-    if root.icon.width > 0: Image { source:root.icon; width:22px; height:22px; colorize:white; }
+    if root.icon.width > 0: Image { source:root.icon; width:root.icon-size; height:root.icon-size; colorize:white; }
     Text { text:root.label; color:white; font-size:16px; font-weight:600; vertical-alignment:center; horizontal-alignment:center; overflow:elide; }
     area := TouchArea { clicked => { root.tap(); } }
 }
 component Line inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
-    padding-left:16px; padding-right:16px; padding-top:10px; padding-bottom:11px; spacing:3px;
-    Text { text:root.label; color: #ffffff99; font-size:14px; }
-    Text { text:root.value; color:white; font-size:17px; wrap:word-wrap; }
+    in property <bool> divider;
+    in property <bool> link;
+    padding-left:16px; padding-right:16px;
+    if root.divider: Rectangle { height: max(1phx,0.65px); background: #ffffff24; }
+    Rectangle { height: 12px; }
+    Text { text:root.label; color: #ffffffa6; font-size:15px; }
+    Rectangle { height: 3px; }
+    Text { text:root.value; color:root.link && (!Vault.premium || Vault.themed) ? Palette.accent : white; font-size:18px; wrap:word-wrap; }
+    Rectangle { height: 13px; }
 }
 export component GalleryPage inherits Rectangle {
     in property <length> top;
@@ -92,6 +99,10 @@ export component GalleryPage inherits Rectangle {
     callback back;
     callback call;
     property <bool> mine: owner == 0;
+    property <length> avatar-y: Metrics.mobile ? 27px : 24px;
+    property <length> avatar-size: Metrics.phone ? 122px : 130px;
+    property <length> action-size: clamp(content.width * 0.151,56px,64px);
+    property <color> profile-glass: Vault.premium ? (Graphics.liquid ? #18212b48 : #ffffff1a) : Palette.glass;
     property <int> tab;
     property <int> index;
     property <bool> settled;
@@ -130,7 +141,8 @@ export component GalleryPage inherits Rectangle {
     background: Vault.premium && !Vault.themed ? @linear-gradient(165deg,Vault.top,Vault.bottom) : Palette.canvas;
     clip:true;
     if Vault.themed: Rectangle {
-        y:min(0px,scroll.viewport-y);height:self.tail + root.top + (root.mine ? 388px : 469px) + (Vault.song=="" ? -48px : 0px) + root.expansion*(content.width - 246px - root.top);
+        y:min(0px,scroll.viewport-y);
+        height: self.tail + max(1px, details.y + content.y - (Vault.channel == "" ? 0px : 75px));
         // Keep the color behind the name, then ease the fade over the channel card.
         property <length> tail: Metrics.phone ? 0px : 72px;
         background:@linear-gradient(180deg,Vault.top 0%,Vault.bottom 78%,Vault.bottom 100%);
@@ -157,12 +169,13 @@ export component GalleryPage inherits Rectangle {
         width:100%; height:100%; viewport-width:self.width; viewport-height:content.preferred-height;
         content := VerticalLayout {
             y:0px; x:(parent.width - self.width)/2; width:min(parent.width - 32px,510px); height:self.preferred-height;
-            padding-top:root.top;padding-bottom:42px + root.bottom; spacing:12px;
+            padding-top:root.top;padding-bottom:42px + root.bottom; spacing:16px;
             Rectangle {
-                height:185px + root.expansion*(content.width - 246px - root.top);
+                property <length> normal: root.avatar-y + root.avatar-size;
+                height: self.normal + root.expansion*(content.width - 65px - root.top - self.normal);
                 Rectangle {
-                    width:118px + root.expansion*(content.width + 32px - 118px);height:self.width;
-                    y:65px - root.expansion*(65px + root.top);
+                    width:root.avatar-size + root.expansion*(content.width + 32px - root.avatar-size);height:self.width;
+                    y:root.avatar-y - root.expansion*(root.avatar-y + root.top);
                     if root.expansion==0 || root.first-photo.width==0: Rectangle {
                         opacity:1 - root.expansion;
                         Avatar { width:100%;height:100%;uid:root.owner;photo:root.photo;initials:root.initials; }
@@ -180,28 +193,28 @@ export component GalleryPage inherits Rectangle {
             VerticalLayout {
                 spacing:3px;
                 Rectangle {
-                    height:34px;
+                    height:max(36px,title-text.preferred-height);
                     property <length> extra:Vault.badge.width>0 ? 34px : 0px;
-                    title-text:=Text { visible:false;x:(parent.width - self.width - parent.extra)/2;width:min(parent.width - parent.extra,self.preferred-width);text:root.title;font-size:27px;font-weight:700;color:white;vertical-alignment:center;overflow:elide; }
-                    ColoredTitle {x:title-text.x;width:title-text.width;height:parent.height;size:27px;text:root.title;centered:true;}
+                    title-text:=Text { opacity:0;x:(parent.width - self.width - parent.extra)/2;width:min(parent.width - parent.extra,self.preferred-width);text:root.title;font-size:29px;font-weight:700;color:white;vertical-alignment:center;overflow:elide; }
+                    ColoredTitle {x:title-text.x;width:title-text.width;height:parent.height;size:29px;text:root.title;centered:true;}
                     if Vault.badge.width>0: Image { x:title-text.x + title-text.width + 5px;width:29px;height:29px;source:Vault.badge;image-fit:contain; }
                 }
                 Text { text:root.status; font-size:16px;color:#ffffffbb;horizontal-alignment:center;overflow:elide; }
             }
             if Vault.song!="": Rectangle { height:36px;
-                GlassSurface { width:min(parent.width,music.preferred-width + 52px);height:30px;tint:Graphics.liquid ? #12172056 : #ffffff1a;
+                GlassSurface { width:min(parent.width,music.preferred-width + 52px);height:27px;tint:Graphics.liquid ? #18212b48 : #ffffff1a;
                     for h[i] in [7,14,10,5]: Rectangle {x:12px + 4px*i;width:2px;height:h*1px;border-radius:1px;background:white;}
                     music := Text { x:32px;width:parent.width - 44px;text:Vault.song;color:white;horizontal-alignment:center;vertical-alignment:center;overflow:elide;font-size:14px; }
                 }
             }
             if !root.mine: HorizontalLayout {
-                height:78px;spacing:4px;
+                height:root.action-size + 42px;spacing:4px; padding-left:10px; padding-right:10px;
                 for name[i] in ["Звонок",Vault.muted || Vault.silent ? "Без звука" : "Звук","Поиск","Ещё"]: Rectangle {
-                    Button {y:0px;width:Graphics.liquid ? min(56px,parent.width) : 50px;height:self.width;tint:Vault.premium ? (Graphics.liquid ? #12172060 : #ffffff18) : Palette.glass;
+                    Button {y:0px;width:min(root.action-size,parent.width);height:self.width;tint:root.profile-glass;icon-size:26px;
                         icon:i==0 ? @image-url("icons/phone.svg") : i==1 ? @image-url("icons/bell.svg") : i==2 ? @image-url("icons/search.svg") : @image-url("icons/more.svg");
                         tap=>{ if i==0 {root.call();}else if i==1 {Vault.panel=7;}else if i==2 {root.draft="";Vault.results="";Vault.panel=2;}else{Vault.panel=3;} }
                     }
-                    Text {y:Graphics.liquid ? 60px : 55px;text:name;color:white;font-size:12px;horizontal-alignment:center;}
+                    Text {y:root.action-size + 6px;text:name;color:white;font-size:12px;font-weight:500;horizontal-alignment:center;}
                 }
             }
             if Vault.channel!="": VerticalLayout {
@@ -211,24 +224,26 @@ export component GalleryPage inherits Rectangle {
                     Text {text:"КАНАЛ";font-size:13px;font-weight:600;color:white;}
                     Text {text:Vault.members;font-size:13px;color:white;horizontal-alignment:right;}
                 }
-                Rectangle {height:84px;background:root.card;border-radius:22px;
-                    Rectangle {x:12px;width:56px;height:56px;clip:true;border-radius:28px;background:#ffffff16;
+                Rectangle {height:Metrics.phone ? 88px : 94px;
+                    ContinuousFill {fill:root.card;}
+                    Rectangle {x:14px;width:60px;height:60px;clip:true;border-radius:30px;background:#ffffff16;
                         if Vault.logo.width>0: Image {width:100%;height:100%;source:Vault.logo;image-fit:cover;}
                         if Vault.logo.width==0: Image {width:26px;height:26px;source:@image-url("icons/chats.svg");}
                     }
-                    ColoredTitle {x:80px;y:10px;width:parent.width - 146px;height:22px;text:Vault.channel;size:17px;}
+                    ColoredTitle {x:86px;y:12px;width:parent.width - 152px;height:22px;text:Vault.channel;size:18px;}
                     Text {x:parent.width - 66px;y:12px;width:52px;text:Vault.post-time;font-size:14px;color:#ffffff99;horizontal-alignment:right;}
-                    Text {x:80px;y:33px;width:parent.width - 94px;height:41px;text:Vault.last-post;wrap:word-wrap;overflow:elide;font-size:15px;color:#ffffffaa;}
+                    Text {x:86px;y:36px;width:parent.width - 100px;height:42px;text:Vault.last-post;wrap:word-wrap;overflow:elide;font-size:16px;color:#ffffffaa;}
                     TouchArea {clicked=>{Vault.request("channel","");root.back();}}
                 }
             }
-            Rectangle {
-                background:root.card;border-radius:22px;height:facts.preferred-height;
+            details := Rectangle {
+                height:facts.preferred-height;
+                if facts.preferred-height>0px: ContinuousFill {fill:root.card;}
                 facts := VerticalLayout {
                     if root.phone!="": Line {label:"мобильный";value:root.phone;}
-                    if root.handle!="": Line {label:"имя пользователя";value:root.handle;}
-                    if root.birthday!="": Line {label:"день рождения";value:root.birthday;}
-                    if root.bio!="": Line {label:"о себе";value:root.bio;}
+                    if root.handle!="": Line {label:"имя пользователя";value:root.handle;link:true;divider:root.phone!="";}
+                    if root.birthday!="": Line {label:"день рождения";value:root.birthday;divider:root.phone!="" || root.handle!="";}
+                    if root.bio!="": Line {label:"о себе";value:root.bio;divider:root.phone!="" || root.handle!="" || root.birthday!="";}
                 }
             }
             tabs := Rectangle {height:48px;}
@@ -258,62 +273,42 @@ export component GalleryPage inherits Rectangle {
             }
             if root.tab==1 && root.rows.length>0: Text {text:"Нажмите на подарок, чтобы рассмотреть его поближе.";color:#ffffffaa;wrap:word-wrap;horizontal-alignment:center;font-size:14px;}
         }
+        // Keep the sticky selector inside the Flickable so the profile owns
+        // vertical drags that start on a label, including at the pinned edge.
+        if root.compact: Rectangle {
+            y:-scroll.viewport-y;height:root.top + (root.sticky ? 148px : 98px);
+            background:@linear-gradient(180deg,#000a,#0006 52%,transparent);
+        }
+        Segments {
+            y:max(root.top + 68px - scroll.viewport-y,tabs.y + content.y);
+            x:content.x;width:content.width;height:46px;
+            first-share:root.mine ? 0.35 : 0.43;
+            last-share:root.mine ? 0.22 : 0;
+            selected:root.tab;
+            choose(i)=>{ root.choose(i); }
+            for name[i] in ["Публикации","Подарки","Архив"]: Rectangle {
+                visible:root.mine || i<2;x:3px + (i==0 ? 0px : i==1 ? parent.first : parent.first + parent.second);
+                width:i==0 ? parent.first : i==1 ? parent.second : parent.third;
+                property <length> icon:clamp(self.width*0.115,11px,20px);
+                property <length> extra:i==1 ? min(3,Vault.gifts.length)*self.icon + 2px : 0px;
+                label:=Text { x:(parent.width - self.width - parent.extra)/2;width:min(parent.width - parent.extra,self.preferred-width);text:name;font-size:clamp(content.width/(root.mine ? 25 : 21),11px,16px);font-weight:600;color:white;vertical-alignment:center;overflow:elide;}
+                if i==1: Rectangle {
+                    x:label.x + label.width + 2px;width:parent.extra;property <length> thumb:parent.icon;
+                    for j in 3: Image { x:j*parent.thumb;width:parent.thumb;height:self.width;source:j<Vault.gifts.length ? Vault.gifts[j].pic : @image-url("icons/more.svg");visible:j<Vault.gifts.length;image-fit:contain; }
+                }
+            }
+        }
     }
     }
     if root.reveal<1: Rectangle {background:Palette.canvas;opacity:1 - root.reveal;TouchArea {}}
-    if root.compact: Rectangle {
-        y:0px;height:root.top + (root.sticky ? 148px : 98px);
-        background:@linear-gradient(180deg,#000a,#0006 52%,transparent);
-    }
-    GlassSurface {
-        opacity:root.reveal;y:max(root.top + 68px,scroll.viewport-y + tabs.y);width:content.width;height:46px;
-        property <length> track:self.width - 6px;
-        property <length> first:self.track*(root.mine ? 0.35 : 0.43);
-        property <length> second:self.track*(root.mine ? 0.43 : 0.57);
-        property <length> third:root.mine ? self.track - self.first - self.second : 0px;
-        property <int> active:drag.pressed ? (drag.mouse-x < 3px + first ? 0 : !root.mine || drag.mouse-x < 3px + first + second ? 1 : 2) : root.tab;
-        // The lens takes the width of the option under the finger.
-        if Graphics.liquid: GlassThumb {
-            home-width: root.tab == 0 ? parent.first : root.tab == 1 ? parent.second : parent.third;
-            home: 3px + (root.tab == 0 ? 0px : root.tab == 1 ? parent.first : parent.first + parent.second) + self.home-width/2;
-            hover-width: parent.active == 0 ? parent.first : parent.active == 1 ? parent.second : parent.third;
-            first-center: 3px + parent.first/2;
-            last-center: parent.width - 3px - (root.mine ? parent.third : parent.second)/2;
-            pointer: drag.mouse-x; origin: drag.pressed-x; held: drag.pressed;
-        }
-        if !Graphics.liquid: SelectionPill {
-            width:(parent.active==0 ? parent.first : parent.active==1 ? parent.second : parent.third) + (drag.pressed ? 8px : 0px);
-            x:drag.pressed ? clamp(drag.mouse-x - self.width/2,-3px,parent.width - self.width + 3px) : 3px + (root.tab==0 ? 0px : root.tab==1 ? parent.first : parent.first + parent.second);
-            y:drag.pressed ? -3px : 3px;height:parent.height - 2*self.y;
-            lifted:drag.pressed;
-            animate x {duration:drag.pressed ? 0ms : Graphics.liquid ? 380ms : 165ms;easing:Graphics.liquid ? Motion.spring : ease-out;}
-            animate width,y {duration:Graphics.liquid ? 260ms : 130ms;easing:Graphics.liquid ? Motion.spring : ease-out;}
-        }
-        for name[i] in ["Публикации","Подарки","Архив"]: Rectangle {
-            visible:root.mine || i<2;x:3px + (i==0 ? 0px : i==1 ? parent.first : parent.first + parent.second);
-            width:i==0 ? parent.first : i==1 ? parent.second : parent.third;
-            property <length> icon:clamp(self.width*0.115,11px,20px);
-            property <length> extra:i==1 ? min(3,Vault.gifts.length)*self.icon + 2px : 0px;
-            label:=Text { x:(parent.width - self.width - parent.extra)/2;width:min(parent.width - parent.extra,self.preferred-width);text:name;font-size:clamp(content.width/(root.mine ? 25 : 21),11px,16px);font-weight:600;color:white;vertical-alignment:center;overflow:elide;}
-            if i==1: Rectangle {
-                x:label.x + label.width + 2px;width:parent.extra;property <length> thumb:parent.icon;
-                for j in 3: Image { x:j*parent.thumb;width:parent.thumb;height:self.width;source:j<Vault.gifts.length ? Vault.gifts[j].pic : @image-url("icons/more.svg");visible:j<Vault.gifts.length;image-fit:contain; }
-            }
-        }
-        drag:=TouchArea {
-            pointer-event(e)=>{if e.kind==PointerEventKind.up && e.button==PointerEventButton.left {
-                root.choose(self.mouse-x < 3px + parent.first ? 0 : !root.mine || self.mouse-x < 3px + parent.first + parent.second ? 1 : 2);
-            }}
-        }
-    }
     if root.compact: GlassSurface {y:root.top + 10px;width:min(240px,parent.width - 152px);height:Metrics.action-height;
         VerticalLayout { alignment:center;
             Text {text:root.title;color:white;horizontal-alignment:center;font-size:16px;font-weight:600;overflow:elide;}
             Text {text:root.tab==1 ? root.count : root.status;color:#ffffffbb;font-size:13px;horizontal-alignment:center;overflow:elide;}
         }
     }
-    BackButton {x:12px;y:root.top + 10px;tapped=>{root.close();}}
-    if root.mine && !root.compact: Button {x:parent.width - self.width - 12px;y:root.top + 10px;width:Metrics.edit-width;label:"Изм.";tap=>{root.edit();}}
+    BackButton {x:12px;y:root.top + 10px;tint:root.profile-glass;tapped=>{root.close();}}
+    if root.mine && !root.compact: Button {x:parent.width - self.width - 12px;y:root.top + 10px;width:Metrics.edit-width;tint:root.profile-glass;label:"Изм.";tap=>{root.edit();}}
     if root.mine && !root.compact: Button {x:parent.width - self.width - Metrics.edit-width - 20px;y:root.top + 10px;icon:@image-url("icons/story.svg");tap=>{root.post();}}
     if root.compact && root.tab==1: Button {x:parent.width - self.width - 12px;y:root.top + 10px;icon:@image-url("icons/contact-sort.svg");tap=>{Vault.panel=6;}}
     if Vault.panel==3: GlassMenu {

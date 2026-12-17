@@ -1,7 +1,7 @@
 import { GalleryPage, Vault } from "gallery.slint";
 import { Avatar, ChatScroll } from "chats.slint";
 import { SettingsMenu } from "settings-menu.slint";
-import { GlassSurface, BackButton, Palette, GroupCard, Metrics, Graphics, GlassThumb, SelectionPill } from "theme.slint";
+import { GlassSurface, BackButton, Palette, GroupCard, Metrics, Segments } from "theme.slint";
 
 export struct Account {
     first: string, last: string, handle: string, bio: string, birthday: string, tint: int,
@@ -262,29 +262,15 @@ export component ProfilePage inherits Rectangle {
                 }
                 if !root.live: Rectangle {
                     height: 46px;
-                    Rectangle {
-                        width: min(334px, parent.width); border-color: root.marker == #55D6F5 ? root.marker : Palette.rim; border-width: 1px; border-radius: 23px; background: #272729;
-                        if Graphics.liquid: GlassThumb {
-                            first-center: 3px + self.home-width/2;
-                            last-center: self.width - self.first-center;
-                            home-width: (self.width - 6px)/2; hover-width: self.home-width;
-                            home: root.gifts ? self.last-center : self.first-center;
-                            pointer: picker.mouse-x; origin: picker.pressed-x; held: picker.pressed;
-                        }
-                        HorizontalLayout {
-                            padding: 3px;
-                            for title[i] in ["Публикации", "Подарки"]: Rectangle {
-                                width: (parent.width - 6px) / 2;
-                                if !Graphics.liquid && root.gifts == (i == 1): SelectionPill { width: parent.width; height: parent.height; }
-                                Text { text: title; color: white; font-size: 17px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; }
-                            }
-                        }
-                        picker := TouchArea {
-                            pointer-event(e) => {
-                                if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                                    root.gifts = self.mouse-x >= self.width/2;
-                                }
-                            }
+                    Segments {
+                        width: min(334px, parent.width); height: parent.height;
+                        marker: root.marker;
+                        selected: root.gifts ? 1 : 0;
+                        choose(i) => { root.gifts = i == 1; }
+                        for title[i] in ["Публикации", "Подарки"]: Text {
+                            x: 3px + i * parent.first; width: parent.first;
+                            text: title; color: white; font-size: 17px; font-weight: 600;
+                            horizontal-alignment: center; vertical-alignment: center;
                         }
                     }
                 }

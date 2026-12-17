@@ -1,6 +1,6 @@
 import { GalleryPage, Vault } from "gallery.slint";
 import { MainToolbar } from "toolbar.slint";
-import { GlassSurface, BackButton, Palette, Metrics, Graphics, Motion, SelectionPill, GlassThumb } from "theme.slint";
+import { GlassSurface, BackButton, Palette, Metrics, Graphics, Segments } from "theme.slint";
 import { ProfilePage, Account } from "profile.slint";
 import { SettingsMenu } from "settings-menu.slint";
 import { ChatScroll, ListItem, ChatRow, Avatar, ChatsPage, ChatAction } from "chats.slint";
@@ -97,6 +97,8 @@ export global Telegram {
     callback dismiss;
     changed query => { self.filter(); }
     changed filter-id => { self.filter(); }
+    // Keep the previous main page mounted only for the slide between tabs.
+    out property <int> previous-tab: -1;
     public function navigate(i:int) {
         if Pick.count > 0 { Pick.act("cancel"); }
         if self.saving { return; }
@@ -104,6 +106,9 @@ export global Telegram {
         self.editing = false;
         if i == 3 && self.tab != 3 { self.origin = self.tab; }
         self.adding=false; self.call-info=false;
+        if i != self.tab {
+            self.previous-tab = Metrics.mobile && i != 3 && self.tab != 3 && self.section < 0 && self.selected == 0 ? self.tab : -1;
+        }
         self.tab = i;
         self.section = -1;
         if self.call-edit { self.directory-action("reset",0); self.call-edit=false; }
@@ -277,42 +282,18 @@ component ValueRow inherits Rectangle {
         Text { text: root.value; font-size: 15px; color: Palette.secondary; horizontal-alignment: right; vertical-alignment: center; }
     }
 }
-component CallSwitch inherits GlassSurface {
+component CallSwitch inherits Segments {
     height: Metrics.action-height;
-    property <length> track: self.width - 6px;
-    property <length> first: self.track * 0.38;
-    property <length> split: 3px + root.first;
-    property <float> phase: hit.pressed ? clamp((hit.mouse-x - 3px - root.first/2)/(root.track/2),0,1) : Telegram.missed-only ? 1 : 0;
-    animate phase { duration: hit.pressed ? 0ms : Graphics.liquid ? 380ms : 165ms; easing: Graphics.liquid ? Motion.spring : ease-out; }
-    if Graphics.liquid: GlassThumb {
-        home: Telegram.missed-only ? root.split + (root.track - root.first)/2 : 3px + root.first/2;
-        home-width: Telegram.missed-only ? root.track - root.first : root.first;
-        hover-width: hit.mouse-x >= root.split ? root.track - root.first : root.first;
-        first-center: 3px + root.first/2;
-        last-center: root.split + (root.track - root.first)/2;
-        pointer: hit.mouse-x; origin: hit.pressed-x; held: hit.pressed;
-    }
-    if !Graphics.liquid: SelectionPill {
-        x: 3px + root.phase * root.first - (hit.pressed ? 4px : 0px); y: hit.pressed ? -3px : 3px;
-        height: parent.height - 2 * self.y;
-        width: root.first + root.phase * (root.track - 2 * root.first) + (hit.pressed ? 8px : 0px);
-        lifted: hit.pressed;
-        animate y { duration: Graphics.liquid ? 260ms : 135ms; easing: Graphics.liquid ? Motion.spring : ease-out; }
+    first-share: 0.38;
+    selected: Telegram.missed-only ? 1 : 0;
+    choose(i) => {
+        Telegram.directory-action("reset",0);
+        Telegram.missed-only = i == 1;
     }
     for name[i] in ["Все","Пропущ."]: Text {
-        x: 3px + i * root.first; width: i == 0 ? root.first : root.track - root.first; text: name;
+        x: 3px + i * root.first; width: i == 0 ? root.first : root.second; text: name;
         font-size: clamp(root.track/10,11px,16px); font-weight: 600; color: white;
         horizontal-alignment: center; vertical-alignment: center;
-    }
-    hit := TouchArea {
-        pointer-event(e) => {
-            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
-                if Telegram.missed-only != (self.mouse-x >= root.split) {
-                    Telegram.directory-action("reset",0);
-                    Telegram.missed-only = self.mouse-x >= root.split;
-                }
-            }
-        }
     }
 }
 component DirectoryEntry inherits Rectangle {
@@ -697,6 +678,7 @@ component Details inherits Rectangle {
 }
 
 component AccountPane inherits Rectangle {
+    in property <bool> overview;
     in property <length> top;
     in property <length> bottom;
     in property <bool> compact;
@@ -723,7 +705,7 @@ component AccountPane inherits Rectangle {
             account <=> Telegram.account; editing <=> Telegram.editing; photo: Telegram.my-photo; phone: Telegram.phone;
             live: true; loaded: Telegram.profile-ready; saving: Telegram.saving; initials: Telegram.letter;
             bottom-inset: self.overview ? Metrics.toolbar-height + Metrics.toolbar-gap + 12px : 16px;
-            overview: root.compact && Telegram.tab == 2;
+            overview: root.compact && root.overview;
             show-back: root.compact || Telegram.tab == 3;
             commit(a) => { Telegram.save(a); }
             back => { Telegram.back(); }
@@ -737,6 +719,7 @@ component AccountPane inherits Rectangle {
     }
 }
 export component TelegramPage inherits Rectangle {
+    in property <length> resting-height;
     in property <bool> keyboard-visible;
     in property <length> status-inset;
     in property <length> navigation-inset;
@@ -751,17 +734,38 @@ export component TelegramPage inherits Rectangle {
         if Telegram.opened: Login { y: 66px; width: parent.width; height: max(0px,parent.height - 66px); }
     }
     property <float> tab-position: root.tab-index;
-    animate tab-position { duration: 300ms; easing: cubic-bezier(0.23,0.78,0.24,1); }
+    animate tab-position {
+        duration: Metrics.mobile ? 360ms : 300ms;
+        easing: Metrics.mobile ? cubic-bezier(0.38,0,0.24,1) : cubic-bezier(0.23,0.78,0.24,1);
+    }
     property <int> tab-index: [2,1,3,3,0][Telegram.tab];
-    property <int> last-index;
+    property <int> last-index: 2;
     property <int> span: 1;
     changed tab-index => {
         root.span = max(1,abs(root.tab-index - root.last-index));
         root.last-index = root.tab-index;
     }
     property <float> lag: clamp((root.tab-index - root.tab-position)/root.span,-1,1);
+    // Each endpoint travels one width even if the tapped tabs aren't adjacent.
+    // The toolbar stays fixed. Its live backdrop samples the composited pages.
+    property <bool> paging: Metrics.mobile && root.compact && Telegram.previous-tab >= 0
+        && Telegram.previous-tab != Telegram.tab && Telegram.tab != 3 && abs(root.lag) > 0.001;
+    property <int> leaving: root.paging ? Telegram.previous-tab : -1;
+    // Split the two full-screen snapshots. Reuse the outgoing layer from
+    // pointer down, and mount the incoming page only once it has visible pixels.
+    property <bool> preparing;
+    property <bool> warming: root.preparing && Metrics.mobile && root.compact && !root.hide-toolbar;
+    property <bool> cache-page: (root.paging || root.warming) && (root.width / 1phx)*(root.height / 1phx) <= 4200000;
+    pure function show-page(tab:int) -> bool {
+        return root.leaving == tab || (Telegram.tab == tab && (!root.paging || (1 - abs(root.lag))*root.width >= 0.5phx));
+    }
+    pure function page-x(tab:int) -> length {
+        if !root.paging { return 0px; }
+        let offset = round(root.lag * root.width / 1phx)*1phx;
+        return tab == Telegram.tab ? offset : offset + (root.lag < 0 ? root.width : -root.width);
+    }
     // Reuse the scroll fallback while two pages slide past each other.
-    property <bool> sliding: Metrics.mobile && (abs(root.lag) > 0.001 || (root.push > 0 && root.push < 1) || transition.running);
+    property <bool> sliding: Metrics.mobile && (root.warming || abs(root.lag) > 0.001 || (root.push > 0 && root.push < 1) || transition.running);
     changed sliding => { Graphics.page-moving = root.sliding; }
     property <bool> hide-toolbar: Telegram.chat-edit || Telegram.editing || (root.compact && (root.chat-open || Telegram.tab == 3 || Telegram.section >= 0));
     property <float> toolbar-offset: root.hide-toolbar || Telegram.call-sheet || Telegram.call-edit ? 1 : 0;
@@ -786,19 +790,21 @@ export component TelegramPage inherits Rectangle {
     if Telegram.ready: Rectangle {
         clip: Telegram.confirm-logout || (root.status-inset == 0px && root.navigation-inset == 0px);
         page := Rectangle {
-            x: abs(root.lag) > 0.001 ? root.lag * min(root.width * 0.19,100px) : root.shift;
+            x: root.paging ? 0px : abs(root.lag) > 0.001 ? root.lag * min(root.width * 0.19,100px) : root.shift;
             width: parent.width; height: parent.height;
             opacity: Metrics.mobile ? 1 : 1 - 0.45 * max(abs(root.lag),root.remaining);
         inbox := ChatsPage {
             loading: Telegram.list-loading;
             status-inset: root.status-inset;
-            x: root.push * root.master * (root.departing ? 0.08 : -0.22); y: -root.status-inset; width: root.master;
+            x: root.page-x(0) + root.push * root.master * (root.departing ? 0.08 : -0.22);
+            y: -root.status-inset; width: root.master;
+            cache-rendering-hint: root.cache-page && self.visible;
             transform-scale-x: 100% - root.push * 6%;
             transform-scale-y: self.transform-scale-x;
             opacity: Metrics.mobile ? 1 : 1 - root.push * 0.42;
             height: parent.height + root.status-inset + root.navigation-inset;
             // Preserve scroll state but skip the covered translucent list after the transition.
-            visible: Telegram.tab == 0 && (!root.compact || root.push < 1);
+            visible: root.show-page(0) && (!root.compact || root.push < 1);
             connection: Telegram.connection; compact: root.compact;
             live: true; items: Telegram.rows; contacts: Telegram.recent;
             active-id: root.compact ? 0 : Telegram.selected;
@@ -823,16 +829,26 @@ export component TelegramPage inherits Rectangle {
             x: root.master; width: parent.width - self.x; text: "Выберите чат"; color: Palette.secondary;
             font-size: 18px; horizontal-alignment: center; vertical-alignment: center;
         }
-        if Telegram.tab == 1 || Telegram.tab == 4: Directory {
-            width: min(parent.width,690px); x: (parent.width - self.width)/2;
-            // Only the scrolling background extends behind Android system bars.
-            top-inset: Metrics.mobile ? root.status-inset : 0px;
-            y: -self.top-inset;
-            height: parent.height + self.top-inset + (Metrics.mobile ? root.navigation-inset : 0px);
-            calls: Telegram.tab == 1;
+        for id in [1,4]: Rectangle {
+            if root.show-page(id): Directory {
+                width: min(parent.width,690px);
+                x: (parent.width - self.width)/2 + root.page-x(id);
+                top-inset: Metrics.mobile ? root.status-inset : 0px;
+                y: -self.top-inset;
+                height: parent.height + self.top-inset + (Metrics.mobile ? root.navigation-inset : 0px);
+                calls: id == 1;
+                cache-rendering-hint: root.cache-page;
+            }
         }
-        if Telegram.tab == 2 || Telegram.tab == 3: AccountPane { top:root.status-inset; bottom:root.navigation-inset;compact: root.compact; master: root.master; }
+        if root.show-page(2) || Telegram.tab == 3: AccountPane {
+            top:root.status-inset; bottom:root.navigation-inset;
+            compact: root.compact; master: root.master;
+            overview: Telegram.tab != 3;
+            x: root.page-x(2); width: parent.width;
+            cache-rendering-hint: root.cache-page;
+        }
         Conversation {
+            resting-height: root.resting-height;
             x: root.compact ? (root.departing ? -1 : 1) * (1 - root.push) * parent.width : root.master;
             width: root.compact ? parent.width : parent.width - root.master;
             status-inset: root.status-inset;
@@ -864,8 +880,12 @@ export component TelegramPage inherits Rectangle {
 
         Rectangle {
             x: 0px; width: root.width; height: parent.height;
+        if root.paging: TouchArea {}
         MainToolbar {
-            // Keep the bar mounted throughout both legs of navigation.
+            // Keep navigation state mounted. With edge-to-edge insets the
+            // translated bar can still be on the surface, behind the IME.
+            visible: root.toolbar-offset < 1;
+            changed preparing => { root.preparing = self.preparing; }
             x: (root.master - self.width)/2;
             y: parent.height - self.height - Metrics.toolbar-gap + root.toolbar-offset * (self.height + Metrics.toolbar-gap + root.navigation-inset + 12px);
             width: min(440px,root.master - (Metrics.phone ? 24px : 40px));

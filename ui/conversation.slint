@@ -496,7 +496,9 @@ component Composer inherits Rectangle {
         input-scroll.viewport-y = clamp(input-scroll.viewport-y,
             max(min(0px, input-scroll.height - input.height), -y), max(min(0px, input-scroll.height - input.height), min(0px, input-scroll.height - y - root.line-height)));
     }
-    property <length> bar: 46px;
+    // Keep the tap targets at least 44px even with the slimmer material.
+    property <length> bar: Metrics.phone ? 40px : 42px;
+    property <length> inset-y: 8px;
     in property <bool> keyboard-visible;
     property <length> quote: Pick.reply == "" ? 0px : 50px;
     property <float> join: root.draft != "" ? 1 : 0;
@@ -515,8 +517,11 @@ component Composer inherits Rectangle {
             input.set-selection-offsets(input.anchor-position-byte-offset, input.cursor-position-byte-offset);
         }
     }
-    changed input-geometry => {
-        if Metrics.mobile && input.has-focus && input.cursor-position-byte-offset >= 0 {
+    property <bool> repositioning: Metrics.keyboard-moving;
+    changed repositioning => { if !root.repositioning { root.refresh-cursor(); } }
+    changed input-geometry => { root.refresh-cursor(); }
+    function refresh-cursor() {
+        if Metrics.mobile && !Metrics.keyboard-moving && input.has-focus && input.cursor-position-byte-offset >= 0 {
             root.refreshing-handles = true;
             input.set-selection-offsets(input.anchor-position-byte-offset, input.cursor-position-byte-offset);
             root.refreshing-handles = false;
@@ -536,17 +541,17 @@ component Composer inherits Rectangle {
         x: 0px; y: parent.height - self.height;
         height: root.bar; width: root.bar; marker: root.marker;
         visible:!root.live || root.capture==0;
-        Image { width: 30px; height: 30px; source: @image-url("icons/clip.svg"); }
+        Image { width: 26px; height: 26px; source: @image-url("icons/clip.svg"); }
         engaged: press1.pressed;
-        finger-x: press1.mouse-x; finger-y: press1.mouse-y;
+        finger-x: press1.mouse-x + press1.x; finger-y: press1.mouse-y + press1.y;
         delta-x: press1.mouse-x - press1.pressed-x; delta-y: press1.mouse-y - press1.pressed-y;
-        press1 := TouchArea { clicked => { root.hint("Вложения пока недоступны"); } }
+        press1 := TouchArea { width:max(parent.width,44px);height:max(parent.height,44px); clicked => { root.hint("Вложения пока недоступны"); } }
     }
     field := Surface {
         visible: Recorder.status == "" && (!root.live || root.capture==0);
         x: root.bar + 6px;
         width: parent.width - 2 * self.x + root.extension;
-        height: root.quote + max(root.bar, min(root.limit, input.preferred-height) + 20px);
+        height: root.quote + max(root.bar, min(root.limit, input.preferred-height) + 2 * root.inset-y);
         marker: root.marker;
         highlighted: input.has-focus;
         engaged: pad.pressed || empty-hit.pressed || sticker-hit.pressed || focus-pulse.running;
@@ -557,12 +562,12 @@ component Composer inherits Rectangle {
         pad := TouchArea { clicked => { input.focus(); } }
         if root.draft == "": Text {
             x: 15px; y: root.quote; height: parent.height - root.quote; width: parent.width - root.extension - 60px;
-            text: "Сообщение"; color: Palette.secondary; font-size: Metrics.phone ? 17px : 19px;
+            text: "Сообщение..."; color: Palette.secondary; font-size: Metrics.phone ? 17px : 19px;
             vertical-alignment: center; overflow: elide;
         }
         input-scroll := Flickable {
-            x: 15px; y: root.quote + 10px;
-            width: parent.width - root.extension - 61px; height: parent.height - root.quote - 20px;
+            x: 15px; y: root.quote + root.inset-y;
+            width: parent.width - root.extension - 61px; height: parent.height - root.quote - 2 * root.inset-y;
             viewport-width: self.width;
             viewport-height: max(self.height, input.preferred-height);
             interactive: Metrics.mobile && self.viewport-height > self.height;
@@ -630,7 +635,7 @@ component Composer inherits Rectangle {
         sticker-hit := TouchArea {
             x: parent.width - root.extension - 45px; y: parent.height - root.bar;
             width: 44px; height: root.bar;
-            Image { source: @image-url("icons/sticker.svg"); width: 27px; height: 27px; colorize: Palette.secondary; }
+            Image { source: @image-url("icons/sticker.svg"); width: 24px; height: 24px; colorize: Palette.secondary; }
             clicked => { root.hint("Стикеры пока недоступны"); }
         }
     }
@@ -683,13 +688,13 @@ component Composer inherits Rectangle {
         property <float> sending: root.draft != "" ? 1 : 0;
         animate sending { duration: 155ms; easing: ease-out; }
         engaged: button.pressed;
-        finger-x: button.mouse-x; finger-y: button.mouse-y;
+        finger-x: button.mouse-x + button.x; finger-y: button.mouse-y + button.y;
         delta-x: button.mouse-x - button.pressed-x; delta-y: button.mouse-y - button.pressed-y;
         property <length> shift:root.held && !Recorder.locked && root.live ? clamp(button.mouse-x - button.pressed-x,-78px,0px) : 0px;
         property <length> lift:root.held && !Recorder.locked && root.live ? clamp(button.mouse-y - button.pressed-y,-46px,0px) : 0px;
         animate lift {duration:root.held && !Recorder.locked ? 0ms : 210ms;easing:ease-out;}
         animate shift {duration:root.held && !Recorder.locked ? 0ms : 170ms;easing:ease-out;}
-        property <length> icon-size: 30px;
+        property <length> icon-size: 26px;
         Image {
             source: Recorder.video ? @image-url("icons/video-note.svg") : @image-url("icons/microphone.svg");
             colorize: root.held ? #ff453a : white;
@@ -711,6 +716,7 @@ component Composer inherits Rectangle {
             Image {source:@image-url("icons/send.svg");colorize:#171719;width:28px;height:28px;}
         }
         button := TouchArea {
+            width: max(parent.width,44px); height: max(parent.height,44px);
             moved=>{if root.live && root.held && Recorder.busy && !Recorder.locked {
                 if self.mouse-x - self.pressed-x < -72px {Recorder.stop(false);root.held=false;root.armed=false;}
                 else if self.mouse-y - self.pressed-y < -45px {Recorder.locked=true;}
@@ -803,7 +809,15 @@ export component Conversation inherits Rectangle {
     property <length> header-top: root.status-inset + Metrics.action-top;
     in property <length> navigation-inset;
     property <length> composer-margin: Metrics.toolbar-gap + root.navigation-inset;
-    property <length> safe-bottom: (Pick.count > 0 ? 46px : compose.height) + root.composer-margin + 14px;
+    // While anchored at the tail, the keyboard translates the history as a
+    // single screen-sized layer. Its rows and projection stay at rest.
+    in property <length> resting-height;
+    property <bool> carry: Metrics.mobile && Metrics.keyboard-moving && root.shown
+        && root.following && !Metrics.touching && root.resting-height > 0px
+        && Pick.count == 0 && !Recorder.showing && !Recorder.busy;
+    property <length> lift: root.carry ? max(0px, root.resting-height - (root.height - root.navigation-inset)) : 0px;
+    property <length> safe-bottom: (Pick.count > 0 ? 46px : compose.height)
+        + (root.carry ? Metrics.toolbar-gap : root.composer-margin) + 14px;
     property <length> scroll-end: min(0px, history.height - history.viewport-height);
     property <int> count: root.items.length;
     clip: true;
@@ -818,7 +832,7 @@ export component Conversation inherits Rectangle {
             }
             HistoryProbe.mounted=root.windowed ? Timeline.indices.length : root.items.length;
             HistoryProbe.extent=messages.height;
-            HistoryProbe.usable=history.height - root.status-inset - 70px - root.safe-bottom;
+            HistoryProbe.usable=history.height - root.lift - root.status-inset - 70px - root.safe-bottom;
             HistoryProbe.offset=history.viewport-y - root.scroll-end;
         }
     }
@@ -836,7 +850,10 @@ export component Conversation inherits Rectangle {
 
     // Scroll behind the controls. Reserve their space only at the end of the history.
     history-clip := Rectangle {
-        x: 0px; y: 0px; width: parent.width; height: parent.height; clip: true;
+        x: 0px; y: -root.lift; width: parent.width;
+        height: root.carry ? root.resting-height : parent.height;
+        clip: true;
+        cache-rendering-hint: root.carry && (root.width / 1phx) * (root.resting-height / 1phx) <= 4200000;
     history := ChatScroll {
         interactive: Metrics.mobile || !root.live;
         moved => { root.following = root.at-end && Timeline.tail; }

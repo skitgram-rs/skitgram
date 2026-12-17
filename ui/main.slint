@@ -167,8 +167,19 @@ export component MainWindow inherits Window {
     // Android may draw behind both system bars. IME and navigation insets overlap.
     property <length> keyboard-overlap: root.virtual-keyboard-size.height > 0px
         ? max(0px, root.height - root.virtual-keyboard-position.y) : 0px;
+    // Follow every Android inset, without adding a second easing curve.
+    // Restore live measurement once the keyboard (or emoji panel) settles.
+    ime-settle := Timer {
+        // A restart alone cannot start a never-armed Slint timer.
+        interval: 80ms; running: Metrics.keyboard-moving;
+        triggered => { Metrics.keyboard-moving = false; }
+    }
     changed keyboard-overlap => {
-        if Metrics.mobile && Graphics.liquid && Graphics.frosted {
+        if Metrics.mobile {
+            Metrics.keyboard-moving = true;
+            ime-settle.restart();
+        }
+        if Metrics.mobile && Graphics.frosted {
             Graphics.last-scroll = animation-tick();
             Graphics.in-motion = true;
         }
@@ -863,6 +874,7 @@ export component MainWindow inherits Window {
         }
         }
         if Telegram.available: TelegramPage {
+            resting-height: root.height - root.safe-area-insets.bottom;
             keyboard-visible: root.keyboard-visible;
             navigation-inset: Metrics.mobile && !root.keyboard-visible ? root.safe-area-insets.bottom : 0px;
             status-inset: Metrics.mobile ? root.safe-area-insets.top : root.caption-inset; compact: root.compact; master: root.master-width; width: parent.width; height: parent.height; }

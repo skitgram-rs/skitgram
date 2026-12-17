@@ -4,6 +4,7 @@
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import android.view.ActionMode;
+import android.view.Choreographer;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.MotionEvent;
@@ -552,6 +553,30 @@ public class SlintAndroidJavaHelper {
                         }
                     });
         }
+    }
+
+    // Start and stop on the Activity thread. Keep at most one callback
+    // registered. The render thread never waits for the UI thread.
+    private boolean animating;
+    private static native void frameReady();
+    private final Choreographer.FrameCallback frame = new Choreographer.FrameCallback() {
+        @Override public void doFrame(long frameTimeNanos) {
+            if (!animating || mActivity.isFinishing() || mActivity.isDestroyed()) return;
+            Choreographer.getInstance().postFrameCallback(this);
+            frameReady();
+        }
+    };
+
+    public void setAnimating(final boolean active) {
+        mActivity.runOnUiThread(new Runnable() {
+            @Override public void run() {
+                if (active == animating) return;
+                animating = active;
+                Choreographer clock = Choreographer.getInstance();
+                if (active) clock.postFrameCallback(frame);
+                else clock.removeFrameCallback(frame);
+            }
+        });
     }
 
     public float displayRate() {

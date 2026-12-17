@@ -142,6 +142,12 @@ fn main() {
             compact && n > 0,
             "use SKITGRAM_COMPACT=1 and at least one message"
         );
+        // A gesture inset is already reserved while the IME is down. On
+        // Android the IME overlaps this inset instead of stacking above it.
+        let bottom_inset = 16.;
+        i_slint_core::window::WindowInner::from_pub(ui.window()).set_window_item_safe_area(
+            i_slint_core::lengths::LogicalEdges::new(40., bottom_inset, 0., 0.),
+        );
         let mut feed = Feed::new(n, "short");
         feed.open(&ui, false);
         feed.publish(&ui);
@@ -165,14 +171,29 @@ fn main() {
                 i_slint_core::InternalToken,
             );
             frame(0.);
-            let drift = (marked.get() - (base - h)).abs();
+            if bottom == 16 {
+                assert!(ui.global::<skitgram_core::Metrics>().get_keyboard_moving());
+            }
+            let expected = base - (h - bottom_inset).max(0.);
+            let drift = (marked.get() - expected).abs();
             worst = worst.max(drift);
             assert!(
                 marked.get() > 0. && drift <= 1.,
                 "IME height {h}, drift {drift}"
             );
+            if bottom == 16 || bottom == 0 {
+                // Both the open and closed keyboard must hand off to the
+                // live layout at the very same position, without a late jump.
+                for _ in 0..8 {
+                    frame(0.);
+                    let handoff = (marked.get() - expected).abs();
+                    worst = worst.max(handoff);
+                    assert!(handoff <= 1., "IME height {h}, handoff drift {handoff}");
+                }
+                assert!(!ui.global::<skitgram_core::Metrics>().get_keyboard_moving());
+            }
         }
-        println!("32 IME frames, max drift {worst}px");
+        println!("32 IME frames and return to live history, max drift {worst}px");
         ui.hide().unwrap();
         return;
     }

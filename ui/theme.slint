@@ -6,6 +6,7 @@ export global Metrics {
     out property <bool> phone: mobile || narrow;
     in property <int> gesture;
     in property <bool> touching;
+    in-out property <bool> keyboard-moving;
     in property <length> touch-y;
     in property <float> release-speed;
     out property <length> toolbar-height: phone ? 60px : 70px;
@@ -57,9 +58,12 @@ export global Glass {
     // transparent, blue 167 is the tag, red the blur sigma and green the
     // rust-glass preset (regular, lens, thick). Invisible to every other renderer.
     // Liquid glass stays clear and bends the edges; lit glass is frosted.
-    // Bit 3 requests the moving, low-resolution optical pass. The
+    // Bit 3 requests the lower-resolution moving pass, bit 4 the continuous
+    // outline. Zero blur marks foreground paint on the same outline. The
     // foreground, clip and highlight are always at display resolution.
-    out property <int> quality-flag: Graphics.moving ? 8 : 0;
+    out property <int> quality-flag: (Graphics.moving ? 8 : 0) + (Graphics.liquid ? 16 : 0);
+    out property <color> contour: Graphics.liquid ? rgba(0, 0, 167, 0) : transparent;
+    out property <brush> touch: @radial-gradient(circle,#ffffff42 0%,#ffffff12 40%,#ffffff00 69%);
     out property <color> frost: Graphics.liquid ? rgba(4, 1 + root.quality-flag, 167, 0) : rgba(14, 0, 167, 0);
     out property <color> panel: Graphics.liquid ? rgba(11, 3 + root.quality-flag, 167, 0) : root.frost;
     // How much of a glass tint to drop over a blurred backdrop.
@@ -71,7 +75,7 @@ export global Glass {
 }
 
 export global Palette {
-    out property <color> glass: #252529de;
+    out property <color> glass: #323237e2;
     out property <color> canvas: #000000;
     out property <color> group: #1c1c1e;
     out property <color> secondary: #a1a1a6;
@@ -80,12 +84,39 @@ export global Palette {
     out property <color> rim: #ffffff29;
 }
 
-// Match the 60px single-row capsule and keep the same radius for taller groups.
+// Two mirrored cubic Beziers per corner. The first three points are
+// collinear at each straight edge, so curvature starts and ends at zero.
+// Both derivatives match at the diagonal. Keep circles on the native path.
+export component ContinuousFill inherits Path {
+    in property <length> radius: Metrics.phone ? 24px : 26px;
+    width: 100%; height: 100%;
+    property <float> w: self.width / 1px;
+    property <float> h: self.height / 1px;
+    property <float> r: max(0,min(self.w/2,self.h/2,1.45 * self.radius/1px));
+    property <float> a: self.r * 0.2;
+    property <float> b: self.r * 0.4;
+    property <float> c: self.r * 0.8;
+    viewbox-x: 0; viewbox-y: 0;
+    viewbox-width: max(1,root.w); viewbox-height: max(1,root.h);
+    MoveTo { x: root.r; y: 0; }
+    LineTo { x: root.w - root.r; y: 0; }
+    CubicTo { control-1-x: root.w - root.c; control-1-y: 0; control-2-x: root.w - root.b; control-2-y: 0; x: root.w - root.a; y: root.a; }
+    CubicTo { control-1-x: root.w; control-1-y: root.b; control-2-x: root.w; control-2-y: root.c; x: root.w; y: root.r; }
+    LineTo { x: root.w; y: root.h - root.r; }
+    CubicTo { control-1-x: root.w; control-1-y: root.h - root.c; control-2-x: root.w; control-2-y: root.h - root.b; x: root.w - root.a; y: root.h - root.a; }
+    CubicTo { control-1-x: root.w - root.b; control-1-y: root.h; control-2-x: root.w - root.c; control-2-y: root.h; x: root.w - root.r; y: root.h; }
+    LineTo { x: root.r; y: root.h; }
+    CubicTo { control-1-x: root.c; control-1-y: root.h; control-2-x: root.b; control-2-y: root.h; x: root.a; y: root.h - root.a; }
+    CubicTo { control-1-x: 0; control-1-y: root.h - root.b; control-2-x: 0; control-2-y: root.h - root.c; x: 0; y: root.h - root.r; }
+    LineTo { x: 0; y: root.r; }
+    CubicTo { control-1-x: 0; control-1-y: root.c; control-2-x: 0; control-2-y: root.b; x: root.a; y: root.a; }
+    CubicTo { control-1-x: root.b; control-1-y: 0; control-2-x: root.c; control-2-y: 0; x: root.r; y: 0; }
+    Close {}
+}
 export component GroupCard inherits Rectangle {
     min-width: 0px;
     min-height: 56px;
-    background: Palette.group;
-    border-radius: min(Metrics.menu-row / 2, self.height / 2, self.width / 2);
+    ContinuousFill { fill: Palette.group; }
     @children
 }
 
@@ -201,26 +232,44 @@ export component GlassSurface inherits Rectangle {
         border-radius: min(self.width/2,self.height/2,root.radius + root.extra-y);
         // Over a blurred backdrop the tint can be thinner, as on iOS.
         background: Graphics.backdrop ? root.tint.transparentize(root.light ? 0.28 : root.panel && Graphics.liquid ? 0.32 : Glass.thin) : root.tint;
-        border-width: 1px;
-        border-color: root.marker == #55D6F5 ? root.marker
-            : Graphics.lit && !root.light ? (root.engaged ? Glass.rim-pressed : Glass.rim)
-            : root.engaged ? #ffffff60 : root.highlighted ? #ffffff38 : Palette.rim;
+        border-color: Glass.contour;
+        Rectangle {
+            width: body.width; height: body.height;
+            border-radius: body.border-radius; background: Glass.contour;
+            border-width: 1px;
+            border-color: root.marker == #55D6F5 ? root.marker
+                : Graphics.lit && !root.light ? (root.engaged ? Glass.rim-pressed : Glass.rim)
+                : root.engaged ? #ffffff60 : root.highlighted ? #ffffff38 : Palette.rim;
+        }
         Rectangle {
             border-radius: parent.border-radius;
             background: root.light ? #00000020 : #ffffff27;
+            border-color: Glass.contour;
             opacity: Graphics.liquid ? clamp(force.value*0.4,0,1) : root.pressure;
         }
         if Graphics.liquid && !root.light: Rectangle {
             width: body.width; height: body.height;
             border-radius: body.border-radius;
-            clip: true;
+            border-color: Glass.contour;
             background: @linear-gradient(180deg,#ffffff11 0%,#ffffff00 13%,#ffffff00 87%,#ffffff0e 100%);
-            if root.shine > 0.001: Rectangle {
-                width: min(136px,root.height*2.5); height: self.width;
-                x: root.glow-x - body.x - self.width/2;
-                y: root.glow-y - body.y - self.height/2;
-                background: @radial-gradient(circle,#ffffff42 0%,#ffffff12 40%,#ffffff00 69%);
+            // Position the radial brush within the Skia contour. Other
+            // renderers can use their regular rectangular clipping path.
+            if root.shine > 0.001 && Graphics.frost: Rectangle {
+                border-radius: body.border-radius;
+                border-color: rgba(255 * clamp((root.glow-x - body.x)/max(1px,body.width),0,1),
+                                   255 * clamp((root.glow-y - body.y)/max(1px,body.height),0,1),168,0);
+                background: Glass.touch;
                 opacity: root.shine;
+            }
+            if root.shine > 0.001 && !Graphics.frost: Rectangle {
+                border-radius: body.border-radius; clip: true;
+                Rectangle {
+                    width: min(136px,root.height*2.5); height: self.width;
+                    x: root.glow-x - body.x - self.width/2;
+                    y: root.glow-y - body.y - self.height/2;
+                    background: Glass.touch;
+                    opacity: root.shine;
+                }
             }
         }
         // Light from above: a soft sheen on the upper half and a faint
@@ -234,7 +283,51 @@ export component GlassSurface inherits Rectangle {
     @children
 }
 
-// Selection of a tab bar or a segmented control. At rest it is a matte
+// A tap commits a selection. Vertical motion belongs to the surrounding
+// Flickable, including gestures that return to the original point.
+export component Segments inherits GlassSurface {
+    in property <int> selected;
+    in property <float> first-share: 0.5;
+    in property <float> last-share: 0;
+    callback choose(int);
+    out property <length> track: root.width - 6px;
+    out property <length> first: root.track * root.first-share;
+    out property <length> third: root.track * root.last-share;
+    out property <length> second: root.track - root.first - root.third;
+    pure function index-at(x:length) -> int {
+        return x < 3px + root.first ? 0 : root.third == 0px || x < 3px + root.first + root.second ? 1 : 2;
+    }
+    Rectangle {
+        x: 3px + (root.selected == 0 ? 0px : root.selected == 1 ? root.first : root.first + root.second);
+        y: 3px;
+        height: parent.height - 6px;
+        width: root.selected == 0 ? root.first : root.selected == 1 ? root.second : root.third;
+        border-radius: self.height / 2;
+        border-color: Glass.contour;
+        background: Graphics.frosted ? #0a0a0cb0 : #0c0c0ede;
+        animate x, width { duration: 215ms; easing: cubic-bezier(0.28,0.08,0.25,1); }
+    }
+    @children
+    hit := TouchArea {
+        property <bool> moved-away;
+        pure function drift() -> bool {
+            return max(abs(hit.mouse-y - hit.pressed-y),abs(hit.mouse-x - hit.pressed-x)) > 7px;
+        }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down { self.moved-away = false; }
+            if e.kind == PointerEventKind.cancel { self.moved-away = true; }
+        }
+        moved => { if self.pressed && self.drift() { self.moved-away = true; } }
+        clicked => {
+            let next = root.index-at(self.mouse-x);
+            if !self.moved-away && !self.drift() && next == root.index-at(self.pressed-x) && next != root.selected {
+                root.choose(next);
+            }
+        }
+    }
+}
+
+// The bottom tab bar keeps the draggable thumb. At rest it is a matte
 // darkening of the glass; held by the finger it lifts into a clear glass lens.
 export component SelectionPill inherits Rectangle {
     in property <bool> lifted;
@@ -250,7 +343,11 @@ export component SelectionPill inherits Rectangle {
             ? (Graphics.frosted ? #ffffff12 : Graphics.lit ? #5c5c64e6 : #62626ab8)
             : (Graphics.frosted ? #0a0a0cb0 : #0c0c0ede);
         animate background { duration: 140ms; easing: ease-out; }
-        border-width: 1px;
+        border-color: Glass.contour;
+    }
+    Rectangle {
+        width: root.width; height: root.height; border-radius: root.radius;
+        background: Glass.contour; border-width: 1px;
         border-color: root.lifted ? (Graphics.lit ? Glass.rim-pressed : #ffffff55)
             : Graphics.lit ? #ffffff0a : transparent;
     }
@@ -333,7 +430,7 @@ export component Goo inherits Path {
         + " Z";
 }
 
-// Shared by the tab bar and both variable-width segmented controls.
+// Draggable lens for the main tab bar. Segments use a fixed selection.
 // Adapted from widgets/thumb.rs and segmented.rs. Coordinates are local
 // to the track. The caller owns hit testing, independent of lens lag.
 export component GlassThumb inherits Rectangle {

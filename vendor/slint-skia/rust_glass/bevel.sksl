@@ -4,18 +4,34 @@ float bevel(float t) {
     return 1.0 - sqrt(max(1.0 - u * u, 0.0));
 }
 
-float2 displacement(float2 p, float4 box, float radius, float3 profile) {
+// curve.xy are the shoulder extents, curve.z is the superellipse power.
+float2 displacement(float2 p, float4 box, float3 curve, float3 profile) {
     float2 delta = p - (box.xy + box.zw) * 0.5;
-    float2 q = abs(delta) - (box.zw - box.xy) * 0.5 + radius;
-    float2 corner = max(q, float2(0.0));
-    float len = length(corner);
-    float depth = radius - len - min(max(q.x, q.y), 0.0);
+    float2 edge = 0.5 * (box.zw - box.xy) - abs(delta);
+    float2 q = curve.xy - edge;
+    float depth = min(edge.x, edge.y);
+    float2 n = edge.x < edge.y ? float2(1, 0) : float2(0, 1);
+    // Straight sections need no powers, and circles keep the original
+    // distance calculation. Only curved shoulders need an implicit normal.
+    if (min(q.x, q.y) > 0.0) {
+        if (curve.z <= 2.0) {
+            float len = length(q);
+            depth = curve.x - len;
+            n = q / max(len, 0.0001);
+        } else {
+            float2 uv = q / curve.xy;
+            float2 g = pow(uv, float2(curve.z - 1.0));
+            float norm = pow(max(dot(uv, g), 0.000001), 1.0 / curve.z);
+            float2 normal = g / curve.xy;
+            n = normal / max(length(normal), 0.000001);
+            // Project the distance to the contour onto its normal.
+            depth = dot(q, n) * (1.0 / norm - 1.0);
+        }
+    }
     if (depth >= max(profile.x, profile.y)) {
         return float2(0.0);
     }
-    // Analytic normal on both the arcs and the straight sections.
-    float2 axis = q.x > q.y ? float2(1, 0) : float2(0, 1);
-    float2 n = sign(delta) * (len > 0.0001 ? corner / len : axis);
+    n *= sign(delta);
     float d = profile.z * bevel(depth / profile.y) - bevel(depth / profile.x);
     return n * d;
 }

@@ -346,8 +346,12 @@ impl<'a> SkiaItemRenderer<'a> {
                 skia_safe::sampling_options::FilterMode::Linear,
                 self.default_paint().as_ref(),
             );
+            RenderingResult::ContinueRenderingWithoutChildren
+        } else {
+            // A temporary transition layer is only an optimization. If allocation
+            // fails (or the bounds are empty), keep drawing the live children.
+            RenderingResult::ContinueRenderingChildren
         }
-        RenderingResult::ContinueRenderingWithoutChildren
     }
 
     fn render_layer(
@@ -435,24 +439,22 @@ impl<'a> SkiaItemRenderer<'a> {
     }
 }
 
-// SkitGram: frosted glass. A fully transparent border colour whose blue
-// channel is FROST_TAG asks for the blurred backdrop under the rectangle:
-// red is the blur sigma and green the rust-glass preset (0 = blur only).
-// Other renderers draw nothing for a transparent border, so the tag is inert
-// there. Keep in sync with Glass.frost in ui/theme.slint.
+// See Glass in ui/theme.slint. Non-Skia backends see transparent paint.
+// A nonzero red channel requests a backdrop. Zero marks a foreground
+// brush that shares the same outline. The touch highlight has its own tag.
 const FROST_TAG: u8 = 0xA7;
+const GLOW_TAG: u8 = 0xA8;
 
-fn frost_tag(brush: &Brush) -> Option<(f32, f32)> {
+fn glass_tag(brush: &Brush, tag: u8) -> Option<(u8, u8)> {
     match brush {
-        Brush::SolidColor(c) if c.alpha() == 0 && c.blue() == FROST_TAG && c.red() > 0 => {
-            Some((c.red() as f32, c.green() as f32))
-        }
+        Brush::SolidColor(c) if c.alpha() == 0 && c.blue() == tag => Some((c.red(), c.green())),
         _ => None,
     }
 }
 
 #[path = "rust_glass/mod.rs"]
 mod rust_glass;
+use rust_glass::contour::Outline;
 #[path = "rust_glass/frame.rs"]
 pub(crate) mod glass_frame;
 
@@ -465,13 +467,12 @@ thread_local! {
 }
 
 impl SkiaItemRenderer<'_> {
-    fn draw_frost(&mut self, rrect: skia_safe::RRect, sigma: f32, lens: f32) {
+    fn draw_frost(&mut self, shape: &Outline, sigma: f32, lens: u8) {
         let scale = self.scale_factor.get();
-        let bounds = *rrect.rect();
-        let radius = rrect.radii(skia_safe::rrect::Corner::UpperLeft).x;
-        let moving = lens as u8 & 8 != 0;
-        let preset = lens as u8 & 7;
-        let material = (preset != 0).then(|| rust_glass::surface(&bounds, radius, scale, preset));
+        let bounds = *shape.bounds();
+        let moving = lens & 8 != 0;
+        let preset = lens & 7;
+        let material = (preset != 0).then(|| rust_glass::surface(shape.curve, scale, preset));
         #[cfg(feature = "glass-lab")]
         let shared = moving && !crate::glass_lab::legacy();
         #[cfg(not(feature = "glass-lab"))]
@@ -483,7 +484,7 @@ impl SkiaItemRenderer<'_> {
             }
             if preset == 1 {
                 if let (Some(frame), Some(m)) = (self.glass.as_mut(), material.as_ref()) {
-                    if frame.draw(self.canvas, rrect, scale, m, self.current_state.alpha).is_some() {
+                    if frame.draw(self.canvas, shape, scale, m, self.current_state.alpha).is_some() {
                         return;
                     }
                 }
@@ -542,7 +543,7 @@ impl SkiaItemRenderer<'_> {
                         &[bounds.left / divisor, bounds.top / divisor, bounds.right / divisor, bounds.bottom / divisor],
                     )
                     .ok()?;
-                builder.set_uniform_float("radius", &[radius / divisor]).ok()?;
+                builder.set_uniform_float("curve", &shape.curve.uniforms(divisor)).ok()?;
                 builder.set_uniform_float(
                     "profile",
                     &[m.depth.max(0.5) / divisor, m.outer_depth.max(0.5) / divisor, m.outer_refraction / depth],
@@ -575,7 +576,7 @@ impl SkiaItemRenderer<'_> {
         let mut paint = skia_safe::Paint::default();
         paint.set_alpha_f(self.current_state.alpha);
         self.canvas.save();
-        self.canvas.clip_rrect(rrect, skia_safe::ClipOp::Intersect, true);
+        shape.clip(self.canvas);
         self.canvas.save_layer(
             &skia_safe::canvas::SaveLayerRec::default()
                 .bounds(&bounds)
@@ -624,9 +625,43 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
         }
 
         let border_color = rect.border_color();
-        if let Some((sigma, lens)) = frost_tag(&border_color) {
-            let radius = rect.border_radius() * self.scale_factor;
-            self.draw_frost(to_skia_rrect(&geometry, &radius), sigma, lens);
+        let background = rect.background();
+        let layer = glass_tag(&border_color, FROST_TAG);
+        let rim = glass_tag(&background, FROST_TAG) == Some((0, 0));
+        let glow = glass_tag(&border_color, GLOW_TAG);
+        if layer.is_some() || rim || glow.is_some() {
+            let outer = to_skia_rrect(&geometry, &(rect.border_radius() * self.scale_factor));
+            if let Some((sigma @ 1.., flags)) = layer {
+                let shape = Outline::new(outer, flags & 16 != 0, 0.);
+                self.draw_frost(&shape, sigma as f32, flags);
+                return;
+            }
+            // Draw the tint and highlights inside the very same mask. Inset
+            // only the stroke centre, keeping its outer edge on the outline.
+            let stroke = if rim { (rect.border_width() * self.scale_factor).get() } else { 0. };
+            let shape = Outline::new(outer, true, stroke * 0.5);
+            let mut size = geometry.size;
+            if glow.is_some() {
+                let diameter = (136. * self.scale_factor.get()).min(size.height * 2.5);
+                size = PhysicalSize::new(diameter, diameter);
+            }
+            let brush = if rim { border_color } else { background };
+            if let Some(mut paint) = self.brush_to_paint(
+                brush, PhysicalLength::new(size.width), PhysicalLength::new(size.height),
+            ) {
+                paint.set_anti_alias(true);
+                if rim {
+                    paint.set_style(skia_safe::PaintStyle::Stroke).set_stroke_width(stroke);
+                }
+                if let Some((x, y)) = glow {
+                    let Some(shader) = paint.shader() else { return };
+                    let dx = x as f32 / 255. * geometry.size.width - size.width / 2.;
+                    let dy = y as f32 / 255. * geometry.size.height - size.height / 2.;
+                    paint.set_shader(shader.with_local_matrix(&Matrix::translate((dx, dy))));
+                }
+                shape.draw(self.canvas, &paint);
+            }
+            return;
         }
         let opaque_border = border_color.is_opaque();
         let mut border_width = if border_color.is_transparent() {
@@ -667,7 +702,7 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
         };
 
         if let Some(mut fill_paint) = self.brush_to_paint(
-            rect.background(),
+            background,
             geometry.width_length(),
             geometry.height_length(),
         ) {
@@ -1101,7 +1136,8 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
         if layer_item.cache_rendering_hint() {
             self.render_and_blend_layer(self_rc)
         } else {
-            self.image_cache.release(self_rc);
+            // render_layer stores the temporary GPU snapshot in layer_cache.
+            self.layer_cache.release(self_rc);
             RenderingResult::ContinueRenderingChildren
         }
     }

@@ -47,6 +47,7 @@ use std::sync::{Arc, Mutex};
 
 thread_local! {
     static CURRENT_WINDOW: RefCell<Weak<AndroidWindowAdapter>> = RefCell::new(Default::default());
+    static FRAME_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub struct AndroidPlatform {
@@ -116,42 +117,74 @@ impl i_slint_core::platform::Platform for AndroidPlatform {
         Ok(self.window.clone())
     }
     fn run_event_loop(&self) -> Result<(), PlatformError> {
-        let mut sample = None::<std::time::Instant>;
-        let mut frame_duration = Duration::from_secs_f64(1.0 / 60.0);
-        let mut last_frame = std::time::Instant::now();
-        loop {
-            let mut timeout = i_slint_core::platform::duration_until_next_timer_update();
-            if self.window.window.has_active_animations() {
-                if sample.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
-                    let hz = self.window.java_helper.display_rate().unwrap_or(60.0);
-                    if (24.0..=360.0).contains(&hz) {
-                        frame_duration = Duration::from_secs_f64(1.0 / hz as f64);
+        use android_activity::MainEvent;
+        use std::time::Instant;
+
+        // Only continuous animations need a frame clock. A first press or
+        // standalone update can still be presented without waiting for VSYNC.
+        let mut playing = false;
+        let mut visible = false;
+        let mut resumed = true;
+        let mut sample = None::<Instant>;
+        let mut watchdog = Duration::from_millis(32);
+        let mut last_tick = Instant::now();
+        let result = (|| -> Result<(), PlatformError> {
+            loop {
+                let mut timeout = i_slint_core::platform::duration_until_next_timer_update();
+                if playing {
+                    // Android may suspend callbacks while changing surfaces.
+                    // The timer is a fallback, not the normal animation clock.
+                    let wait = watchdog.saturating_sub(last_tick.elapsed());
+                    timeout = Some(timeout.map_or(wait, |t| t.min(wait)));
+                }
+                let mut r = Ok(ControlFlow::Continue(()));
+                self.app.poll_events(timeout, |e| {
+                    match &e {
+                        PollEvent::Main(MainEvent::InitWindow { .. }) => visible = true,
+                        PollEvent::Main(MainEvent::TerminateWindow { .. }) => visible = false,
+                        PollEvent::Main(MainEvent::Resume { .. }) => resumed = true,
+                        PollEvent::Main(MainEvent::Pause) => resumed = false,
+                        _ => (),
                     }
-                    sample = Some(std::time::Instant::now());
+                    i_slint_core::platform::update_timers_and_animations();
+                    r = self.window.process_event(&e);
+                    if let Some(event_listener) = &self.event_listener {
+                        event_listener(&e)
+                    }
+                });
+                if r?.is_break() {
+                    break;
                 }
-                let frame_duration = frame_duration.saturating_sub(last_frame.elapsed()).max(Duration::from_millis(1));
-                timeout = Some(match timeout {
-                    Some(x) => x.min(frame_duration),
-                    None => frame_duration,
-                })
-            }
-            let mut r = Ok(ControlFlow::Continue(()));
-            self.app.poll_events(timeout, |e| {
-                i_slint_core::platform::update_timers_and_animations();
-                r = self.window.process_event(&e);
-                if let Some(event_listener) = &self.event_listener {
-                    event_listener(&e)
+                let tick = FRAME_READY.take();
+                // Wait only on the next paint. Input, timers and TDLib events
+                // are processed immediately even between two display ticks.
+                if playing && visible && resumed && !tick && last_tick.elapsed() < watchdog {
+                    continue;
                 }
-            });
-            if r?.is_break() {
-                break;
+                last_tick = Instant::now();
+                if self.window.pending_redraw.take() {
+                    self.window.do_render()?;
+                }
+                let active = visible && resumed && self.window.window.has_active_animations();
+                if active != playing {
+                    self.window.java_helper.set_animating(active)
+                        .unwrap_or_else(|e| javahelper::print_jni_error(&self.app, e));
+                    playing = active;
+                }
+                if playing && sample.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+                    let hz = self.window.java_helper.display_rate().unwrap_or(60.);
+                    if (24.0..=360.0).contains(&hz) {
+                        watchdog = Duration::from_secs_f64(2. / hz as f64);
+                    }
+                    sample = Some(Instant::now());
+                }
             }
-            if self.window.pending_redraw.take() {
-                last_frame = std::time::Instant::now();
-                self.window.do_render()?;
-            }
+            Ok(())
+        })();
+        if playing {
+            let _ = self.window.java_helper.set_animating(false);
         }
-        Ok(())
+        result
     }
 
     fn new_event_loop_proxy(&self) -> Option<Box<dyn i_slint_core::platform::EventLoopProxy>> {

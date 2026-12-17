@@ -1,9 +1,10 @@
 uniform float4 box;
 uniform float4 profile;
 uniform float4 mapping;
+uniform float4 curve;
 uniform shader backdrop;
 half4 main(float2 p) {
-    float2 bend = displacement(p, box, profile.w, profile.xyz);
+    float2 bend = displacement(p, box, curve.xyz, profile.xyz);
     return backdrop.eval((p + mapping.xy + mapping.z * bend) * mapping.w);
 }
 

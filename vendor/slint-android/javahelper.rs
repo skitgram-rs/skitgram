@@ -94,6 +94,11 @@ fn load_java_helper(app: &AndroidApp) -> Result<jni::objects::GlobalRef, jni::er
 
     let methods = [
         jni::NativeMethod {
+            name: "frameReady".into(),
+            sig: "()V".into(),
+            fn_ptr: frame_ready as *mut _,
+        },
+        jni::NativeMethod {
             name: "updateText".into(),
             sig: "(Ljava/lang/String;IIII)V".into(),
             fn_ptr: Java_SlintAndroidJavaHelper_updateText as *mut _,
@@ -282,6 +287,13 @@ impl JavaHelper {
                 "(I)V",
                 &[JValue::from(color.as_argb_encoded() as jint)],
             )?;
+            Ok(())
+        })
+    }
+
+    pub fn set_animating(&self, active: bool) -> Result<(), jni::errors::Error> {
+        self.with_jni_env(|env, helper| {
+            env.call_method(helper, "setAnimating", "(Z)V", &[JValue::Bool(active as jboolean)])?;
             Ok(())
         })
     }
@@ -533,6 +545,21 @@ extern "system" fn Java_SlintAndroidJavaHelper_popupMenuAction(
         }
     })
     .unwrap()
+}
+
+// A slow renderer must never build up a queue of obsolete display ticks.
+extern "system" fn frame_ready(_env: JNIEnv, _class: JClass) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    static QUEUED: AtomicBool = AtomicBool::new(false);
+    if QUEUED.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    if i_slint_core::api::invoke_from_event_loop(|| {
+        QUEUED.store(false, Ordering::Relaxed);
+        FRAME_READY.set(true);
+    }).is_err() {
+        QUEUED.store(false, Ordering::Relaxed);
+    }
 }
 
 #[unsafe(no_mangle)]

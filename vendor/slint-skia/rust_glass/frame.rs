@@ -2,7 +2,7 @@
 //! All images are GPU images. Nothing here survives presenting the frame.
 use skia_safe::{
     AlphaType, BlendMode, Canvas, ColorType, Data, FilterMode, IRect, Image, ImageInfo, Matrix,
-    MipmapMode, Paint, RRect, RuntimeEffect, SamplingOptions, Shader, Surface, TileMode,
+    MipmapMode, Paint, RuntimeEffect, SamplingOptions, Shader, Surface, TileMode,
 };
 
 thread_local! {
@@ -90,7 +90,7 @@ impl Frame {
     pub fn draw(
         &mut self,
         canvas: &Canvas,
-        rect: RRect,
+        shape: &super::rust_glass::contour::Outline,
         scale: f32,
         material: &super::rust_glass::material::Material,
         alpha: f32,
@@ -100,7 +100,7 @@ impl Frame {
             return None;
         }
         let size = canvas.base_layer_size();
-        let b = rect.rect();
+        let b = shape.bounds();
         let tx = matrix.translate_x();
         let ty = matrix.translate_y();
         let halo = (material.refraction + 2. * material.blur * scale).ceil() as i32;
@@ -141,8 +141,8 @@ impl Frame {
             )?);
         }
         let strip = self.strip.as_ref()?;
-        let radius = rect.radii(skia_safe::rrect::Corner::UpperLeft).x;
-        // Three float4 uniforms, in the order declared in sample.sksl.
+        let [rx, ry, power] = shape.curve.uniforms(1.);
+        // Four float4 uniforms, in the order declared in sample.sksl.
         let bytes = [
             b.left,
             b.top,
@@ -151,11 +151,15 @@ impl Frame {
             material.depth.max(0.5),
             material.outer_depth.max(0.5),
             material.outer_refraction / material.refraction,
-            radius,
+            0.,
             tx - strip.bounds.left as f32,
             ty - strip.bounds.top as f32,
             material.refraction,
             0.25,
+            rx,
+            ry,
+            power,
+            0.,
         ]
         .map(f32::to_ne_bytes);
         let shader = GLASS.with(|effect| {
@@ -174,7 +178,7 @@ impl Frame {
             .set_anti_alias(true)
             .set_alpha_f(alpha)
             .set_shader(shader);
-        canvas.draw_rrect(rect, &paint);
+        shape.draw(canvas, &paint);
         #[cfg(feature = "glass-lab")]
         crate::glass_lab::draw();
         Some(())

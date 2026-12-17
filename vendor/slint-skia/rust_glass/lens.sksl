@@ -3,8 +3,8 @@
 // xy = inner and outer bevel depths, z = relative outer refraction.
 uniform float3 profile;
 uniform float4 box;
-uniform float radius;
+uniform float3 curve;
 
 half4 main(float2 p) {
-    return half4(0.5 + 0.5 * displacement(p, box, radius, profile), 0.5, 1.0);
+    return half4(0.5 + 0.5 * displacement(p, box, curve, profile), 0.5, 1.0);
 }
