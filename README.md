@@ -30,58 +30,238 @@ You need stable Rust 1.90 or newer. On Windows, install the MSVC toolchain with 
 
 ## Building the client
 
-1. Get your own `API_ID` and `API_HASH` at [my.telegram.org](https://my.telegram.org/apps). Copy `.secrets.example` to `.secrets` and fill in both fields, without quotes.
-2. Run `./scripts/fetch-tdlib.ps1` in PowerShell 7. The script downloads the TDLib 1.8.61 archives for Windows, Android and Linux, checks their SHA-256 hashes and unpacks the libraries into `target/tdlib`.
-3. Build for your platform. The paths below assume the default `CARGO_TARGET_DIR`.
+Run commands from the **repository root**. Use [the demo](#running-the-demo) to work on the UI without Telegram credentials. For the real client, choose a path below.
 
-### All three Public artifacts on Windows
+| Goal | Start here |
+| --- | --- |
+| Rebuild on a configured Windows PC | [Quick build](#quick-build) |
+| Set up a fresh checkout | [First build](#first-build) |
+| Build only the Windows EXE and ZIP | [Windows only](#windows-only) |
+| Configure the Android tools or build a demo APK | [Android setup](#android-setup) |
+| Run a Linux desktop build | [Linux](#linux) |
+| Fix a failed build | [Troubleshooting](#troubleshooting) |
 
-Run `./scripts/build-release.ps1` from PowerShell after completing the setup above and the Android prerequisites below. It builds the current working tree, including local edits. It runs the existing Windows smoke tests and Android signing checks, then copies the versioned Portable EXE, Windows x64 ZIP and ARM64 APK to `outputs/release`. Use `-CheckOnly` to check paths and toolchains, `-AndroidOnly` for the APK alone or `-OutputDir <path>` to change the destination.
+### Quick build
 
-The defaults use the SDK and Java environment variables and Cargo's target directory. To keep build caches on another drive, create an ignored `scripts/build-release.local.json` with optional path overrides. Use absolute paths. For example
+On a configured Windows x64 machine, run these two commands in PowerShell. Windows PowerShell 5.1 can launch the wrapper if it can find PowerShell 7.
 
-```json
-{
-  "Sdk": "C:/Android/sdk",
-  "Ndk": "C:/Android/sdk/android-ndk-r28c",
-  "JavaHome": "C:/Java/jdk-21",
-  "WindowsTarget": "C:/Build/SkitGram/windows",
-  "AndroidTarget": "C:/Build/SkitGram/android"
+```powershell
+.\scripts\build-release.ps1 -CheckOnly
+.\scripts\build-release.ps1
+```
+
+The first command checks paths, required files, the Rust Android target and Cargo metadata without compiling. It does not validate the contents of your API credentials or try signing. The second builds **your current files**, including uncommitted edits. It does not pull from GitHub, publish a release or install anything on your phone.
+
+For subsequent builds, pick one command per run.
+
+| Command | Result |
+| --- | --- |
+| `.\scripts\build-release.ps1` | Portable EXE, x64 ZIP and signed ARM64 APK |
+| `.\scripts\build-release.ps1 -AndroidOnly` | Just the APK, skipping the Windows client build and DLL checks |
+| `.\scripts\build-release.ps1 -AndroidOnly -CheckOnly` | Check Android prerequisites without building |
+| `.\scripts\build-release.ps1 -OutputDir Z:\SkitGram\release` | All three files in a different directory |
+
+By default, the wrapper writes to `outputs\release`. For version `0.8.4` the files are
+
+```text
+outputs/release/
+  SkitGram-0.8.4-Public-Portable.exe
+  SkitGram-0.8.4-Public-Windows-x64.zip
+  SkitGram-0.8.4-Public-arm64.apk
+```
+
+The filename version comes from `Cargo.toml`. Android's `versionName` and `versionCode` live separately in [AndroidManifest.xml](android/AndroidManifest.xml). Keep them in sync when cutting a release.
+
+The wrapper builds Windows first, then Android. It copies the requested files only after all requested packaging steps succeed and checks each copy by SHA-256. **A failed build can leave an older release in the destination.** A repeat build of the same version overwrites the matching filenames. Use a separate `-OutputDir` for comparisons.
+
+### First build
+
+#### 1. Get the source and desktop tools
+
+If you already have this branch checked out, keep your current checkout. To clone the Liquid Glass branch from scratch, run
+
+```sh
+git clone --branch codex/liquid-glass https://github.com/skitgram-rs/skitgram.git
+cd skitgram
+git status -sb
+```
+
+Install [Git](https://git-scm.com/downloads), [Rust via rustup](https://rustup.rs/), [PowerShell 7](https://github.com/PowerShell/PowerShell/releases) and `curl`. Keep `Cargo.lock` and the patched Slint crates in `vendor/`. On Linux, follow [Linux](#linux) for the platform packages and complete step 2.
+
+On Windows, install [Visual Studio 2022 Build Tools](https://visualstudio.microsoft.com/downloads/) with **Desktop development with C++**, the x64 MSVC toolset and a Windows SDK. Rust uses these to build host tools even when the final target is Android. Open a fresh PowerShell 7 terminal.
+
+```powershell
+rustup toolchain install stable-x86_64-pc-windows-msvc
+$env:RUSTUP_TOOLCHAIN = 'stable-x86_64-pc-windows-msvc'
+rustc --version
+cargo --version
+Get-Command git, pwsh, curl.exe
+```
+
+#### 2. Configure Telegram and TDLib
+
+Request your own API credentials at [my.telegram.org/apps](https://my.telegram.org/apps). In PowerShell, create the local file once. The guard preserves any existing credentials.
+
+```powershell
+if (!(Test-Path -LiteralPath .secrets)) {
+    Copy-Item -LiteralPath .secrets.example -Destination .secrets
 }
 ```
 
-If `pwsh.exe` is missing from PATH in Windows PowerShell 5.1, set `PowerShell` to its absolute path in that file. To select a specific MSVC installation, set `Msvc`, `WindowsKit` and `WindowsKitVersion` together. Keep signing keys and API credentials out of the config file and Git.
+Open `.secrets` in an editor. Save it as UTF-8. Replace both placeholders, without quotes, and keep each key on its own line.
 
-### Windows
-
-```powershell
-./scripts/package-private.ps1 -PublicClient
-./target/Public-windows/SkitGram.exe
+```text
+API_ID=<positive decimal integer>
+API_HASH=<32 hexadecimal characters>
 ```
 
-The script checks that TDLib loads and that a temporary database opens, then creates a ZIP archive and a portable EXE. To run the client from the folder, keep the DLLs next to the EXE.
+**Keep credentials and build outputs private.** Both `public-client` and `private-client` embed the credentials in the binaries. The Public label selects an app edition. Keep `.secrets`, signing files, Cargo build caches, sessions, databases, logs and personal screenshots out of Git.
 
-### Android
-
-Install [JDK 21](https://adoptium.net/temurin/releases/?version=21), Android SDK Platform 35, [Build Tools 35.0.0](https://developer.android.com/tools/releases/build-tools) and NDK r28c. Set `JAVA_HOME`, `ANDROID_HOME` and `ANDROID_NDK_HOME`.
+Fetch the pinned TDLib libraries once per checkout. Run this again if you remove `target/tdlib`.
 
 ```powershell
-rustup target add aarch64-linux-android
-./android/build.ps1 -PublicClient
+pwsh -NoProfile -File ./scripts/fetch-tdlib.ps1
 ```
 
-The APK appears in `target/apk`. For the demo, run `./android/build.ps1` without TDLib and Telegram keys. The Android script currently runs on Windows only. It creates the signing key in `%LOCALAPPDATA%\SkitGram`. To install updates over an existing installation, keep that key and its `.p12.xml` file, which is tied to your Windows profile.
+The [fetch script](scripts/fetch-tdlib.ps1) downloads TDLib 1.8.61 for all three platforms, verifies the archive hashes and extracts to **the repository's `target/tdlib/`** even if Cargo uses another drive. Windows uses `bin/`, Android uses `lib/libtdjson.so` and Linux uses `linux/libtdjson.so`.
+
+For a desktop-only build, continue to [Windows only](#windows-only) or [Linux](#linux). For an APK or all three artifacts, complete Android setup.
+
+### Android setup
+
+The Android scripts run on Windows x64. They build for `arm64-v8a` with minimum API 26 and target API 35. They call the SDK tools directly. No Gradle project or attached phone is needed.
+
+1. Install a full [JDK 21](https://adoptium.net/temurin/releases/?version=21) or use the tested JDK 25. Set `JAVA_HOME` to the JDK directory containing `bin\javac.exe`.
+2. In Android Studio's **SDK Manager**, note **Android SDK Location**. Under **SDK Platforms**, install Android SDK Platform 35. Under **SDK Tools**, enable **Show Package Details** and select Build-Tools `35.0.0`, NDK (Side by side) `28.2.13676358` (r28c) and Platform-Tools for USB installation. See [Android's NDK installation guide](https://developer.android.com/studio/projects/install-ndk).
+3. In PowerShell 7, install the Rust target and point the shell at the actual directories. The example uses Android Studio's usual per-user SDK location. Change it if yours differs.
+
+```powershell
+rustup target add aarch64-linux-android --toolchain stable-x86_64-pc-windows-msvc
+$env:ANDROID_HOME = Join-Path $env:LOCALAPPDATA 'Android\Sdk'
+$env:ANDROID_NDK_HOME = Join-Path $env:ANDROID_HOME 'ndk\28.2.13676358'
+$env:ANDROID_BUILD_TOOLS_VERSION = '35.0.0'
+if (!$env:JAVA_HOME) {
+    $env:JAVA_HOME = Split-Path -Parent (Split-Path -Parent (Get-Command javac.exe).Source)
+}
+Get-Item "$env:JAVA_HOME\bin\javac.exe", "$env:JAVA_HOME\bin\keytool.exe"
+Get-Item "$env:ANDROID_HOME\platforms\android-35\android.jar"
+Get-Item "$env:ANDROID_HOME\build-tools\35.0.0\aapt2.exe"
+Get-Content "$env:ANDROID_NDK_HOME\source.properties"
+```
+
+If you unpacked the NDK manually, use its actual root instead, for example `$env:ANDROID_NDK_HOME = "$env:ANDROID_HOME\android-ndk-r28c"`. It must contain `toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe`. If `javac.exe` resolves to a launcher or is absent from `PATH`, set `JAVA_HOME` explicitly.
+
+For machines with the [Android command-line tools](https://developer.android.com/tools/sdkmanager) already installed, this is the equivalent package installation command. Set `ANDROID_HOME` and `JAVA_HOME` first, then repeat the file checks above.
+
+```powershell
+& "$env:ANDROID_HOME\cmdline-tools\latest\bin\sdkmanager.bat" "--sdk_root=$env:ANDROID_HOME" --install "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358" "platform-tools"
+```
+
+Return to [Quick build](#quick-build) to produce all three artifacts. For the APK alone, use
+
+```powershell
+.\scripts\build-release.ps1 -AndroidOnly -CheckOnly
+.\scripts\build-release.ps1 -AndroidOnly
+```
+
+### Save local paths and move build caches
+
+Environment variables assigned in the commands above last for this shell session. To reuse paths across sessions, create `scripts/build-release.local.json`. It is ignored by Git. This PowerShell 7 snippet records the current paths once and leaves existing settings alone.
+
+```powershell
+$localFile = '.\scripts\build-release.local.json'
+if (!(Test-Path -LiteralPath $localFile)) {
+    @{
+        PowerShell = (Get-Command pwsh.exe).Source
+        Sdk        = $env:ANDROID_HOME
+        Ndk        = $env:ANDROID_NDK_HOME
+        JavaHome   = $env:JAVA_HOME
+    } | ConvertTo-Json | Set-Content -LiteralPath $localFile -Encoding utf8
+}
+```
+
+Only [build-release.ps1](scripts/build-release.ps1) reads this file. Local paths take priority over environment variables. Use absolute paths and forward slashes or escaped backslashes in JSON. All fields are optional.
+
+| Field | Default or purpose |
+| --- | --- |
+| `PowerShell` | Path to `pwsh.exe` if Windows PowerShell 5.1 cannot find it on `PATH` |
+| `Sdk`, `Ndk`, `JavaHome` | Override `ANDROID_HOME`, `ANDROID_NDK_HOME` and `JAVA_HOME` |
+| `WindowsTarget`, `AndroidTarget` | Cargo cache and intermediate package directories. Each defaults to `CARGO_TARGET_DIR`, then `target` |
+| `Msvc`, `WindowsKit`, `WindowsKitVersion` | Set all three together for an explicit MSVC environment. Use the versioned `VC/Tools/MSVC/<version>` directory, the Windows Kits root containing `Lib` and `Include`, and the SDK version directory name |
+
+For example, to keep build caches off the project drive, add these fields to the existing JSON object, preserving your other settings.
+
+```json
+{
+  "WindowsTarget": "Z:/Build/SkitGram/windows",
+  "AndroidTarget": "Z:/Build/SkitGram/android"
+}
+```
+
+`-OutputDir` changes only where the finished files are copied. The scripts still need space for Rust, Skia and the Android tools. On a low-memory PC, set `$env:CARGO_BUILD_JOBS = '2'` before building. The wrapper defaults to four jobs. Keep the caches between builds.
+
+### Windows only
+
+Use PowerShell 7 after steps 1 and 2. This does not require Java or the Android SDK.
+
+```powershell
+pwsh -NoProfile -File .\scripts\package-private.ps1 -PublicClient -Target .\target
+```
+
+The packager runs `--tdlib-check` and `--session-check` on both the unpacked executable and the portable launcher. With the explicit target above you get
+
+- `target\SkitGram-Public-Portable.exe` — a single launcher with the native libraries bundled.
+- `target\SkitGram-Public-Windows-x64.zip` — extract the archive before running `SkitGram.exe`.
+- `target\Public-windows\SkitGram.exe` — runs directly with the DLLs beside it.
+
+Add `-DebugBuild` for a debug client. Omitting `-PublicClient` selects the Private edition.
+
+### Direct APK builds and installation
+
+To call [android/build.ps1](android/build.ps1) directly, set the Android environment variables in the same terminal first. The direct script uses its own arguments and environment. These commands are alternatives.
+
+```powershell
+# Public with Telegram access
+pwsh -NoProfile -File .\android\build.ps1 -PublicClient -Target .\target
+
+# Offline demo with made-up chats, no .secrets or TDLib required
+pwsh -NoProfile -File .\android\build.ps1 -Target .\target
+```
+
+With this target the final files are `target\apk\SkitGram-Public-arm64.apk` and `target\apk\SkitGram-arm64.apk` respectively. The script runs `apksigner verify` and checks ZIP alignment. Install the final signed APK. `base.apk` and `aligned.apk` are intermediate files.
+
+**Keep the signing identity.** On the first Public build the script creates `public-beta.p12` and `public-beta.p12.xml` in `%LOCALAPPDATA%\SkitGram`. The XML contains a password protected by Windows DPAPI for that Windows user and machine. Keep the pair together and retain access to the original Windows profile. A newly generated key cannot update an app signed with another key. The demo has its own `demo.p12` pair.
+
+For an optional USB update, enable USB debugging, authorize your PC and check that exactly one intended phone is listed as `device`. This example uses the **wrapper's** default output directory and the SDK from the current shell or your local JSON file.
+
+```powershell
+$sdk = $env:ANDROID_HOME
+if (Test-Path -LiteralPath .\scripts\build-release.local.json) {
+    $cfg = Get-Content -Raw .\scripts\build-release.local.json | ConvertFrom-Json
+    if ($cfg.Sdk) { $sdk = $cfg.Sdk }
+}
+$adb = Join-Path $sdk 'platform-tools\adb.exe'
+& $adb devices
+```
+
+After checking the device, run the following to update `app.skitgram.publicbeta` in place. The update restarts the app and retains its data when the signing identity matches.
+
+```powershell
+$meta = cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json
+$version = ($meta.packages | Where-Object name -eq 'telegram-rust-desktop').version
+& $adb install -r ".\outputs\release\SkitGram-$version-Public-arm64.apk"
+```
 
 ### Linux
 
 Tested on Ubuntu 24.04. Install a C toolchain and the libraries that the renderer and windowing code use:
 
 ```sh
-sudo apt install build-essential pkg-config libfreetype-dev libx11-dev \
+sudo apt install build-essential pkg-config curl libfreetype-dev libx11-dev \
     libfontconfig1 libxkbcommon-x11-0 libwayland-client0 libegl1 libgles2
 ```
 
-With [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/install-ubuntu) installed for the TDLib script:
+Use the credentials from [step 2](#2-configure-telegram-and-tdlib). With [PowerShell 7](https://learn.microsoft.com/powershell/scripting/install/install-ubuntu) installed, run the fetch command once per checkout. These commands assume the default Cargo target directory.
 
 ```sh
 pwsh ./scripts/fetch-tdlib.ps1
@@ -92,9 +272,19 @@ cp target/tdlib/linux/libtdjson.so target/release/
 
 The client loads `libtdjson.so` from the folder of its executable. Linux builds are not packaged yet.
 
-### Keep your keys private
+### Troubleshooting
 
-**Do not publish builds or the Cargo cache.** The `public-client` and `private-client` builds embed your Telegram credentials in the binaries, where they can be extracted. Never commit keys, sessions, databases, logs, screenshots or personal references to Git.
+| Symptom | What to check |
+| --- | --- |
+| Missing `pwsh.exe` | Install PowerShell 7 or set `PowerShell` in the local JSON file. Launch the lower-level scripts with `pwsh -NoProfile -File`. |
+| `link.exe` or `kernel32.lib` missing | Install the MSVC C++ workload and Windows SDK. Start PowerShell 7 from an x64 Visual Studio developer shell, or configure the three MSVC fields above. |
+| Missing TDLib files after `cargo clean` | Run `pwsh -NoProfile -File ./scripts/fetch-tdlib.ps1` again. Check the checkout's `target/tdlib` even if the build cache is elsewhere. |
+| TDLib SHA-256 mismatch | Retry the fetch with `-Cache` pointing to a fresh directory. If the hash still differs, stop and check the archive source. |
+| `Invalid API_ID` or `Invalid API_HASH` | Check the two entries in the repository root's `.secrets`. Use decimal digits for the ID and exactly 32 hexadecimal characters for the hash. |
+| Missing `android.jar`, `aapt2.exe` or `clang.exe` | Compare the configured paths with the file checks in Android setup. A stale local JSON setting overrides the shell. |
+| `can't find crate for std` on Android | Install `aarch64-linux-android` for `stable-x86_64-pc-windows-msvc` as shown above. |
+| Missing signing file or `INSTALL_FAILED_UPDATE_INCOMPATIBLE` | Restore the original signing pair under the original Windows account. Uninstalling the app can erase its local data. |
+| Long pause at `Compiling telegram-rust-desktop` | Release builds use thin LTO and one codegen unit. Check `Get-Process rustc` twice for increasing CPU time before restarting a build. |
 
 ## Development
 
