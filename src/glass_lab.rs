@@ -116,7 +116,6 @@ pub fn run(ui: &MainWindow, dir: PathBuf) -> Timer {
             step = 0;
             return;
         }
-        ui.global::<Graphics>().set_page_moving(true);
         let dy = if step % 60 < 30 { 18. } else { -18. };
         if scene == "dialog" {
             probe.set_delta(dy);

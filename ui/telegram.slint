@@ -764,9 +764,6 @@ export component TelegramPage inherits Rectangle {
         let offset = round(root.lag * root.width / 1phx)*1phx;
         return tab == Telegram.tab ? offset : offset + (root.lag < 0 ? root.width : -root.width);
     }
-    // Reuse the scroll fallback while two pages slide past each other.
-    property <bool> sliding: Metrics.mobile && (root.warming || abs(root.lag) > 0.001 || (root.push > 0 && root.push < 1) || transition.running);
-    changed sliding => { Graphics.page-moving = root.sliding; }
     property <bool> hide-toolbar: Telegram.chat-edit || Telegram.editing || (root.compact && (root.chat-open || Telegram.tab == 3 || Telegram.section >= 0));
     property <float> toolbar-offset: root.hide-toolbar || Telegram.call-sheet || Telegram.call-edit ? 1 : 0;
     animate toolbar-offset { duration: 345ms; easing: cubic-bezier(0.35,0,0.25,1); }

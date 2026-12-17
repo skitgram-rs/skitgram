@@ -179,22 +179,11 @@ export component MainWindow inherits Window {
             Metrics.keyboard-moving = true;
             ime-settle.restart();
         }
-        if Metrics.mobile && Graphics.frosted {
-            Graphics.last-scroll = animation-tick();
-            Graphics.in-motion = true;
-        }
     }
     // Android usually consumes Back itself and reports only the final IME inset.
     property <bool> keyboard-visible: Metrics.mobile && root.virtual-keyboard-size.height > 0px;
     changed keyboard-visible => {
         if root.keyboard-visible {ime-close.stop();} else {ime-close.restart();}
-    }
-    // The global timer survives a tab switch or destruction of a scroller.
-    Timer {
-        running: Graphics.in-motion; interval: 60ms;
-        triggered => {
-            if animation-tick() - Graphics.last-scroll >= 70ms { Graphics.in-motion = false; }
-        }
     }
     ime-close := Timer {interval:130ms;running:false;triggered=>{
         self.stop();

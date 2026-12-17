@@ -28,6 +28,7 @@ fn linear(image: &Image) -> Option<Shader> {
 
 struct Strip {
     bounds: IRect,
+    sigma: f32,
     background: Shader,
 }
 
@@ -54,12 +55,16 @@ impl Strip {
         let mut paint = Paint::default();
         paint.set_blend_mode(BlendMode::Src).set_shader(shader);
         small.canvas().draw_paint(&paint);
-        // Blur once per strip at 1/16 the area. Native Gaussian keeps the
-        // centre of the controls close to the material used at rest.
+        // The same Gaussian at 1/16 the area, including settled frames.
         let mut blurred = canvas.new_surface(&info, None)?;
         let mut paint = Paint::default();
-        let sigma = (sigma * 0.25).max(0.5);
-        let filter = skia_safe::image_filters::blur((sigma, sigma), TileMode::Clamp, None, None)?;
+        let small_sigma = (sigma * 0.25).max(0.5);
+        let filter = skia_safe::image_filters::blur(
+            (small_sigma, small_sigma),
+            TileMode::Clamp,
+            None,
+            None,
+        )?;
         paint
             .set_blend_mode(BlendMode::Src)
             .set_image_filter(filter);
@@ -69,7 +74,11 @@ impl Strip {
         let background = linear(&blurred.image_snapshot())?;
         #[cfg(feature = "glass-lab")]
         crate::glass_lab::capture();
-        Some(Self { bounds, background })
+        Some(Self {
+            bounds,
+            sigma,
+            background,
+        })
     }
 }
 
@@ -92,7 +101,8 @@ impl Frame {
         canvas: &Canvas,
         shape: &super::rust_glass::contour::Outline,
         scale: f32,
-        material: &super::rust_glass::material::Material,
+        sigma: f32,
+        material: Option<&super::rust_glass::material::Material>,
         alpha: f32,
     ) -> Option<()> {
         let matrix = canvas.local_to_device_as_3x3();
@@ -103,7 +113,7 @@ impl Frame {
         let b = shape.bounds();
         let tx = matrix.translate_x();
         let ty = matrix.translate_y();
-        let halo = (material.refraction + 2. * material.blur * scale).ceil() as i32;
+        let halo = (material.map_or(0., |m| m.refraction) + 2. * sigma).ceil() as i32;
         let area = IRect::new(
             (tx + b.left).floor() as i32 - halo,
             (ty + b.top).floor() as i32 - halo,
@@ -115,7 +125,7 @@ impl Frame {
         if self
             .strip
             .as_ref()
-            .is_none_or(|s| !s.bounds.contains_no_empty_check(&needed))
+            .is_none_or(|s| s.sigma != sigma || !s.bounds.contains_no_empty_check(&needed))
         {
             // The search field sits just below the first row. Keep the
             // sampling grid fixed to screen pixels as a button moves.
@@ -133,46 +143,50 @@ impl Frame {
             if i64::from(bounds.width()) * i64::from(bounds.height()) > 1_200_000 {
                 return None;
             }
-            self.strip = Some(Strip::capture(
-                canvas,
-                &mut self.source,
-                bounds,
-                material.blur * scale,
-            )?);
+            self.strip = Some(Strip::capture(canvas, &mut self.source, bounds, sigma)?);
         }
         let strip = self.strip.as_ref()?;
-        let [rx, ry, power] = shape.curve.uniforms(1.);
-        // Four float4 uniforms, in the order declared in sample.sksl.
-        let bytes = [
-            b.left,
-            b.top,
-            b.right,
-            b.bottom,
-            material.depth.max(0.5),
-            material.outer_depth.max(0.5),
-            material.outer_refraction / material.refraction,
-            0.,
-            tx - strip.bounds.left as f32,
-            ty - strip.bounds.top as f32,
-            material.refraction,
-            0.25,
-            rx,
-            ry,
-            power,
-            0.,
-        ]
-        .map(f32::to_ne_bytes);
-        let shader = GLASS.with(|effect| {
-            let effect = effect.as_ref()?;
-            if effect.uniform_size() != bytes.as_flattened().len() {
-                return None;
-            }
-            effect.make_shader(
-                Data::new_copy(bytes.as_flattened()),
-                &[strip.background.clone().into()],
-                None::<&Matrix>,
-            )
-        })?;
+        let offset = (tx - strip.bounds.left as f32, ty - strip.bounds.top as f32);
+        let shader = if let Some(material) = material {
+            let [rx, ry, power] = shape.curve.uniforms(1.);
+            // Four float4 uniforms, in the order declared in sample.sksl.
+            let bytes = [
+                b.left,
+                b.top,
+                b.right,
+                b.bottom,
+                material.depth.max(0.5),
+                material.outer_depth.max(0.5),
+                material.outer_refraction / material.refraction,
+                0.,
+                offset.0,
+                offset.1,
+                material.refraction,
+                0.25,
+                rx,
+                ry,
+                power,
+                0.,
+            ]
+            .map(f32::to_ne_bytes);
+            GLASS.with(|effect| {
+                let effect = effect.as_ref()?;
+                if effect.uniform_size() != bytes.as_flattened().len() {
+                    return None;
+                }
+                effect.make_shader(
+                    Data::new_copy(bytes.as_flattened()),
+                    &[strip.background.clone().into()],
+                    None::<&Matrix>,
+                )
+            })?
+        } else {
+            // Plain frost samples the same grid without a displacement shader.
+            // Skia inverts this local matrix to sample (p + offset) / 4.
+            let mut local = Matrix::translate((-offset.0, -offset.1));
+            local.pre_scale((4., 4.), None);
+            strip.background.with_local_matrix(&local)
+        };
         let mut paint = Paint::default();
         paint
             .set_anti_alias(true)

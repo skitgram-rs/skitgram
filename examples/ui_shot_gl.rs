@@ -163,15 +163,12 @@ fn main() {
                 i_slint_core::InternalToken,
             );
         }
-        if moving && n >= 30 && !peer && switch.is_none() && !keyboard {
-            ui.global::<skitgram_core::Graphics>().set_page_moving(true);
-            if n == 30 {
-                w.dispatch_event(WindowEvent::PointerScrolled {
-                    position: slint::LogicalPosition::new(145., 290.),
-                    delta_x: 0.,
-                    delta_y: -245.,
-                });
-            }
+        if moving && n == 30 && !peer && switch.is_none() && !keyboard {
+            w.dispatch_event(WindowEvent::PointerScrolled {
+                position: slint::LogicalPosition::new(145., 290.),
+                delta_x: 0.,
+                delta_y: -245.,
+            });
         }
         let settle = 60;
         // SHOT_AT=<steps> holds the window longer, e.g. to watch idle frames

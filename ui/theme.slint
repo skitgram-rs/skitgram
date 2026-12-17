@@ -33,11 +33,6 @@ export global Graphics {
     // Set by the app when the renderer can blur what lies under glass.
     in-out property <bool> frost;
     out property <bool> frosted: root.frost && root.lit;
-    in-out property <bool> in-motion;
-    in-out property <duration> last-scroll;
-    in-out property <bool> page-moving;
-    out property <bool> moving: Metrics.mobile && (root.in-motion || root.page-moving);
-    out property <bool> backdrop: root.frosted && (root.liquid || !root.moving);
 }
 
 // iOS-like motion curves. spring overshoots slightly and settles.
@@ -58,13 +53,13 @@ export global Glass {
     // transparent, blue 167 is the tag, red the blur sigma and green the
     // rust-glass preset (regular, lens, thick). Invisible to every other renderer.
     // Liquid glass stays clear and bends the edges; lit glass is frosted.
-    // Bit 3 requests the lower-resolution moving pass, bit 4 the continuous
-    // outline. Zero blur marks foreground paint on the same outline. The
-    // foreground, clip and highlight are always at display resolution.
-    out property <int> quality-flag: (Graphics.moving ? 8 : 0) + (Graphics.liquid ? 16 : 0);
+    // Choose the sampling grid by device, never by scroll/IME state. Bit 3
+    // shares a reduced backdrop on mobile. Bit 4 enables continuous corners.
+    // The foreground, clip and highlight stay at display resolution.
+    out property <int> quality-flag: (Metrics.mobile ? 8 : 0) + (Graphics.liquid ? 16 : 0);
     out property <color> contour: Graphics.liquid ? rgba(0, 0, 167, 0) : transparent;
     out property <brush> touch: @radial-gradient(circle,#ffffff42 0%,#ffffff12 40%,#ffffff00 69%);
-    out property <color> frost: Graphics.liquid ? rgba(4, 1 + root.quality-flag, 167, 0) : rgba(14, 0, 167, 0);
+    out property <color> frost: Graphics.liquid ? rgba(4, 1 + root.quality-flag, 167, 0) : rgba(14, root.quality-flag, 167, 0);
     out property <color> panel: Graphics.liquid ? rgba(11, 3 + root.quality-flag, 167, 0) : root.frost;
     // How much of a glass tint to drop over a blurred backdrop.
     out property <float> thin: Graphics.liquid ? 0.34 : 0.42;
@@ -219,7 +214,7 @@ export component GlassSurface inherits Rectangle {
 
     property <bool> light: root.tint == #fafafa;
     // Blurred (and on the liquid level refracted) backdrop under the body.
-    if Graphics.backdrop: Rectangle {
+    if Graphics.frosted: Rectangle {
         x: body.x; y: body.y; width: body.width; height: body.height;
         border-radius: body.border-radius;
         border-color: root.panel ? Glass.panel : Glass.frost;
@@ -231,7 +226,7 @@ export component GlassSurface inherits Rectangle {
         height: root.height + 2 * root.extra-y;
         border-radius: min(self.width/2,self.height/2,root.radius + root.extra-y);
         // Over a blurred backdrop the tint can be thinner, as on iOS.
-        background: Graphics.backdrop ? root.tint.transparentize(root.light ? 0.28 : root.panel && Graphics.liquid ? 0.32 : Glass.thin) : root.tint;
+        background: Graphics.frosted ? root.tint.transparentize(root.light ? 0.28 : root.panel && Graphics.liquid ? 0.32 : Glass.thin) : root.tint;
         border-color: Glass.contour;
         Rectangle {
             width: body.width; height: body.height;
@@ -332,7 +327,9 @@ export component Segments inherits GlassSurface {
 export component SelectionPill inherits Rectangle {
     in property <bool> lifted;
     property <length> radius: self.height / 2;
-    if Graphics.backdrop: Rectangle {
+    // The mobile parent already blurred this strip. Only a lifted thumb
+    // needs a separate sample of the content under the selection.
+    if Graphics.frosted && (!Metrics.mobile || root.lifted): Rectangle {
         width: root.width; height: root.height; border-radius: root.radius;
         border-color: root.lifted ? Glass.lens : Glass.matte;
     }

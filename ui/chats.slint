@@ -1,4 +1,4 @@
-import { GlassSurface, BackButton, Palette, Metrics, Graphics } from "theme.slint";
+import { GlassSurface, BackButton, Palette, Metrics } from "theme.slint";
 
 export struct TitlePart { label:string, icon:image }
 export global Emoji { pure callback parts(string)->[TitlePart]; }
@@ -34,15 +34,6 @@ export component ColoredTitle inherits Rectangle {
     }
 }
 export component ChatScroll inherits Flickable {
-    // Share one idle timeout across all scroll views. Ignore programmatic
-    // alignment, keyboard changes and desktop wheel events.
-    private property <length> scroll-sample: self.viewport-y;
-    changed scroll-sample => {
-        if Metrics.mobile && Graphics.frosted && (root.gliding || Metrics.touching) {
-            Graphics.last-scroll = animation-tick();
-            if !Graphics.in-motion { Graphics.in-motion = true; }
-        }
-    }
     private property <length> sample-y;
     private property <duration> sample-time: -1s;
     callback moved();

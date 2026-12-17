@@ -467,38 +467,34 @@ thread_local! {
 }
 
 impl SkiaItemRenderer<'_> {
-    fn draw_frost(&mut self, shape: &Outline, sigma: f32, lens: u8) {
+    fn draw_frost(&mut self, shape: &Outline, sigma: f32, flags: u8) {
         let scale = self.scale_factor.get();
         let bounds = *shape.bounds();
-        let moving = lens & 8 != 0;
-        let preset = lens & 7;
+        let compact = flags & 8 != 0;
+        let preset = flags & 7;
         let material = (preset != 0).then(|| rust_glass::surface(shape.curve, scale, preset));
+        let sigma = material.as_ref().map_or(sigma, |m| m.blur.max(1.0)) * scale;
         #[cfg(feature = "glass-lab")]
-        let shared = moving && !crate::glass_lab::legacy();
+        let shared = compact && !crate::glass_lab::legacy();
         #[cfg(not(feature = "glass-lab"))]
-        let shared = moving;
-        if shared {
-            // The selected segment already sits above a frosted parent.
-            if preset == 0 {
-                return;
-            }
-            if preset == 1 {
-                if let (Some(frame), Some(m)) = (self.glass.as_mut(), material.as_ref()) {
-                    if frame.draw(self.canvas, shape, scale, m, self.current_state.alpha).is_some() {
-                        return;
-                    }
+        let shared = compact;
+        // Both plain frost and regular liquid glass can reuse adjacent rows.
+        // Overlapping lenses and panels must sample their own background.
+        if shared && preset <= 1 {
+            if let Some(frame) = self.glass.as_mut() {
+                if frame.draw(self.canvas, shape, scale, sigma, material.as_ref(), self.current_state.alpha).is_some() {
+                    return;
                 }
             }
         }
-        let sigma = material.as_ref().map_or(sigma, |m| m.blur.max(1.0)) * scale;
         // A wide blur loses nothing at a lower resolution: blur a copy scaled
         // down by `down` and scale it back up, which cuts the work about down².
-        // During motion evaluate the displacement field on the small image
+        // On mobile evaluate the displacement field on the small image
         // too. Keep sampling the current canvas (no stale or retained frames).
-        let down = if moving {
+        let down = if compact {
             if preset == 2 || scale < 2.5 { 2. } else if sigma >= 24. { 4. } else { 3. }
         } else if sigma >= 24. { 4. } else if sigma >= 8. { 2. } else { 1. };
-        let divisor = if moving { down } else { 1. };
+        let divisor = if compact { down } else { 1. };
         let linear = skia_safe::SamplingOptions::new(
             skia_safe::FilterMode::Linear,
             skia_safe::MipmapMode::None,
@@ -519,7 +515,7 @@ impl SkiaItemRenderer<'_> {
             None,
         )
         .and_then(|blur| {
-            if down > 1. && !moving {
+            if down > 1. && !compact {
                 skia_safe::image_filters::matrix_transform(
                     &skia_safe::Matrix::scale((down, down)),
                     linear,
@@ -565,7 +561,7 @@ impl SkiaItemRenderer<'_> {
                 filter = lensed;
             }
         }
-        if moving {
+        if compact {
             let Some(full) = skia_safe::image_filters::matrix_transform(
                 &skia_safe::Matrix::scale((down, down)),
                 linear,
