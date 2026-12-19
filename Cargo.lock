@@ -4295,11 +4295,12 @@ checksum = "61c41af27dd6d1e27b1b16b489db798443478cef1f06a660c96db617ba5de3b1"
 
 [[package]]
 name = "telegram-rust-desktop"
-version = "0.8.4"
+version = "0.9.1"
 dependencies = [
  "base64",
  "bytemuck",
  "chrono",
+ "flate2",
  "i-slint-backend-android-activity",
  "i-slint-core",
  "i-slint-renderer-skia",
@@ -4311,6 +4312,7 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
+ "sys-locale",
  "ttf-parser",
  "unicode-properties",
  "unicode-segmentation",

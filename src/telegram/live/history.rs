@@ -42,6 +42,9 @@ pub(super) struct Mailbox {
     pub chats: Option<ChatWindow>,
     pub portraits: HashSet<i64>,
     pub cancel: Option<playback::Ticket>,
+    pub picker_window: Option<(i32, i32, i32)>,
+    pub picker_rail: Option<(i32,i32,i32)>,
+    pub picker_motion: Option<(i32, Option<usize>)>,
 }
 pub(super) struct ChatWindow {
     pub list: i32,
@@ -66,6 +69,11 @@ pub(super) struct History {
     base: Option<u32>,
     paused: bool,
     response: Option<Request>,
+}
+impl History {
+    pub(super) fn retry_row(&mut self, id: i64) {
+        self.sent.remove(&id);
+    }
 }
 pub(super) struct Patch {
     pub handle: i32,

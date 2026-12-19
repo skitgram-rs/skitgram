@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_share_chooser_title">Поделиться</string>
+    <string name="app_record_permission_granted">Доступ разрешён. Удерживайте кнопку для записи</string>
+    <string name="app_record_permission_required">Для записи нужен доступ к микрофону и, для видео, камере</string>
+    <string name="app_media_open_failed">Не удалось открыть файл</string>
+    <string name="app_media_saved">Файл сохранён</string>
+    <string name="app_media_save_failed">Ошибка сохранения</string>
+    <string name="app_media_clipboard_label">Медиа</string>
+    <string name="app_media_copy_failed">Не удалось скопировать</string>
+</resources>

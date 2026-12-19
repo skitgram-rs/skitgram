@@ -472,23 +472,29 @@ thread_local! {
 
 impl SkiaItemRenderer<'_> {
     fn draw_frost(&mut self, shape: &Outline, sigma: f32, flags: u8) {
+        // A fading leaf keeps its shape mounted; at exactly zero it has no
+        // contribution. All positive alphas use the same fixed-kernel path.
+        if self.current_state.alpha <= 0. {
+            return;
+        }
         let scale = self.scale_factor.get();
         let bounds = *shape.bounds();
         let compact = flags & 8 != 0;
         let preset = flags & 7;
         let material = (preset != 0).then(|| rust_glass::surface(shape.curve, scale, preset));
-        // The tag's sigma is a floor: rust-glass presets keep their own
-        // stronger blur, a lens keeps its one-pixel minimum.
-        let sigma = material.as_ref().map_or(sigma, |m| m.blur.max(sigma).max(1.0)) * scale;
+        // The tag is in logical pixels; surface() already scales its
+        // material to the physical contour. Don't scale its blur a second time.
+        let floor = sigma * scale;
+        let sigma = material.as_ref().map_or(floor, |m| m.blur.max(floor).max(scale));
         #[cfg(feature = "glass-lab")]
         let shared = compact && !crate::glass_lab::legacy();
         #[cfg(not(feature = "glass-lab"))]
         let shared = compact;
-        // Both plain frost and regular liquid glass can reuse adjacent rows.
-        // Overlapping lenses and panels must sample their own background.
-        if shared && preset <= 1 {
+        // Toolbars can reuse adjacent rows. Take a new bounded snapshot for
+        // thick panels; the fine lifted lens stays on its existing path.
+        if shared && preset != 2 {
             if let Some(frame) = self.glass.as_mut() {
-                if frame.draw(self.canvas, shape, scale, sigma, material.as_ref(), self.current_state.alpha).is_some() {
+                if frame.draw(self.canvas, shape, scale, sigma, material.as_ref(), self.current_state.alpha, preset <= 1).is_some() {
                     return;
                 }
             }
@@ -500,6 +506,9 @@ impl SkiaItemRenderer<'_> {
         let down = if compact {
             if preset == 2 || scale < 2.5 { 2. } else if sigma >= 24. { 4. } else { 3. }
         } else if sigma >= 48. { 8. } else if sigma >= 16. { 4. } else if sigma >= 8. { 2. } else { 1. };
+        // Keep the same reduced buffer size even after tuning Android's
+        // physical blur. Shared snapshots and this fallback agree on sigma.
+        let sigma = glass_frame::screen_sigma(sigma, cfg!(target_os = "android"));
         let divisor = if compact { down } else { 1. };
         let linear = skia_safe::SamplingOptions::new(
             skia_safe::FilterMode::Linear,
@@ -665,6 +674,11 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
             }
             return;
         }
+        // Shared production outline for small profile tiles, icons, menus
+        // and cards. Keep native rectangles, circles, pills and individual
+        // corner radii; no offscreen layer, blur, or extra draw is needed.
+        let outer = to_skia_rrect(&geometry, &(rect.border_radius() * self.scale_factor));
+        let continuous = Outline::control_strength(&outer);
         let opaque_border = border_color.is_opaque();
         let mut border_width = if border_color.is_transparent() {
             PhysicalLength::new(0.)
@@ -712,7 +726,12 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
             if !background_rect.is_rect() {
                 fill_paint.set_anti_alias(true);
             }
-            self.canvas.draw_rrect(background_rect, &fill_paint);
+            if continuous > 0. {
+                let inset = if opaque_border { border_width.get() / 2. } else { 0. };
+                Outline::with_strength(outer, continuous, inset).draw(self.canvas, &fill_paint);
+            } else {
+                self.canvas.draw_rrect(background_rect, &fill_paint);
+            }
         }
 
         if border_width.get() > 0.0 {
@@ -724,7 +743,11 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
                 if !border_rect.is_rect() {
                     border_paint.set_anti_alias(true);
                 }
-                self.canvas.draw_rrect(border_rect, &border_paint);
+                if continuous > 0. {
+                    Outline::with_strength(outer, continuous, border_width.get() / 2.).draw(self.canvas, &border_paint);
+                } else {
+                    self.canvas.draw_rrect(border_rect, &border_paint);
+                }
             }
         }
     }
@@ -980,11 +1003,22 @@ impl ItemRenderer for SkiaItemRenderer<'_> {
         // geometry, while in femtovg the line with for a stroke is 50% in-
         // and 50% outwards. We choose the CSS model, so the inner rectangle
         // is adjusted accordingly.
-        adjust_rect_and_border_for_inner_drawing(&mut rect, &mut border_width);
-
         let radius = radius * self.scale_factor;
-        let rounded_rect = to_skia_rrect(&rect, &radius);
-        self.canvas.clip_rrect(rounded_rect, None, true);
+        let outer = to_skia_rrect(&rect, &radius);
+        // Keep a top-rounded sheet's contents on the same outline used by its
+        // tagged matte body and rim, not a second translucent corner mask.
+        let continuous = if Outline::top_sheet(&outer) {
+            1.
+        } else {
+            Outline::control_strength(&outer)
+        };
+        adjust_rect_and_border_for_inner_drawing(&mut rect, &mut border_width);
+        if continuous > 0. {
+            Outline::with_strength(outer, continuous, border_width.get() / 2.).clip(self.canvas);
+        } else {
+            let rounded_rect = to_skia_rrect(&rect, &radius);
+            self.canvas.clip_rrect(rounded_rect, None, true);
+        }
         self.canvas.local_clip_bounds().is_some()
     }
 

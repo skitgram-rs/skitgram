@@ -11,6 +11,7 @@ struct State {
     rect: ReadArea,
     mounted: Range<usize>,
     view: Option<Viewport>,
+    published: Option<Viewport>,
     since: Option<Instant>,
     target: Option<i64>,
     init: bool,
@@ -23,6 +24,8 @@ struct Render {
     below: f32,
     aim: Option<f32>,
     report: Viewport,
+    publish: bool,
+    autoplay: Option<bool>,
 }
 fn estimate(m: &MessageItem, a: &ReadArea) -> f32 {
     let base = if a.compact { 48. } else { 44. };
@@ -33,9 +36,10 @@ fn estimate(m: &MessageItem, a: &ReadArea) -> f32 {
     } else {
         0.
     };
+    let glyph = m.sticker && m.emoji > 0 && m.reply_name.is_empty();
     let content = if m.kind >= 5 {
         76.
-    } else if m.media_ratio > 0 || m.kind > 0 || m.sticker {
+    } else if !glyph && (m.media_ratio > 0 || m.kind > 0 || m.sticker) {
         let aspect = if m.kind == 3 || m.media_ratio <= 0 {
             1.
         } else {
@@ -43,6 +47,8 @@ fn estimate(m: &MessageItem, a: &ReadArea) -> f32 {
         };
         let limit: f32 = if m.kind == 3 {
             244.
+        } else if m.sticker && m.emoji > 0 {
+            96.
         } else if m.sticker {
             if a.compact {
                 192.
@@ -75,7 +81,9 @@ fn estimate(m: &MessageItem, a: &ReadArea) -> f32 {
             .sum::<f32>();
         base + (count - 1.).max(0.) * (21. + a.font as f32)
     };
-    (content + reply + name).max(18.)
+    // Match Bubble's in-card reaction footer so unmounted rows do not jump.
+    let reactions = if m.reactions.row_count() > 0 { 36. } else { 0. };
+    (content + reply + name + reactions).max(18.)
 }
 impl State {
     fn layout(&mut self, mut a: ReadArea, mut top: f32, adjust: bool) -> Render {
@@ -151,6 +159,8 @@ impl State {
             side,
             pinned,
             locked: a.locked,
+            #[cfg(feature = "animated-tgs")]
+            emoji_scope: a.autoplay,
         };
         if !a.shown
             || !pinned
@@ -165,6 +175,22 @@ impl State {
         if a.shown && pinned {
             self.since.get_or_insert_with(Instant::now);
         }
+        // The visible set changes much less often than the scroll offset.
+        let changed = self.rect.autoplay != a.autoplay
+            || self.view.as_ref().is_none_or(|v| {
+                v.visible != report.visible
+                    || v.near != report.near
+                    || v.revision != report.revision
+                    || v.open != report.open
+            });
+        let autoplay = changed.then_some(a.autoplay);
+        let publish = self
+            .published
+            .as_ref()
+            .is_none_or(|old| report.needs_worker_after(old));
+        if publish {
+            self.published = Some(report.clone());
+        }
         self.view = Some(report.clone());
         self.mounted = slots.clone();
         a.top = top;
@@ -176,6 +202,8 @@ impl State {
             below: (extent - self.index.offset(slots.end)).max(0.),
             range: slots,
             report,
+            publish,
+            autoplay,
             aim,
         }
     }
@@ -215,16 +243,31 @@ fn render(ui: &MainWindow, r: Render, origin: f32) {
         t.set_indices(ModelRc::new(VecModel::from((a..b).collect::<Vec<_>>())));
     }
     t.set_active(true);
+    #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+    player::observe_emoji(ui,&r.report,r.report.emoji_scope);
+    if let Some(enabled) = r.autoplay {
+        player::watch(ui, &r.report, enabled);
+    }
     if let Some(top) = r.aim {
         t.set_origin(origin);
         t.set_aim(top);
         t.set_adjustment(t.get_adjustment().wrapping_add(1));
     }
-    PIPE.with_borrow(|p| {
-        if let Some(ch) = p.as_ref().and_then(std::rc::Weak::upgrade) {
-            ch.borrow().reports.post(|mail| mail.view = Some(r.report))
-        }
-    });
+    if r.publish || (cfg!(feature = "animated-tgs") && r.autoplay.is_some()) {
+        PIPE.with_borrow(|p| {
+            if let Some(ch) = p.as_ref().and_then(std::rc::Weak::upgrade) {
+                #[cfg(feature = "animated-tgs")]
+                let report = {
+                    let mut report = r.report;
+                    report.emoji_scope &= player::allow_builtin_emoji(ui);
+                    report
+                };
+                #[cfg(not(feature = "animated-tgs"))]
+                let report = r.report;
+                ch.borrow().reports.post(|mail| mail.view = Some(report))
+            }
+        });
+    }
 }
 pub(super) fn reset(ui: &MainWindow) {
     STATE.set(State::default());
@@ -310,11 +353,11 @@ pub(super) fn apply(
         if CACHE.with_borrow(|c| c.message_rows.contains_key(&id)) {
             locate(ui, id.to_string().into());
         } else {
-            g.set_notice("Сообщение недоступно".into())
+            g.invoke_show_notice("Сообщение недоступно".into())
         }
     }
 }
-fn viewport(ui: &MainWindow, a: ReadArea) {
+fn viewport(ui: &MainWindow, mut a: ReadArea) {
     let t = ui.global::<Timeline>();
     if !t.get_active() || a.h <= 0. || a.w <= 0. || a.chat <= 0 || a.revision <= 0 {
         return;
@@ -345,9 +388,41 @@ fn viewport(ui: &MainWindow, a: ReadArea) {
             );
         }
         if !s.pending.is_empty() {
+            // Keep the growing circle centred in place. Its animated layout
+            // pushes neighbouring rows both ways instead of covering them.
+            let r = ui.global::<Recorder>();
+            let key = if r.get_playing().is_empty() {
+                r.get_loading()
+            } else {
+                r.get_playing()
+            };
+            let focus = key.parse::<i64>().ok().and_then(|id| {
+                let &(i, height) = s.pending.get(&id)?;
+                let start = s.index.offset(i);
+                let end = s.index.offset(i + 1);
+                (s.index.id(i) == Some(id)
+                    && start < top + a.h
+                    && end > top
+                    && height > end - start
+                    && g.get_messages().row_data(i)?.kind == 3)
+                    .then_some((i, (start + end) / 2. - top))
+            });
             top = s
                 .index
                 .measure(s.pending.drain().map(|(key, (i, h))| (i, key, h)), top);
+            if let Some((i, centre)) = focus {
+                let start = s.index.offset(i);
+                let end = s.index.offset(i + 1);
+                let wanted = (start + end) / 2. - centre;
+                top = if end - start <= a.h {
+                    wanted.clamp((end - a.h).min(start), start)
+                } else {
+                    (start + end - a.h) / 2.
+                };
+                if top < s.index.extent() - a.h - 0.1 {
+                    a.tail = false;
+                }
+            }
         }
         if !a.locate.is_empty() && a.locate != prev.locate {
             s.target = a.locate.parse().ok();
@@ -461,7 +536,7 @@ pub(super) fn bind(ui: &MainWindow, channel: Rc<RefCell<Channel>>) {
         }
         let open = open_id().wrapping_add(1);
         if !channel.borrow().send(Command::Jump(h, open_id(), open, id)) {
-            g.set_notice("Клиент занят. Повторите попытку.".into());
+            g.invoke_show_notice("Клиент занят. Повторите попытку.".into());
             return;
         }
         player::reset(&ui);
@@ -472,7 +547,7 @@ pub(super) fn bind(ui: &MainWindow, channel: Rc<RefCell<Channel>>) {
         });
         g.set_revision(0);
         g.set_messages(Default::default());
-        g.set_notice("Загружаем сообщения…".into());
+        g.invoke_show_chat_load_notice(crate::ChatLoadNoticeKind::TimelineLoading);
     });
 }
 

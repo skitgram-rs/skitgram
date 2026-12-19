@@ -2,7 +2,9 @@
 [CmdletBinding()]
 param(
     [switch]$AndroidOnly,
+    [switch]$AnimatedTgs,
     [switch]$CheckOnly,
+    [ValidateRange(1,9999)][int]$BuildNumber,
     [string]$OutputDir
 )
 
@@ -19,7 +21,9 @@ if ($PSVersionTable.PSVersion.Major -lt 7) {
     if (!$shell -or !(Test-Path -LiteralPath $shell)) { throw 'Install PowerShell 7 or set PowerShell in build-release.local.json.' }
     $options = @()
     if ($AndroidOnly) { $options += '-AndroidOnly' }
+    if ($AnimatedTgs) { $options += '-AnimatedTgs' }
     if ($CheckOnly) { $options += '-CheckOnly' }
+    if ($BuildNumber) { $options += @('-BuildNumber',[string]$BuildNumber) }
     & $shell -NoProfile -File $PSCommandPath -OutputDir $OutputDir @options
     if ($LASTEXITCODE) { throw "Release failed ($LASTEXITCODE)" }
     return
@@ -79,6 +83,20 @@ try {
         Require-ReleaseFile "$sdk\build-tools\35.0.0\$tool"
     }
     Require-ReleaseFile "$ndk\toolchains\llvm\prebuilt\windows-x86_64\bin\clang.exe"
+    if ($AnimatedTgs) {
+        if (!$AndroidOnly) {
+            . "$PSScriptRoot\rlottie-windows-notices.ps1"
+            $null = Get-SkitGramWindowsTgsAssets
+        }
+        if (!$env:SKITGRAM_RLOTTIE_NATIVE_DIR) { throw 'Set SKITGRAM_RLOTTIE_NATIVE_DIR to the offline pinned build.' }
+        $assets = Join-Path $env:SKITGRAM_RLOTTIE_NATIVE_DIR 'aarch64-linux-android'
+        foreach ($file in 'librlottie.a','rlottie-notices\COPYING','rlottie-notices\AUTHORS') {
+            Require-ReleaseFile (Join-Path $assets $file)
+        }
+        if (@(Get-ChildItem -LiteralPath (Join-Path $assets 'rlottie-notices\licenses') -File -Filter 'COPYING.*').Count -eq 0) {
+            throw 'rlottie license notices not found'
+        }
+    }
     $key = "$env:LOCALAPPDATA\SkitGram\public-beta.p12"
     if ((Test-Path -LiteralPath $key) -ne (Test-Path -LiteralPath "$key.xml")) {
         throw 'Restore the matching Public keystore and .p12.xml before signing.'
@@ -91,20 +109,28 @@ try {
     if ($LASTEXITCODE) { throw 'Cannot read Cargo metadata.' }
     $version = (($meta | ConvertFrom-Json).packages | Where-Object name -eq 'telegram-rust-desktop').version
     if (!$version) { throw 'Missing SkitGram version.' }
-    $name = "SkitGram-$version-Public"
-    Write-Host "$name -> $destination"
+    . "$PSScriptRoot\release-version.ps1"
+    if ((Get-SkitGramVersion $root) -ne $version) { throw 'Cargo metadata version mismatch.' }
+    Write-Host "SkitGram $version -> $destination"
     Write-Host "Android SDK $sdk, NDK $ndk"
     if ($CheckOnly) { return }
+    $release = Get-SkitGramRelease $root $BuildNumber
+    $name = "SkitGram-$($release.Label)-Public"
+    Write-Host "Packaging $name (Android versionCode $($release.AndroidCode))"
 
     # Use isolated processes so Android's linker settings cannot affect Windows.
     $files = [ordered]@{}
     if (!$AndroidOnly) {
-        & $shell -NoProfile -File "$PSScriptRoot\package-private.ps1" -PublicClient -Target $windows
+        $windowsArgs = @('-PublicClient','-Target',$windows,'-BuildNumber',[string]$release.Number)
+        if ($AnimatedTgs) { $windowsArgs += '-AnimatedTgs' }
+        & $shell -NoProfile -File "$PSScriptRoot\package-private.ps1" @windowsArgs
         if ($LASTEXITCODE) { throw 'Windows packaging or smoke tests failed.' }
         $files['Portable.exe'] = "$windows\SkitGram-Public-Portable.exe"
         $files['Windows-x64.zip'] = "$windows\SkitGram-Public-Windows-x64.zip"
     }
-    & $shell -NoProfile -File "$root\android\build.ps1" -PublicClient -Sdk $sdk -Ndk $ndk -Target $android
+    $androidArgs = @('-PublicClient','-Sdk',$sdk,'-Ndk',$ndk,'-Target',$android,'-BuildNumber',[string]$release.Number)
+    if ($AnimatedTgs) { $androidArgs += '-AnimatedTgs' }
+    & $shell -NoProfile -File "$root\android\build.ps1" @androidArgs
     if ($LASTEXITCODE) { throw 'APK build or signature verification failed.' }
     $files['arm64.apk'] = "$android\apk\SkitGram-Public-arm64.apk"
 

@@ -1,13 +1,62 @@
 use super::*;
-use std::collections::HashSet;
-fn project(m: MessageView, picked: bool) -> MessageItem {
+use std::collections::{HashSet, VecDeque};
+
+// A virtualized row may mount more than once. Only a genuinely new arrival
+// can move the tail; scrolling a recently arrived row back into view must not
+// replay the composer flight or restart the whole history-settle animation.
+#[derive(Default)]
+struct Arrivals(VecDeque<(u64, i64, Instant)>);
+impl Arrivals {
+    fn arm(&mut self, open: u64, id: i64, now: Instant) {
+        self.0.push_back((open, id, now));
+        while self.0.len() > 24 { self.0.pop_front(); }
+    }
+    fn take(&mut self, open: u64, id: i64, now: Instant) -> bool {
+        self.0.retain(|(o, _, born)| *o == open && now.saturating_duration_since(*born) < Duration::from_millis(450));
+        self.0.iter().position(|(_, key, _)| *key == id).and_then(|i| self.0.remove(i)).is_some()
+    }
+}
+thread_local! { static ARRIVALS: RefCell<Arrivals> = RefCell::new(Arrivals::default()); }
+pub(super) fn take_arrival(key: slint::SharedString) -> bool {
+    key.parse::<i64>().ok().is_some_and(|id| ARRIVALS.with_borrow_mut(|a| a.take(open_id(), id, Instant::now())))
+}
+
+#[test]
+fn arriving_rows_only_fly_once_before_expiry_in_the_original_chat() {
+    let now = Instant::now();
+    let mut a = Arrivals::default();
+    a.arm(5, 15, now); a.arm(5, 16, now);
+    assert!(a.take(5, 15, now));
+    assert!(!a.take(5, 15, now));
+    assert!(!a.take(5, 16, now + Duration::from_secs(2)));
+    a.arm(5, 15, now);
+    assert!(!a.take(6, 15, now));
+}
+fn project(_ui: &MainWindow, m: MessageView, picked: bool) -> MessageItem {
     #[cfg(feature = "history-lab")]
     lab::projected();
     let media_key = attachments::Key::message(&m);
     let time = time_label(m.sent_at_unix, true);
+    #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+    let held = player::held_emoji(_ui,&m);
+    #[cfg(not(all(target_os = "android", feature = "animated-tgs")))]
+    let held: Option<ModelRc<Image>> = None;
     MessageItem {
         key: m.id.to_string().into(),
         picked,
+        reactions: {
+            let mut counts = m.reactions.into_iter().map(|(emoji, total, chosen)| {
+                crate::ReactionCount { emoji: emoji.into(), total, chosen }
+            }).collect::<Vec<_>>();
+            CACHE.with_borrow_mut(|c| {
+                selection::overlay(&mut c.reactions, c.open, m.id, &mut counts);
+            });
+            if counts.is_empty() {
+                ModelRc::default()
+            } else {
+                ModelRc::new(VecModel::from(counts))
+            }
+        },
         read_status: if !m.outgoing {
             ""
         } else {
@@ -36,7 +85,17 @@ fn project(m: MessageView, picked: bool) -> MessageItem {
         reply_text: m.reply_text.into(),
         caption: m.caption.into(),
         sticker: m.sticker,
+        #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+        regular_tgs: m.regular_tgs,
+        #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+        regular_asset: if m.regular_tgs {m.asset.1.to_string().into()} else {Default::default()},
         media_version: m.media_version,
+        // A separate model invalidates just this image on a decoder tick.
+        frames: if matches!(m.asset.0, 3 | 4) {
+            held.unwrap_or_else(||ModelRc::new(VecModel::from(vec![Image::default()])))
+        } else {
+            ModelRc::default()
+        },
         kind: m.asset.0,
         duration: m.asset.2,
         wave: m.wave.into(),
@@ -76,6 +135,7 @@ fn tail_cache(g: &Telegram, handle: i32) {
             item.picked = false;
             item.arriving = false;
             item.thumb = Default::default();
+            item.frames = Default::default();
             item.portrait = Default::default();
             item
         })
@@ -163,12 +223,13 @@ pub(super) fn apply(ui: &MainWindow, p: history::Patch) {
     }
     let changes = p.changes.into_iter().map(|m| {
         let id = m.id;
-        let mut row = project(m, picked.contains(&id));
+        let mut row = project(ui, m, picked.contains(&id));
         row.arriving = !reset
             && p.tail
             && !p.prepend
             && previous_last.is_some_and(|last| last < id)
             && p.replacements.iter().all(|(_, new)| *new != id);
+        if row.arriving { ARRIVALS.with_borrow_mut(|a| a.arm(p.open, id, Instant::now())); }
         (id, row)
     });
     if reset {
@@ -293,16 +354,15 @@ pub(super) fn apply(ui: &MainWindow, p: history::Patch) {
             pick.set_panel(0)
         }
     }
-    if g.get_notice() == "Загружаем сообщения…" || g.get_notice() == "Нет сообщений"
-    {
-        g.set_notice(
-            if g.get_messages().row_count() == 0 && !p.blocked {
-                "Нет сообщений"
-            } else {
-                ""
-            }
-            .into(),
-        )
+    if matches!(
+        g.get_chat_load_notice(),
+        crate::ChatLoadNoticeKind::TimelineLoading | crate::ChatLoadNoticeKind::TimelineEmpty
+    ) {
+        g.invoke_show_chat_load_notice(if g.get_messages().row_count() == 0 && !p.blocked {
+            crate::ChatLoadNoticeKind::TimelineEmpty
+        } else {
+            crate::ChatLoadNoticeKind::None
+        });
     }
     g.set_prepend(p.prepend);
     g.set_more(p.more);

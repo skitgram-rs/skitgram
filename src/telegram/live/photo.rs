@@ -11,7 +11,7 @@ fn complete(ui: &MainWindow, epoch: i32, result: i32) {
     match result {
         1 => g.set_confirm_photo(true),
         2 => (),
-        _ => g.set_notice("Не удалось открыть фото. Попробуйте другой файл.".into()),
+        _ => g.invoke_show_notice("Не удалось открыть фото. Попробуйте другой файл.".into()),
     }
 }
 

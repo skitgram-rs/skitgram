@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_share_chooser_title">Udostępnij</string>
+    <string name="app_record_permission_granted">Przyznano dostęp. Przytrzymaj przycisk, aby rozpocząć nagrywanie.</string>
+    <string name="app_record_permission_required">Do nagrywania potrzebny jest dostęp do mikrofonu, a do nagrywania wideo również do kamery.</string>
+    <string name="app_media_open_failed">Nie udało się otworzyć pliku.</string>
+    <string name="app_media_saved">Zapisano plik.</string>
+    <string name="app_media_save_failed">Nie udało się zapisać pliku.</string>
+    <string name="app_media_clipboard_label">Multimedia</string>
+    <string name="app_media_copy_failed">Nie udało się skopiować pliku multimedialnego.</string>
+</resources>

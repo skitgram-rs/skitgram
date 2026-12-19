@@ -7,25 +7,17 @@ pub(super) fn apply(g: &Telegram, index: i32, open: u64, patch: dialogs::Patch) 
     if g.get_list_loading() {
         g.set_list_loading(false)
     }
-    if g.get_selected() == 0 && g.get_tab() == 0 && g.get_notice() == "Загружаем чаты…"
+    if g.get_selected() == 0
+        && g.get_tab() == 0
+        && g.get_chat_load_notice() == crate::ChatLoadNoticeKind::InboxLoading
     {
-        g.set_notice(
-            if patch.order.as_ref().is_some_and(|ids| ids.is_empty()) {
-                "В основном списке пока нет чатов"
-            } else {
-                ""
-            }
-            .into(),
-        )
+        g.invoke_show_chat_load_notice(if patch.order.as_ref().is_some_and(|ids| ids.is_empty()) {
+            crate::ChatLoadNoticeKind::InboxEmpty
+        } else {
+            crate::ChatLoadNoticeKind::None
+        });
     }
-    let count = match patch.unread {
-        0 => String::new(),
-        1..=99 => patch.unread.to_string(),
-        _ => "99+".into(),
-    };
-    if g.get_unread() != count.as_str() {
-        g.set_unread(count.into())
-    }
+    CACHE.with_borrow_mut(|c| c.unread_total = patch.unread);
     CACHE.with_borrow_mut(|c| {
         for (id, _, m) in &patch.changes {
             if m.latest.is_empty() {
@@ -84,6 +76,15 @@ pub(super) fn apply(g: &Telegram, index: i32, open: u64, patch: dialogs::Patch) 
             },
             muted: row.is_muted,
             preview: row.last_message.unwrap_or_default().into(),
+            preview_kind: match m.dialog_media_preview {
+                Some(DialogMediaPreview::VoiceNote(_)) => crate::DialogMediaPreviewKind::VoiceNote,
+                Some(DialogMediaPreview::VideoNote) => crate::DialogMediaPreviewKind::VideoNote,
+                None => crate::DialogMediaPreviewKind::Raw,
+            },
+            preview_duration: match m.dialog_media_preview {
+                Some(DialogMediaPreview::VoiceNote(t)) => format!("{}:{:02}", t / 60, t % 60).into(),
+                _ => Default::default(),
+            },
             unread_count: if row.unread_count > 0 {
                 row.unread_count.to_string()
             } else {
@@ -114,6 +115,7 @@ pub(super) fn apply(g: &Telegram, index: i32, open: u64, patch: dialogs::Patch) 
             c.latest.retain(|id, _| keep.contains(id));
         });
         filter(g);
+        update_badge(g);
         return;
     }
 
@@ -151,5 +153,57 @@ pub(super) fn apply(g: &Telegram, index: i32, open: u64, patch: dialogs::Patch) 
         filter(g)
     } else if photos_changed {
         publish_band(g)
+    }
+    update_badge(g);
+}
+
+pub(super) fn unread(row: &ListItem) -> u64 {
+    row.unread_count.parse().unwrap_or_default()
+}
+
+fn label(count: u64) -> String {
+    match count {
+        0 => String::new(),
+        1..=99 => count.to_string(),
+        _ => "99+".into(),
+    }
+}
+
+fn badge_labels(c: &Cache, selected: i32) -> (String, String) {
+    let active = c.dialog_positions.get(&selected)
+        .and_then(|i| c.rows.get(*i))
+        .filter(|r| r.id == selected)
+        .map_or(0, unread);
+    // Subtract before capping at 99+. The tab still represents the full list.
+    (label(c.unread_total), label(c.unread_total.saturating_sub(active)))
+}
+
+pub(super) fn update_badge(g: &Telegram) {
+    let (all, back) = CACHE.with_borrow(|c| badge_labels(c, g.get_selected()));
+    if g.get_unread() != all.as_str() {
+        g.set_unread(all.into());
+    }
+    if g.get_back_unread() != back.as_str() {
+        g.set_back_unread(back.into());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn back_badge_excludes_the_open_chat_even_before_read_receipts() {
+        let mut c = Cache::default();
+        c.rows.push(ListItem { id: 8, unread_count: "117".into(), ..Default::default() });
+        c.dialog_positions.insert(8, 0);
+        c.unread_total = 120;
+        assert_eq!(badge_labels(&c, 8), ("99+".into(), "3".into()));
+        assert_eq!(badge_labels(&c, 0).1, "99+");
+        c.unread_total = 117;
+        assert_eq!(badge_labels(&c, 8).1, "");
+        c.rows[0].unread_count = "".into();
+        c.unread_total = 3;
+        assert_eq!(badge_labels(&c, 8), ("3".into(), "3".into()));
     }
 }

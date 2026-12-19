@@ -1,5 +1,7 @@
 export global Metrics {
     in property <bool> mobile;
+    in property <bool> gesture-bottom-overlay;
+    callback hide-ime();
     // Narrow desktop window: laid out and sized exactly as on a phone.
     in-out property <bool> narrow;
     // Phone look (sizes, fonts). mobile alone means touch behaviour.
@@ -8,7 +10,11 @@ export global Metrics {
     in property <bool> touching;
     in-out property <bool> keyboard-moving;
     in property <length> touch-y;
+    in property <length> touch-start-y;
+    in property <int> touch-axis;
+    in property <int> release-gesture: -1;
     in property <float> release-speed;
+    in property <int> release-ms;
     out property <length> toolbar-height: phone ? 60px : 70px;
     out property <length> toolbar-gap: phone ? 8px : 22px;
     out property <length> action-top: phone ? 8px : 16px;
@@ -66,26 +72,84 @@ export global Glass {
     out property <color> contour: Graphics.liquid ? rgba(0, 0, 167, 0) : transparent;
     out property <brush> touch: @radial-gradient(circle,#ffffff42 0%,#ffffff12 40%,#ffffff00 69%);
     // Keep the blur radius constant throughout scrolling and transitions.
-    out property <color> frost: Graphics.liquid ? rgba(13, 1 + root.quality-flag, 167, 0) : rgba(13, root.quality-flag, 167, 0);
-    out property <color> panel: Graphics.liquid ? rgba(15, 3 + root.quality-flag, 167, 0) : root.frost;
+    out property <color> frost: Graphics.liquid ? rgba(12, 1 + root.quality-flag, 167, 0) : rgba(12, root.quality-flag, 167, 0);
+    out property <color> panel: Graphics.liquid ? rgba(14, 3 + root.quality-flag, 167, 0) : root.frost;
     // How much of a glass tint to drop over a blurred backdrop.
-    out property <float> thin: Graphics.liquid ? 0.34 : 0.42;
+    out property <float> thin: Graphics.liquid ? 0.24 : 0.30;
     // Selected segment at rest: a matte, strongly frosted patch, no lens.
-    out property <color> matte: rgba(12, root.quality-flag, 167, 0);
+    out property <color> matte: rgba(6, root.quality-flag, 167, 0);
     // Body of matte glass (GlassSurface.matte): opaque enough to need no
     // backdrop, a touch lighter than the canvas so the shape still reads.
     out property <color> matte-tint: Graphics.lit ? #2b2b30f0 : #2e2e33ea;
+    // A very faint highlight, using the existing rim paint (no extra pass).
+    out property <brush> matte-rim: @linear-gradient(180deg, #ffffff22 0%, #ffffff12 26%, #ffffff0a 74%, #ffffff16 100%);
     // Segment held by the finger: dense, clear glass that bends its edges.
     out property <color> lens: Graphics.liquid ? rgba(1, 2 + root.quality-flag, 167, 0) : rgba(3, 0, 167, 0);
 }
 
+export struct LanguageOption { tag: string, label: string }
+
+export enum PreferencesFeedback { none, invalid-colors, low-contrast, save-failed, temporary }
+
+// App-local preferences are applied only after a successful disk write.
+export global Preferences {
+    in-out property <int> preset: 0;
+    in-out property <color> accent: #409cff;
+    in-out property <color> canvas: #000000;
+    in-out property <color> surface: #1c1c1e;
+    in-out property <color> glass: #323237e2;
+    in-out property <color> divider: #38383a;
+    in-out property <color> outgoing: #285f90;
+    in-out property <string> custom-accent: "#409CFF";
+    in-out property <string> custom-canvas: "#101822";
+    in-out property <bool> gifs: true;
+    in-out property <bool> animate-picker-previews: true;
+    callback stop-picker-previews;
+    in-out property <bool> circles: true;
+    in-out property <bool> prefetch: true;
+    in-out property <bool> tap-media-edges: false;
+    in-out property <bool> reduce-navigation;
+    // A settings switch takes horizontal drags only after the direction is known.
+    in-out property <bool> switch-dragging;
+    callback dismiss-input;
+    in-out property <bool> windows;
+    in-out property <bool> save-to-downloads;
+    in-out property <bool> tab-unread-badge: true;
+    in-out property <bool> system-notifications;
+    in-out property <bool> android-notice-previews;
+    in-out property <string> language-tag: "ru";
+    in-out property <string> language-active-name: "Русский";
+    in-out property <[LanguageOption]> language-options;
+    in-out property <bool> system-notifications-supported;
+    in-out property <int> notification-permission;
+    callback system-notifications-changed(bool);
+    in-out property <PreferencesFeedback> feedback;
+    public pure function feedback-text(code: PreferencesFeedback) -> string {
+        if code == PreferencesFeedback.invalid-colors {
+            return @tr("settings.feedback.colors.invalid" => "Use two #RRGGBB colors: a light accent and a dark background.");
+        }
+        if code == PreferencesFeedback.low-contrast {
+            return @tr("settings.feedback.colors.contrast" => "Contrast is too low. Choose a lighter accent or a darker background.");
+        }
+        if code == PreferencesFeedback.save-failed {
+            return @tr("settings.feedback.save-failed" => "Could not save this setting. Changes were not applied.");
+        }
+        if code == PreferencesFeedback.temporary {
+            return @tr("settings.feedback.temporary" => "Changes last until you exit.");
+        }
+        return "";
+    }
+    callback change(string, int, string);
+}
+
 export global Palette {
-    out property <color> glass: #323237e2;
-    out property <color> canvas: #000000;
-    out property <color> group: #1c1c1e;
+    out property <color> glass: Preferences.glass;
+    out property <color> canvas: Preferences.canvas;
+    out property <color> group: Preferences.surface;
     out property <color> secondary: #a1a1a6;
-    out property <color> divider: #38383a;
-    out property <color> accent: #409cff;
+    out property <color> divider: Preferences.divider;
+    out property <color> accent: Preferences.accent;
+    out property <color> outgoing: Preferences.outgoing;
     out property <color> rim: #ffffff29;
 }
 
@@ -177,8 +241,9 @@ export component GlassSurface inherits Rectangle {
     // Matte glass: a dense, even tint with a faint rim. No backdrop sample,
     // no specular highlight and no touch glow, so it stays quiet and cheap.
     in property <bool> matte;
+    in property <bool> top-only; // matte sheets have square bottom corners
     in property <length> radius: self.height / 2;
-    property <float> pressure: !Graphics.liquid && self.engaged ? 1 : 0;
+    property <float> pressure: (root.matte || !Graphics.liquid) && self.engaged ? 1 : 0;
     // The lower levels keep their lightweight transition.
     animate pressure {
         duration: root.engaged ? 105ms : 185ms;
@@ -190,7 +255,7 @@ export component GlassSurface inherits Rectangle {
     in property <length> delta-x;
     in property <length> delta-y;
     property <length> limit: clamp(root.height*0.21,4px,9px);
-    property <bool> holding: Graphics.liquid && root.engaged;
+    property <bool> holding: Graphics.liquid && root.engaged && !root.matte;
     property <bool> inside: finger-x >= 0px && finger-y >= 0px && finger-x <= self.width && finger-y <= self.height;
     force := GlassSpring {
         goal: root.holding ? (root.inside ? 1 : 0.55) : 0;
@@ -220,8 +285,8 @@ export component GlassSurface inherits Rectangle {
     changed finger-x => { root.follow-glow(); }
     changed finger-y => { root.follow-glow(); }
     property <length> grow: min(root.height*0.16,7px)*force.value;
-    property <length> extra-x: Graphics.liquid ? (grow + abs(pull-x)*0.55 - abs(pull-y)*0.22)/2 : min(3px,self.width*0.04)*pressure;
-    property <length> extra-y: Graphics.liquid ? (grow + abs(pull-y)*0.55 - abs(pull-x)*0.22)/2 : min(2px,self.height*0.04)*pressure;
+    property <length> extra-x: root.matte ? 0px : Graphics.liquid ? (grow + abs(pull-x)*0.55 - abs(pull-y)*0.22)/2 : min(3px,self.width*0.04)*pressure;
+    property <length> extra-y: root.matte ? 0px : Graphics.liquid ? (grow + abs(pull-y)*0.55 - abs(pull-x)*0.22)/2 : min(2px,self.height*0.04)*pressure;
     property <float> shine: holding && !root.matte ? 1 : 0;
     animate shine {duration:root.holding ? 100ms : 420ms; easing:ease-out;}
 
@@ -238,24 +303,35 @@ export component GlassSurface inherits Rectangle {
         width: root.width + 2 * root.extra-x;
         height: root.height + 2 * root.extra-y;
         border-radius: min(self.width/2,self.height/2,root.radius + root.extra-y);
+        border-top-left-radius: self.border-radius;
+        border-top-right-radius: self.border-radius;
+        border-bottom-left-radius: root.matte && root.top-only ? 0px : self.border-radius;
+        border-bottom-right-radius: self.border-bottom-left-radius;
         // Over a blurred backdrop the tint can be thinner, as on iOS.
         background: root.matte ? Glass.matte-tint
             : Graphics.frosted ? root.tint.transparentize(root.light ? 0.28 : root.panel && Graphics.liquid ? 0.32 : Glass.thin) : root.tint;
         border-color: Glass.contour;
         Rectangle {
             width: body.width; height: body.height;
-            border-radius: body.border-radius; background: Glass.contour;
+            border-top-left-radius: body.border-top-left-radius;
+            border-top-right-radius: body.border-top-right-radius;
+            border-bottom-left-radius: body.border-bottom-left-radius;
+            border-bottom-right-radius: body.border-bottom-right-radius;
+            background: Glass.contour;
             border-width: 1px;
             border-color: root.marker == #55D6F5 ? root.marker
-                : root.matte ? (root.engaged ? #ffffff26 : #ffffff12)
+                : root.matte ? (root.engaged ? #ffffff26 : Glass.matte-rim)
                 : Graphics.lit && !root.light ? (root.engaged ? Glass.rim-pressed : Glass.rim)
                 : root.engaged ? #ffffff60 : root.highlighted ? #ffffff38 : Palette.rim;
         }
         Rectangle {
-            border-radius: parent.border-radius;
+            border-top-left-radius: body.border-top-left-radius;
+            border-top-right-radius: body.border-top-right-radius;
+            border-bottom-left-radius: body.border-bottom-left-radius;
+            border-bottom-right-radius: body.border-bottom-right-radius;
             background: root.light ? #00000020 : root.matte ? #ffffff14 : #ffffff27;
             border-color: Glass.contour;
-            opacity: Graphics.liquid ? clamp(force.value*0.4,0,1) : root.pressure;
+            opacity: Graphics.liquid && !root.matte ? clamp(force.value*0.4,0,1) : root.pressure;
         }
         if Graphics.liquid && !root.light && !root.matte: Rectangle {
             width: body.width; height: body.height;
@@ -344,27 +420,30 @@ export component Segments inherits GlassSurface {
 // darkening of the glass; held by the finger it lifts into a clear glass lens.
 export component SelectionPill inherits Rectangle {
     in property <bool> lifted;
+    // A settings switch rests as an opaque white thumb. Only a grab asks
+    // the renderer for the refractive lens; the tab bar retains its style.
+    in property <bool> switch-thumb;
     property <length> radius: self.height / 2;
     // The mobile parent already blurred this strip. Only a lifted thumb
     // needs a separate sample of the content under the selection.
-    if Graphics.frosted && (!Metrics.mobile || root.lifted): Rectangle {
+    if Graphics.frosted && (root.lifted || (!root.switch-thumb && !Metrics.mobile)): Rectangle {
         width: root.width; height: root.height; border-radius: root.radius;
         border-color: root.lifted ? Glass.lens : Glass.matte;
     }
     Rectangle {
         width: root.width; height: root.height; border-radius: root.radius;
         // Matte: one even, slightly milky dark tone with no gloss or rim.
-        background: root.lifted
-            ? (Graphics.frosted ? #ffffff12 : Graphics.lit ? #5c5c64e6 : #62626ab8)
+        background: root.switch-thumb ? (root.lifted ? #ffffff22 : white)
+            : root.lifted ? (Graphics.frosted ? #ffffff12 : Graphics.lit ? #5c5c64e6 : #62626ab8)
             : (Graphics.frosted ? #0a0a0cb0 : #0c0c0ede);
-        animate background { duration: 140ms; easing: ease-out; }
+        animate background { duration: root.switch-thumb && Preferences.reduce-navigation ? 0ms : 140ms; easing: ease-out; }
         border-color: Glass.contour;
     }
     Rectangle {
         width: root.width; height: root.height; border-radius: root.radius;
         background: Glass.contour; border-width: 1px;
         border-color: root.lifted ? (Graphics.lit ? Glass.rim-pressed : #ffffff55)
-            : Graphics.lit ? #ffffff0a : transparent;
+            : !root.switch-thumb && Graphics.lit ? #ffffff0a : transparent;
     }
     if root.lifted && Graphics.lit && !Graphics.liquid: Rectangle {
         width: root.width; height: root.height; border-radius: root.radius;
@@ -372,23 +451,50 @@ export component SelectionPill inherits Rectangle {
     }
 }
 
+// Common settings affordances are assets, not glyphs in the UI text font.
+export enum SettingsIndicatorKind { none, forward, expand, collapse, selected }
+
+export component SettingsIndicator inherits Image {
+    in property <SettingsIndicatorKind> kind;
+    width: 16px; height: 16px;
+    image-fit: contain;
+    colorize: root.kind == SettingsIndicatorKind.selected ? Palette.accent : Palette.secondary;
+    source: root.kind == SettingsIndicatorKind.selected ? @image-url("icons/check.svg")
+        : root.kind == SettingsIndicatorKind.expand ? @image-url("icons/chevron-down.svg")
+        : root.kind == SettingsIndicatorKind.collapse ? @image-url("icons/chevron-up.svg")
+        : @image-url("icons/media-next.svg");
+}
+
 export component BackButton inherits GlassSurface {
     in property<bool> next;
     in property <string> unread;
     callback tapped;
     height: Metrics.action-height;
-    width: root.unread == "" ? self.height : root.unread == "99+" ? 88px : 80px;
+    // Keep the previous label while it fades, even if the first count was
+    // already present when the compact conversation was mounted.
+    property <string> last-count;
+    init => { root.last-count = root.unread; }
+    changed unread => { if root.unread != "" { root.last-count = root.unread; } }
+    property <string> badge-label: root.unread != "" ? root.unread : root.last-count;
+    property <float> badge: root.unread == "" ? 0 : 1;
+    property <length> badge-width: root.badge-label == "99+" ? 41px : 33px;
+    animate badge, badge-width { duration: Preferences.reduce-navigation ? 0ms : 175ms; easing: ease-in-out; }
+    width: self.height + (47px + root.badge-width - self.height) * root.badge;
     engaged: hit.pressed;
     finger-x: hit.mouse-x; finger-y: hit.mouse-y;
     delta-x: hit.mouse-x - hit.pressed-x; delta-y: hit.mouse-y - hit.pressed-y;
     Image {
-        x: root.unread == "" ? (parent.width - self.width)/2 : 10px;
+        x: (parent.height - self.width)/2 * (1 - root.badge) + 10px*root.badge;
         width: 28px; height: 28px;source:root.next ? @image-url("icons/media-next.svg") : @image-url("icons/back.svg");
     }
-    if root.unread != "": Rectangle {
-        x: 34px; width: parent.width - 47px; height: 22px;
-        border-radius: 11px; background: white;
-        Text { text: root.unread; color: #141414; font-size: 15px; font-weight: 700;
+    if root.badge > 0: Rectangle {
+        // Shrink next to the chevron instead of crossing over it.
+        // Compact only the ink, not the animated button or its full-size TouchArea.
+        x: 36px - (1 - root.badge) * 9px; y: (parent.height - self.height) / 2;
+        width: root.badge-width - 4px; height: 18px;
+        opacity: root.badge; transform-scale: 0.35 + 0.65 * root.badge;
+        border-radius: self.height / 2; background: white;
+        Text { text: root.badge-label; color: #141414; font-size: 13px; font-weight: 700;
             horizontal-alignment: center; vertical-alignment: center; }
     }
     hit := TouchArea { clicked => { root.tapped(); } }

@@ -1,7 +1,27 @@
 import { Recorder } from "conversation.slint";
 import { GlassMenu } from "glass-menu.slint";
-import { GlassSurface, BackButton, Metrics } from "theme.slint";
+import { GlassSurface, BackButton, Metrics, Preferences } from "theme.slint";
 import { ChatScroll } from "chats.slint";
+import { ChatCopy } from "chat-copy.slint";
+import { ViewerAlbumCopy } from "viewer-album-copy.slint";
+
+// Display strings only. Viewer state, guards and action IDs stay in Viewer.
+global ViewerCopy {
+    out property <string> loading: @tr("media.viewer.loading" => "Loading…");
+    out property <string> source-message: @tr("media.viewer.action.source" => "Show Message");
+    out property <string> copy-profile: @tr("media.viewer.action.copy-profile" => "Copy");
+    out property <string> copy: @tr("media.viewer.action.copy" => "Copy");
+    out property <string> save: @tr("media.viewer.action.save" => "Save");
+    out property <string> more-from-album: @tr("media.viewer.action.more-from-album" => "More From Album");
+    out property <string> more-media: @tr("media.viewer.action.more-media" => "More Photos and Videos");
+
+    public pure function position-title(animation: bool, movie: bool, current: int, total: int) -> string {
+        return animation ? @tr("media.viewer.position.gif" => "GIF {} of {}", current, total)
+            : movie ? @tr("media.viewer.position.video" => "Video {} of {}", current, total)
+            : @tr("media.viewer.position.photo" => "Photo {} of {}", current, total);
+    }
+}
+
 component Round inherits GlassSurface {
     in property<string> label;
     callback tap;
@@ -24,7 +44,7 @@ export component Viewer inherits Rectangle {
     init=>{root.ready=true;}
     opacity:ready ? 1 : 0;
     animate opacity {duration:170ms;}
-    Rectangle {
+    media-plane := Rectangle {
         y:root.top + 61px;width:parent.width - (Metrics.mobile ? 0px : 124px);
         height:max(0px,parent.height - self.y - footer.height - root.bottom - (root.movie ? 60px : 10px));
         Image {
@@ -35,26 +55,83 @@ export component Viewer inherits Rectangle {
         }
     }
     Timer {interval:465ms;running:Metrics.mobile && gesture.pressed && !root.held && abs(gesture.mouse-x - gesture.pressed-x)<10px && abs(gesture.mouse-y - gesture.pressed-y)<10px;
-        triggered=>{root.held=true;root.anchor=root.width/2;Recorder.menu=true;}
+        triggered=>{root.held=true;root.anchor=root.width/2;Recorder.open-viewer-menu();}
+    }
+    pure function media-edge(px: length, py: length) -> int {
+        if py < media-plane.y || py >= media-plane.y + media-plane.height { return 0; }
+        // Keep a gutter at the physical edge; a back swipe is not an edge tap.
+        let limit = min(72px, root.width * 0.20);
+        if px >= 24px && px < limit { return -1; }
+        if px <= root.width - 24px && px > root.width - limit { return 1; }
+        return 0;
     }
     gesture:=TouchArea {
+        // Ownership survives invalidation and release so a stale edge
+        // cannot turn into a centre tap on a movie.
+        property <int> owned-edge;
+        property <bool> tap-valid;
+        property <bool> edge-ended;
+        property <int> armed-serial;
+        property <int> armed-position;
+        property <int> armed-order;
+        property <int> armed-overlay;
+        pure function drifted() -> bool {
+            return abs(self.mouse-x - self.pressed-x) >= 10px || abs(self.mouse-y - self.pressed-y) >= 10px;
+        }
+        pure function same-edge-view() -> bool {
+            return self.armed-serial==Recorder.serial && self.armed-position==Recorder.position
+                && self.armed-order==Recorder.album-order-revision
+                && self.armed-overlay==Recorder.viewer-overlay-revision
+                && !Recorder.menu && !Recorder.album;
+        }
+        moved => { if self.owned-edge != 0 && self.drifted() { self.tap-valid = false; } }
         pointer-event(e)=>{
-            if e.kind==PointerEventKind.down {root.held=false;}
+            if e.kind==PointerEventKind.down && e.button==PointerEventButton.left {
+                root.held=false;
+                self.owned-edge=0;
+                self.edge-ended=false;
+                self.tap-valid=false;
+                if Metrics.mobile && Preferences.tap-media-edges && !Recorder.menu && !Recorder.album {
+                    self.owned-edge=root.media-edge(self.mouse-x,self.mouse-y);
+                    self.tap-valid=self.owned-edge!=0;
+                    self.armed-serial=Recorder.serial;
+                    self.armed-position=Recorder.position;
+                    self.armed-order=Recorder.album-order-revision;
+                    self.armed-overlay=Recorder.viewer-overlay-revision;
+                }
+            } else if e.kind==PointerEventKind.down && self.owned-edge!=0 {
+                // A secondary button cancels this primary tap, not its ownership.
+                self.edge-ended=true;
+                self.tap-valid=false;
+            }
+            if e.kind==PointerEventKind.cancel && self.owned-edge!=0 { self.edge-ended=true; }
             if e.kind==PointerEventKind.up {
-                if e.button==PointerEventButton.right {root.anchor=self.mouse-x;Recorder.menu=true;}
-                else if !root.held {
+                let edge=self.owned-edge;
+                let primary=e.button==PointerEventButton.left;
+                let usable=edge==0 || (primary && !self.edge-ended && self.same-edge-view());
+                if edge!=0 && primary { self.edge-ended=true; }
+                if e.button==PointerEventButton.right {root.anchor=self.mouse-x;Recorder.open-viewer-menu();}
+                else if !root.held && usable {
                     if self.mouse-x - self.pressed-x>40px {if Recorder.position>0 {Recorder.viewer(99 + Recorder.position);}}
                     else if self.pressed-x - self.mouse-x>40px {if Recorder.position + 1<Recorder.choices.length {Recorder.viewer(101 + Recorder.position);}}
-                    else if root.movie {Recorder.viewer(7);}
+                    else if edge!=0 {
+                        if self.tap-valid && !self.drifted() && e.button==PointerEventButton.left
+                            && Metrics.mobile && Preferences.tap-media-edges
+                            && root.media-edge(self.mouse-x,self.mouse-y)==edge
+                            && Recorder.position>=0 && Recorder.position<Recorder.choices.length {
+                            let next=Recorder.position + edge;
+                            if next>=0 && next<Recorder.choices.length { Recorder.viewer(100 + next); }
+                        }
+                    } else if root.movie {Recorder.viewer(7);}
                 }
             }
         }
     }
     BackButton {x:14px;y:root.top + 9px;tapped=>{Recorder.viewer(0);}}
-    Round {x:parent.width - 60px;y:root.top + 9px;label:"•••";tap=>{root.anchor=self.x;Recorder.menu=true;}}
+    Round {x:parent.width - 60px;y:root.top + 9px;label:"•••";tap=>{root.anchor=self.x;Recorder.open-viewer-menu();}}
     if !Metrics.mobile && Recorder.position>0: BackButton {x:10px;tapped=>{Recorder.viewer(99 + Recorder.position);}}
     if !Metrics.mobile && Recorder.position + 1<Recorder.choices.length: BackButton {x:parent.width - self.width - 10px;next:true;tapped=>{Recorder.viewer(101 + Recorder.position);}}
-    Text {y:root.top + 9px;height:46px;width:parent.width - 136px;text:Recorder.loading!="" ? "Загрузка…" : (root.animation ? "GIF " : root.movie ? "Видео " : "Фото ") + (Recorder.position + 1) + " из " + Recorder.choices.length;color:white;horizontal-alignment:center;vertical-alignment:center;font-size:16px;font-weight:600;}
+    Text {y:root.top + 9px;height:46px;width:parent.width - 136px;text:Recorder.loading!="" ? ViewerCopy.loading : ViewerCopy.position-title(root.animation, root.movie, Recorder.position + 1, Recorder.choices.length);color:white;horizontal-alignment:center;vertical-alignment:center;font-size:16px;font-weight:600;}
     footer:=VerticalLayout {
         width:min(660px,parent.width - 32px);height:self.preferred-height;y:parent.height - self.height - root.bottom - 15px;spacing:7px;
         if Recorder.current.caption!="": ChatScroll {
@@ -80,19 +157,22 @@ export component Viewer inherits Rectangle {
         width:min(248px,parent.width - 30px);height:44px;radius:22px;
         y:max(root.top + 64px, footer.y - (root.movie ? 110px : 54px));
         highlighted:retry.pressed;
-        Text {text:"Повторить загрузку";color:white;font-size:15px;horizontal-alignment:center;vertical-alignment:center;}
+        Text {text:ChatCopy.retry-load;color:white;font-size:15px;horizontal-alignment:center;vertical-alignment:center;}
         retry:=TouchArea {clicked=>{Recorder.viewer(8);}}
     }
     if Recorder.menu: GlassMenu {
         anchor:root.anchor;top:root.top;bottom:root.bottom;
         property<bool> save:Recorder.current.exportable && Recorder.original-ready;
-        labels:self.save ? ["Показать сообщение","Скопировать","Переслать","Удалить","Сохранить как…","Другие фото и видео"] : Recorder.current.exportable ? ["Показать сообщение","Переслать","Удалить","Другие фото и видео"] : ["Показать сообщение","Удалить","Другие фото и видео"];
-        danger:self.save ? 3 : Recorder.current.exportable ? 2 : 1;
-        choose(i)=>{Recorder.viewer(self.save ? [1,4,2,3,5,6][i] : Recorder.current.exportable ? [1,2,3,6][i] : [1,3,6][i]);}
+        labels:Recorder.profile ? (self.save ? [ViewerCopy.source-message,ViewerCopy.copy-profile,ViewerCopy.save,ViewerCopy.more-from-album] : [ViewerCopy.source-message,ViewerCopy.more-from-album]) : self.save ? [ViewerCopy.source-message,ViewerCopy.copy,ChatCopy.forward,ChatCopy.delete,ViewerCopy.save,ViewerCopy.more-media] : Recorder.current.exportable ? [ViewerCopy.source-message,ChatCopy.forward,ChatCopy.delete,ViewerCopy.more-media] : [ViewerCopy.source-message,ChatCopy.delete,ViewerCopy.more-media];
+        danger:Recorder.profile ? -1 : self.save ? 3 : Recorder.current.exportable ? 2 : 1;
+        choose(i)=>{Recorder.viewer(Recorder.profile ? (self.save ? [1,4,5,6][i] : [1,6][i]) : self.save ? [1,4,2,3,5,6][i] : Recorder.current.exportable ? [1,2,3,6][i] : [1,3,6][i]);}
         close=>{Recorder.menu=false;}
     }
     if Recorder.album: GlassMenu {
-        anchor:root.width/2;top:root.top;bottom:root.bottom;labels:Recorder.choices;
+        anchor:root.width/2;top:root.top;bottom:root.bottom;
+        labels:Recorder.album-data.typed ? Recorder.album-data.dates : Recorder.choices;
+        resolve-row-captions:Recorder.album-data.typed;
+        resolve-row-caption(i,date)=>{ return ViewerAlbumCopy.row(Recorder.album-data.rows[i],date); }
         choose(i)=>{Recorder.viewer(100 + i);}
         close=>{Recorder.album=false;}
     }

@@ -179,6 +179,19 @@ mod tests {
         assert_eq!(map.offset(3) - top, 40.);
     }
     #[test]
+    fn reaction_footer_growth_keeps_next_visible_row_in_place() {
+        let mut h = Heights::default();
+        h.reindex(&[4, 5, 6, 7], &[], |_| 50., 0.);
+        let top = 70.;
+        let before = h.offset(2) - top;
+        // The clipped row above gets the same 36px footer as Bubble.
+        let adjusted = h.measure([(1, 5, 86.)], top);
+        assert_eq!(adjusted, top + 36.);
+        assert_eq!(h.offset(2) - adjusted, before);
+        assert_eq!(h.measure([(1, 5, 50.)], adjusted), top);
+    }
+
+    #[test]
     fn random_variable_measurements_keep_anchor() {
         let mut h = Heights::default();
         let mut seed = 12345678u64;

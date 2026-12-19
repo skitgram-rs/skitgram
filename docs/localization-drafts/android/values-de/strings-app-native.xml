@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_share_chooser_title">Teilen</string>
+    <string name="app_record_permission_granted">Zugriff erlaubt. Halte die Aufnahmetaste gedrückt.</string>
+    <string name="app_record_permission_required">Zum Aufnehmen brauchst du Zugriff auf das Mikrofon. Für Videos ist auch Kamerazugriff nötig.</string>
+    <string name="app_media_open_failed">Die Datei konnte nicht geöffnet werden.</string>
+    <string name="app_media_saved">Datei gespeichert.</string>
+    <string name="app_media_save_failed">Die Datei konnte nicht gespeichert werden.</string>
+    <string name="app_media_clipboard_label">Medien</string>
+    <string name="app_media_copy_failed">Die Mediendatei konnte nicht kopiert werden.</string>
+</resources>

@@ -116,7 +116,7 @@ fn main() {
             w.set_size(slint::PhysicalSize::new(width, height));
         }
         if n == 5 {
-            ui.global::<Telegram>().set_notice(Default::default());
+            ui.global::<Telegram>().invoke_show_notice(Default::default());
         }
         // A desktop show/resize resets the safe area. Supply Android insets
         // after that initial layout, as the real window adapter would.

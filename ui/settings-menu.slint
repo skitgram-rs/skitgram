@@ -1,23 +1,30 @@
-import { Palette, GroupCard, Metrics } from "theme.slint";
+import { Palette, GroupCard, ContinuousFill, Metrics, SettingsIndicator, SettingsIndicatorKind } from "theme.slint";
+
+import { NavStrings } from "navigation-strings.slint";
+import { ProfileCopy } from "profile-copy.slint";
 
 component MenuItem inherits Rectangle {
     in property <string> title;
     in property <image> icon;
     in property <color> tint;
     in property <bool> divider;
-    background: hit.pressed ? #ffffff12 : transparent;
+    in property <bool> selected;
     callback tapped;
+    accessible-role: AccessibleRole.button;
+    accessible-label: root.title;
+    accessible-action-default => { root.tapped(); }
     height: Metrics.menu-row;
+    if hit.pressed || root.selected: ContinuousFill { fill: root.selected ? Palette.accent.transparentize(0.86) : #ffffff12; }
     Rectangle {
-        x: 18px; width: 34px; height: 34px; border-radius: 9px;
-        background: @linear-gradient(180deg, root.tint.brighter(0.22), root.tint);
+        x: 18px; width: 34px; height: 34px;
+        ContinuousFill { radius: 9px; fill: @linear-gradient(180deg, root.tint.brighter(0.22), root.tint); }
         Image { source: root.icon; width: 25px; height: 25px; }
     }
     Text {
-        x: 69px; width: parent.width - 106px; text: root.title; color: white;
+        x: 69px; width: parent.width - 106px; text: root.title; color: root.selected ? Palette.accent : white;
         font-size: Metrics.phone ? 16px : parent.width < 350px ? 18px : 20px; font-weight: 500; vertical-alignment: center; overflow: elide;
     }
-    Text { x: parent.width - 27px; text: "›"; font-size: 24px; color: #69696e; vertical-alignment: center; }
+    SettingsIndicator { x: parent.width - 29px; y: (parent.height - self.height) / 2; kind: SettingsIndicatorKind.forward; }
     if root.divider: Rectangle {
         x: 69px; y: 0px; width: parent.width - 69px; height: 1px; background: Palette.divider;
     }
@@ -33,26 +40,26 @@ export component SettingsMenu inherits VerticalLayout {
     spacing: Metrics.group-gap;
     if root.show-profile: GroupCard {
         height: Metrics.menu-row;
-        MenuItem { title: "Мой профиль"; icon: @image-url("icons/person.svg"); tint: #ff453a; tapped => { root.select(3); } }
+        MenuItem { title: ProfileCopy.my-profile; icon: @image-url("icons/person.svg"); tint: #ff453a; tapped => { root.select(3); } }
     }
     GroupCard {
         height: 4 * Metrics.menu-row;
         VerticalLayout {
-            MenuItem { title: "Избранное"; icon: @image-url("icons/bookmark.svg"); tint: #0a84ff; tapped => { root.saved(); } }
-            MenuItem { title: "Недавние звонки"; divider: true; icon: @image-url("icons/phone.svg"); tint: #26be56; tapped => { root.select(1); } }
-            MenuItem { title: "Устройства"; icon: @image-url("icons/device.svg"); tint: #ff9f0a; divider: true; tapped => { root.settings(5, self.title); } }
-            MenuItem { title: "Папки с чатами"; icon: @image-url("icons/folder.svg"); tint: #38ace8; divider: true; tapped => { root.settings(1, self.title); } }
+            MenuItem { title: @tr("settings.menu.saved" => "Saved Messages"); icon: @image-url("icons/bookmark.svg"); tint: #0a84ff; tapped => { root.saved(); } }
+            MenuItem { title: @tr("settings.menu.calls" => "Recent Calls"); divider: true; icon: @image-url("icons/phone.svg"); tint: #26be56; tapped => { root.select(1); } }
+            MenuItem { title: NavStrings.sections[5]; selected: root.section == 5; icon: @image-url("icons/device.svg"); tint: #ff9f0a; divider: true; tapped => { root.settings(5, self.title); } }
+            MenuItem { title: NavStrings.sections[1]; selected: root.section == 1; icon: @image-url("icons/folder.svg"); tint: #38ace8; divider: true; tapped => { root.settings(1, self.title); } }
         }
     }
     GroupCard {
         height: 6 * Metrics.menu-row;
         VerticalLayout {
-            MenuItem { title: "Уведомления и звуки"; icon: @image-url("icons/bell.svg"); tint: #ff453a; tapped => { root.settings(2, self.title); } }
-            MenuItem { title: "Конфиденциальность"; icon: @image-url("icons/lock.svg"); tint: #8e8e93; divider: true; tapped => { root.settings(3, self.title); } }
-            MenuItem { title: "Данные и память"; icon: @image-url("icons/data.svg"); tint: #32b65e; divider: true; tapped => { root.settings(4, self.title); } }
-            MenuItem { title: "Оформление"; icon: @image-url("icons/theme.svg"); tint: #0a84ff; divider: true; tapped => { root.settings(0, self.title); } }
-            MenuItem { title: "Язык"; icon: @image-url("icons/language.svg"); tint: #af52de; divider: true; tapped => { root.settings(6, self.title); } }
-            MenuItem { title: "Premium и подарки"; icon: @image-url("icons/star.svg"); tint: #8864ef; divider: true; tapped => { root.settings(7, self.title); } }
+            MenuItem { title: NavStrings.sections[2]; selected: root.section == 2; icon: @image-url("icons/bell.svg"); tint: #ff453a; tapped => { root.settings(2, self.title); } }
+            MenuItem { title: NavStrings.sections[3]; selected: root.section == 3; icon: @image-url("icons/lock.svg"); tint: #8e8e93; divider: true; tapped => { root.settings(3, self.title); } }
+            MenuItem { title: NavStrings.sections[4]; selected: root.section == 4; icon: @image-url("icons/data.svg"); tint: #32b65e; divider: true; tapped => { root.settings(4, self.title); } }
+            MenuItem { title: NavStrings.sections[0]; selected: root.section == 0; icon: @image-url("icons/theme.svg"); tint: #0a84ff; divider: true; tapped => { root.settings(0, self.title); } }
+            MenuItem { title: NavStrings.sections[6]; selected: root.section == 6; icon: @image-url("icons/language.svg"); tint: #af52de; divider: true; tapped => { root.settings(6, self.title); } }
+            MenuItem { title: NavStrings.sections[7]; selected: root.section == 7; icon: @image-url("icons/star.svg"); tint: #8864ef; divider: true; tapped => { root.settings(7, self.title); } }
         }
     }
 }

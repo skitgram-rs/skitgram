@@ -1,0 +1,46 @@
+// Start from an explicit display timestamp, including when a popup is
+// mounted already open. No frame counter, per-frame timer or first-layout jump.
+export component PopupMotion inherits Rectangle {
+    in property <bool> active;
+    in property <bool> immediate;
+    in property <duration> open-time: 176ms;
+    in property <duration> close-time: 126ms;
+    callback closed();
+    visible: false;
+    width: 0px; height: 0px;
+    property <float> from;
+    property <float> to;
+    property <duration> start;
+    property <duration> span: 1ms;
+    property <bool> in-flight;
+    property <float> t: root.in-flight ? clamp((animation-tick() - root.start) / root.span,0,1) : 1;
+    property <float> curve: root.t * root.t * (3 - 2 * root.t);
+    property <bool> expired: root.in-flight && root.t >= 1;
+    changed expired => { if root.expired { root.finish(); } }
+    out property <float> progress: root.immediate ? (root.active ? 1 : 0)
+        : root.in-flight ? root.from + (root.to - root.from) * root.curve : root.to;
+    // The copied card is sharp on entry. If dismissed mid-entry, its exit
+    // starts from full opacity rather than jumping to the current blur alpha.
+    out property <float> dismissal: root.active ? 0 : root.immediate ? 1 : root.curve;
+    function finish() {
+        root.in-flight = false;
+        if !root.active { root.closed(); }
+    }
+    function sync() {
+        let target = root.active ? 1.0 : 0.0;
+        if root.to == target { return; }
+        let current = root.progress;
+        root.from = current;
+        root.to = target;
+        if root.immediate || abs(current - target) < 0.0001 {
+            root.finish();
+            return;
+        }
+        root.start = animation-tick();
+        root.span = max(1ms,(root.active ? root.open-time : root.close-time) * max(0.35,abs(current - target)));
+        root.in-flight = true;
+    }
+    changed active => { root.sync(); }
+    changed immediate => { if root.immediate { root.to=root.active ? 1 : 0; root.finish(); } }
+    init => { root.sync(); }
+}

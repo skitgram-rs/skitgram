@@ -2,9 +2,9 @@
 //! The bench APK has a separate package, no network permission and no TDLib.
 use crate::{telegram::live::lab, Graphics, HistoryProbe, MainWindow, Telegram};
 use i_slint_renderer_skia::glass_lab as gpu;
-use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, Timer, VecModel};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     path::PathBuf,
     rc::Rc,
     time::{Duration, Instant},
@@ -13,7 +13,7 @@ use std::{
 const WARM: usize = 60;
 const SAMPLES: usize = 120;
 
-pub fn run(ui: &MainWindow, dir: PathBuf) -> Timer {
+pub fn run(ui: &MainWindow, dir: PathBuf) {
     let g = ui.global::<Telegram>();
     g.set_opened(true);
     g.set_ready(true);
@@ -41,7 +41,6 @@ pub fn run(ui: &MainWindow, dir: PathBuf) -> Timer {
     let pos = offset.clone();
     g.on_directory_band(move |_, _, _, _, first, _| pos.set(first));
     let mut feed = lab::Feed::new(160, "short");
-    let timer = Timer::default();
     let weak = ui.as_weak();
     let mut last = Instant::now();
     let mut frames = gpu::frames();
@@ -51,15 +50,16 @@ pub fn run(ui: &MainWindow, dir: PathBuf) -> Timer {
     let mut pass = 0;
     let mut min_y = i32::MAX;
     let mut max_y = i32::MIN;
-    timer.start(TimerMode::Repeated, Duration::from_millis(1), move || {
-        let Some(ui) = weak.upgrade() else { return };
+    let advance = Rc::new(RefCell::new(move || {
+        let Some(ui) = weak.upgrade() else { return false };
         let Some(&scene) = ["chats", "contacts", "calls", "dialog"].get(pass / 5) else {
-            return;
+            return false;
         };
-        // One movement per swap, independently of how often the timer fires.
-        ui.window().request_redraw();
+        // Advance only after a real swap. SurfaceFlinger is still the source
+        // of truth for presentation time; this fixture reports swap spacing.
         if frames == gpu::frames() {
-            return;
+            eprintln!("Glass fixture requires the OpenGL swap counter; no sample was recorded");
+            return false;
         }
         frames = gpu::frames();
         let now = Instant::now();
@@ -72,7 +72,7 @@ pub fn run(ui: &MainWindow, dir: PathBuf) -> Timer {
             if pass % 5 == 0 {
                 let g = ui.global::<Telegram>();
                 g.set_tab([0, 4, 1, 0][pass / 5]);
-                g.set_notice(Default::default());
+                g.invoke_show_notice(Default::default());
                 if scene == "dialog" {
                     feed.open(&ui, false);
                     feed.publish(&ui);
@@ -104,7 +104,9 @@ pub fn run(ui: &MainWindow, dir: PathBuf) -> Timer {
             results.push(serde_json::json!({
                 "scene":scene, "mode":mode, "frames":SAMPLES, "us":elapsed,
                 "fps":(1e8 * SAMPLES as f64 / elapsed as f64).round()/100.,
-                "median_us":gaps[SAMPLES/2], "p95_us":gaps[SAMPLES*95/100],
+                "median_us":gaps[SAMPLES/2],
+                "p95_us":gaps[(SAMPLES * 95).div_ceil(100) - 1],
+                "over_9_2ms":gaps.iter().filter(|&&t| t>9200).count(),
                 "over_25ms":gaps.iter().filter(|&&t| t>25000).count(),
                 "strips":strips,"draws":draws, "range":[min_y,max_y]
             }));
@@ -114,7 +116,11 @@ pub fn run(ui: &MainWindow, dir: PathBuf) -> Timer {
             );
             pass += 1;
             step = 0;
-            return;
+            if pass >= 20 {
+                return false;
+            }
+            ui.window().request_redraw();
+            return true;
         }
         let dy = if step % 60 < 30 { 18. } else { -18. };
         if scene == "dialog" {
@@ -129,6 +135,25 @@ pub fn run(ui: &MainWindow, dir: PathBuf) -> Timer {
                 });
         }
         step += 1;
-    });
-    timer
+        ui.window().request_redraw();
+        true
+    }));
+    let finished = Rc::new(Cell::new(false));
+    ui.window().set_rendering_notifier(move |state, _| {
+        if finished.get() || !matches!(state, slint::RenderingState::AfterRendering) {
+            return;
+        }
+        let advance = advance.clone();
+        let finished = finished.clone();
+        // AfterRendering fires just before swap: defer the next synthetic
+        // input to the event loop, not an always-awake 1 ms polling timer.
+        Timer::single_shot(Duration::ZERO, move || {
+            if !advance.borrow_mut()() {
+                finished.set(true);
+                i_slint_backend_android_activity::set_fixture_motion(false);
+            }
+        });
+    }).expect("glass fixture requires a Skia rendering notifier");
+    i_slint_backend_android_activity::set_fixture_motion(true);
+    ui.window().request_redraw();
 }

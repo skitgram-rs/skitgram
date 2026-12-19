@@ -8,7 +8,60 @@ import android.net.Uri;
 import java.io.*;
 
 public final class SkitActivity extends NativeActivity {
+    // Only the Android main looper mutates this count; the JNI worker sees
+    // the same foreground state through an atomic flag.
+    private static int noticeResumedCount;
+    // NativeActivity's loader need not register symbols for Java native calls.
+    // Only the Rust bridge may opt us in after it registers the callbacks.
+    private static boolean noticeCallbacksReady;
+    private boolean noticeResumed;
+    boolean noticePermissionPending;
+    private static native void nativeNoticeForeground(boolean foreground);
+    private static native void nativeNoticePermissionChanged(int status);
+    private static native boolean nativeNoticeAction(int kind, int id, String answer);
+
+    static boolean hasNoticeForeground(){return noticeResumedCount > 0;}
+    boolean isNoticeResumed(){return noticeResumed;}
+    private void setNoticeResumed(boolean resumed){
+        if (noticeResumed == resumed) return;
+        noticeResumed = resumed;
+        noticeResumedCount += resumed ? 1 : -1;
+        if (noticeCallbacksReady) nativeNoticeForeground(hasNoticeForeground());
+    }
+    private static void enableNoticeCallbacks(){
+        new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+            if (noticeCallbacksReady) return;
+            noticeCallbacksReady = true;
+            nativeNoticeForeground(hasNoticeForeground());
+            nativeNoticePermissionChanged(NativeNotices.permissionStatus());
+        });
+    }
+    public static void updateNotice(long owner, int operation, int id, int card, long previewState,
+                                    boolean silent, boolean canReply, boolean canRead,
+                                    boolean preview, int attachment, String title, String author, String body) {
+        NativeNotices.enqueue(owner, operation, id, card, previewState, silent, canReply, canRead,
+                preview, attachment, title, author, body);
+    }
+    public static void removeNotices(long owner, boolean privacy, int[] ids) {
+        NativeNotices.removeBatch(owner, privacy, ids);
+    }
+    public static void setNoticePreviews(long state) { NativeNotices.setPreviews(state); }
+    public static void setAppLocale(String tag) { NativeNotices.setAppLocale(tag); }
+    public static String systemLocaleTags() {
+        return android.content.res.Resources.getSystem().getConfiguration().getLocales().toLanguageTags();
+    }
+    static boolean dispatchNoticeAction(int kind, int id, String answer) {
+        return noticeCallbacksReady && nativeNoticeAction(kind, id, answer);
+    }
+    public static int noticePermissionStatus(){return NativeNotices.permissionStatus();}
+    void reportNoticePermission(){
+        if (noticeCallbacksReady) nativeNoticePermissionChanged(NativeNotices.permissionStatus());
+    }
+    public void requestNoticePermission(){runOnUiThread(() -> NativeNotices.requestPermission(this));}
+    public void openNoticeSettings(){runOnUiThread(() -> NativeNotices.openSettings(this));}
+
     @Override protected void onCreate(android.os.Bundle state) {
+        NativeNotices.init(this);
         super.onCreate(state);
         // Keep the system icons. Slint reserves the reported insets for
         // controls while the list paints all the way to the screen edges.
@@ -23,27 +76,13 @@ public final class SkitActivity extends NativeActivity {
         }
     }
 
-    @Override public void onWindowFocusChanged(boolean focused) {
-        super.onWindowFocusChanged(focused);
-        if (!focused) return;
-        android.view.Display display = getWindowManager().getDefaultDisplay();
-        android.view.Display.Mode current = display.getMode();
-        android.view.Display.Mode best = current;
-        for (android.view.Display.Mode mode : display.getSupportedModes()) {
-            if (mode.getPhysicalWidth() == current.getPhysicalWidth()
-                    && mode.getPhysicalHeight() == current.getPhysicalHeight()
-                    && mode.getRefreshRate() > best.getRefreshRate())
-                best = mode;
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        // Old key-based Back paths can deliver a cancelled final event.
+        // Leave navigation to the platform or the paired app handler.
+        if (event.getKeyCode() == android.view.KeyEvent.KEYCODE_BACK && event.isCanceled()) {
+            return true;
         }
-        // Ask for the fastest mode by id as well as by rate: many phones keep
-        // apps at 60 Hz unless the window names the 120 Hz mode itself.
-        android.view.WindowManager.LayoutParams params = getWindow().getAttributes();
-        if (params.preferredRefreshRate != best.getRefreshRate()
-                || params.preferredDisplayModeId != best.getModeId()) {
-            params.preferredRefreshRate = best.getRefreshRate();
-            params.preferredDisplayModeId = best.getModeId();
-            getWindow().setAttributes(params);
-        }
+        return super.dispatchKeyEvent(event);
     }
 
     // A one-photo, read-only URI grant. No storage permission or persistent copy.
@@ -88,7 +127,7 @@ public final class SkitActivity extends NativeActivity {
             SharedPhoto.current=new SharedPhoto.Grant(u,png);
             Intent send=new Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM,u)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(Intent.createChooser(send,"Поделиться"));
+            startActivity(Intent.createChooser(send, NativeNotices.appText(this, "app_share_chooser_title")));
             new android.os.Handler(getMainLooper()).postDelayed(()->{
                 SharedPhoto.Grant grant=SharedPhoto.current;
                 if(grant!=null&&u.equals(grant.uri))SharedPhoto.current=null;
@@ -98,18 +137,61 @@ public final class SkitActivity extends NativeActivity {
     private volatile MediaHub hub;
     public int noteStatus(){return hub==null?-1:hub.noteStatus();}
     public byte[] noteFrame(){return hub==null?null:hub.frame.getAndSet(null);}
+
+    // Each muted preview has its own decoder and frame buffers. The tapped
+    // message always starts on the main player, independently of these slots.
+    private final MediaHub[] previews=new MediaHub[3];
+    private final String[] previewPaths=new String[previews.length];
+    private boolean resumed;
+    public synchronized int previewMedia(int slot,String path){
+        if(slot<0 || slot>=previews.length || path==null)return -1;
+        previewPaths[slot]=path.isEmpty()?null:path;
+        if(!resumed)return 0;
+        if(path.isEmpty())return previews[slot]==null?0:previews[slot].call(31,"");
+        if(previews[slot]==null)previews[slot]=new MediaHub(this);
+        return previews[slot].call(39,path);
+    }
+    public synchronized byte[] previewFrame(int slot){
+        if(!resumed || slot<0 || slot>=previews.length || previewPaths[slot]==null)return null;
+        MediaHub player=previews[slot];
+        // noteStatus rejects the old serial while a replacement is queued.
+        return player==null || player.noteStatus()<0?null:player.frame.getAndSet(null);
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        setNoticeResumed(true);
+        reportNoticePermission();
+        synchronized(this){
+            resumed=true;
+            for(int i=0;i<previews.length;i++){
+                if(previewPaths[i]!=null)previewMedia(i,previewPaths[i]);
+            }
+        }
+    }
     @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
         super.onRequestPermissionsResult(code,permissions,grants);
+        if(code==NativeNotices.PERMISSION_REQUEST){
+            noticePermissionPending=false;
+            NativeNotices.rememberPermissionResult(this,grants);
+            reportNoticePermission();
+            return;
+        }
         if(code!=613)return;
         boolean granted=grants.length>0;
         for(int result:grants)granted &= result==0;
-        android.widget.Toast.makeText(this,granted?"Доступ разрешён. Удерживайте кнопку для записи":"Для записи нужен доступ к микрофону и, для видео, камере",android.widget.Toast.LENGTH_SHORT).show();
+        String key = granted ? "app_record_permission_granted" : "app_record_permission_required";
+        android.widget.Toast.makeText(this, NativeNotices.appText(this, key), android.widget.Toast.LENGTH_SHORT).show();
     }
     public synchronized int media(int code,String path) {
         if(hub==null)hub=new MediaHub(this);
         return hub.call(code,path);
     }
     @Override protected void onPause(){
+        setNoticeResumed(false);
+        synchronized(this){
+            resumed=false;
+            for(MediaHub player:previews)if(player!=null)player.background();
+        }
         if(hub!=null)hub.background();
         super.onPause();
     }

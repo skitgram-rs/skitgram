@@ -1,5 +1,7 @@
 import { Palette, Metrics, Graphics, Glass, Motion, SelectionPill, GlassThumb } from "theme.slint";
 
+import { NavStrings } from "navigation-strings.slint";
+
 component NavDestination inherits Rectangle {
     in property <int> tab-index;
     in property <int> active-tab;
@@ -36,7 +38,7 @@ component NavDestination inherits Rectangle {
                         width: Metrics.phone ? 26px : 30px; height: self.width;
                         source: [@image-url("icons/chats.svg"), @image-url("icons/phone.svg"),
                             @image-url("icons/gear.svg"), @image-url("icons/person.svg"), @image-url("icons/person.svg")][root.tab-index];
-                        colorize: root.is-active ? #409cff : #fafafa;
+                        colorize: root.is-active ? Palette.accent : #fafafa;
                     }
                     if (root.tab-index == 0 && root.unread != ""): Rectangle {
                         x: Metrics.phone ? 20px : 24px; y: -5px; height: 20px;
@@ -49,7 +51,7 @@ component NavDestination inherits Rectangle {
             }
             Text {
                 text: root.label; wrap: no-wrap; overflow: elide;
-                color: root.is-active ? #409cff : #fafafa;
+                color: root.is-active ? Palette.accent : #fafafa;
                 font-size: Metrics.phone ? 11px : 12px; font-weight: 600;
                 horizontal-alignment: center;
             }
@@ -99,7 +101,7 @@ export component MainToolbar inherits Rectangle {
     animate trail { duration: 35ms; easing: ease-out; }
     property <length> cursor: root.direct ? root.finger + clamp((root.trail - root.finger) * 0.12,-4px,4px) : root.selected-slot * (root.slot + 4px);
     animate cursor {
-        duration: root.direct ? 0ms : Metrics.mobile ? 310ms : 175ms;
+        duration: root.direct ? 0ms : Metrics.mobile ? 235ms : 145ms;
         easing: Graphics.liquid ? Motion.spring : Motion.glide;
     }
     property <length> slot: (self.width - 20px) / 4;
@@ -118,7 +120,7 @@ export component MainToolbar inherits Rectangle {
         height: root.height - 2*self.y;
         lifted: touch.pressed;
     }
-    for name[index] in ["Контакты", "Звонки", "Чаты", "Настройки"]: NavDestination {
+    for name[index] in NavStrings.tabs: NavDestination {
         x: 4px + index * (root.slot + 4px);
         y: 4px;
         width: root.slot;

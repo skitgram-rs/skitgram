@@ -1,0 +1,84 @@
+import { CommonActions } from "common-action-strings.slint";
+import { GroupCard, Palette } from "theme.slint";
+import { SettingsButton, SettingsCaption, SettingsSwitch } from "preferences.slint";
+
+export enum PrivacyStatus { idle, loading, ready, unknown, failed }
+export enum PhoneVisibility { special, everyone, contacts, nobody }
+
+export struct PrivacyView {
+    phone-status: PrivacyStatus,
+    phone: PhoneVisibility,
+    inactivity-status: PrivacyStatus,
+    inactivity-days: int,
+}
+
+component PrivacyInfo inherits VerticalLayout {
+    in property <string> control-id;
+    in property <string> title;
+    in property <PrivacyStatus> status;
+    in property <string> value;
+    spacing: 3px;
+    Text {
+        text: root.title; color: white; font-size: 15px;
+        min-width: 0px; wrap: word-wrap;
+    }
+    Text {
+        accessible-id: root.control-id;
+        text: root.status == PrivacyStatus.ready ? root.value
+            : root.status == PrivacyStatus.loading ? @tr("settings.privacy.status.loading" => "Checking…")
+            : root.status == PrivacyStatus.failed ? @tr("settings.privacy.status.failed" => "Could not refresh")
+            : root.status == PrivacyStatus.unknown ? @tr("settings.privacy.status.unknown" => "Unknown")
+            : @tr("settings.privacy.status.idle" => "Not checked");
+        color: Palette.secondary; font-size: 14px; min-width: 0px; wrap: word-wrap;
+    }
+}
+
+export component PrivacySettings inherits VerticalLayout {
+    in property <bool> read-enabled;
+    in property <PrivacyView> snapshot;
+    private property <bool> loading: root.snapshot.phone-status == PrivacyStatus.loading
+        || root.snapshot.inactivity-status == PrivacyStatus.loading;
+    callback toggle-read;
+    callback refresh;
+    spacing: 9px;
+    SettingsCaption { width: max(0px, root.width - self.x); text: @tr("settings.privacy.device.heading" => "ON THIS DEVICE"); }
+    SettingsSwitch {
+        control-id: "settings-privacy-auto-read";
+        fit-copy: true;
+        label: @tr("settings.privacy.auto-read.label" => "Mark as read automatically"); detail: @tr("settings.privacy.auto-read.help" => "Mark visible incoming messages as read at the end of the active chat");
+        value: root.read-enabled;
+        activate => { root.toggle-read(); }
+    }
+    SettingsCaption { width: max(0px, root.width - self.x); text: @tr("settings.privacy.account.heading" => "TELEGRAM ACCOUNT"); }
+    GroupCard {
+        height: content.preferred-height;
+        content := VerticalLayout {
+            width: parent.width; height: self.preferred-height;
+            padding: 14px; spacing: 14px;
+            PrivacyInfo {
+                control-id: "settings-privacy-phone";
+                title: @tr("settings.privacy.phone.label" => "Who can see your phone number");
+                status: root.snapshot.phone-status;
+                value: root.snapshot.phone == PhoneVisibility.everyone ? @tr("settings.privacy.phone.everyone" => "Everyone")
+                    : root.snapshot.phone == PhoneVisibility.contacts ? @tr("settings.privacy.phone.contacts" => "Contacts only")
+                    : root.snapshot.phone == PhoneVisibility.nobody ? @tr("settings.privacy.phone.nobody" => "Nobody")
+                    : @tr("settings.privacy.phone.special" => "Custom rules");
+            }
+            PrivacyInfo {
+                control-id: "settings-privacy-inactivity";
+                title: @tr("settings.privacy.inactivity.label" => "Account deletion after inactivity");
+                status: root.snapshot.inactivity-status;
+                value: @tr("settings.privacy.inactivity.days" => "{} days", root.snapshot.inactivity-days);
+            }
+            SettingsCaption { text: @tr("settings.privacy.account.read-only" => "Read-only. Values reflect the last check."); }
+        }
+    }
+    SettingsButton {
+        control-id: "settings-privacy-refresh";
+        label: root.snapshot.phone-status == PrivacyStatus.failed
+            || root.snapshot.inactivity-status == PrivacyStatus.failed ? CommonActions.retry : CommonActions.refresh;
+        accent: true;
+        enabled: !root.loading;
+        activate => { root.refresh(); }
+    }
+}

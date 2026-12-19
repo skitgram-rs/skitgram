@@ -1,5 +1,10 @@
+import { ChatCopy, ReplyAuthor, ReplyAuthorKind } from "chat-copy.slint";
+import { ViewerCreditData, ViewerCreditCopy } from "viewer-credit-copy.slint";
+import { ViewerAlbumData } from "viewer-album-copy.slint";
 import { Avatar, ChatScroll, ColoredTitle, Emoji, TitlePart } from "chats.slint";
-import { GlassSurface, BackButton, Metrics, Palette, Glass, Graphics, Motion } from "theme.slint";
+import { StickerPanel, StickerTray, DesktopPickerWidth } from "sticker-panel.slint";
+import { PopupMotion } from "popup-motion.slint";
+import { ContinuousFill, GlassSurface, BackButton, Metrics, Palette, Glass, Graphics, Motion, Preferences } from "theme.slint";
 
 // Driven only by the synthetic history lab. No text or message identifiers.
 export global HistoryProbe {
@@ -15,7 +20,7 @@ export global HistoryProbe {
 export struct ReadArea {
     chat:int, revision:int, top:length, h:length, w:length, font:int, scale:float,
     tail:bool, shown:bool, locked:bool, group:bool, compact:bool, selecting:bool,
-    measurements:int, locate:string,
+    measurements:int, locate:string, autoplay:bool,
 }
 export global Timeline {
     pure callback all(int)->[int];
@@ -23,6 +28,8 @@ export global Timeline {
     callback measure(int,string,length,length);
     callback retry();
     callback jump(string);
+    callback standalone-emoji-sent(string,string);
+    callback replay-standalone-emoji(string) -> bool;
     in-out property<bool> active;
     in-out property<bool> tail:true;
     in-out property<bool> blocked;
@@ -35,14 +42,16 @@ export global Timeline {
     in-out property<int> measurements;
 }
 export global EditorKeys { callback shortcut(string) -> bool; }
+export struct ReactionCount { emoji:string, total:int, chosen:bool }
 export struct MessageItem {
+    reactions:[ReactionCount],
     media-version:int, wave:string,file-size:string,listened:bool,exportable:bool,sent:string,
     arriving:bool,
     key: string, picked: bool,
     author: string, letter: string, portrait: image, portrait_id: int,
     reply_name: string, reply_text: string, reply-key:string,
-    caption: string, sticker: bool,
-    thumb: image,
+    caption: string, sticker: bool, regular-tgs: bool, regular-asset: string,
+    thumb: image, frames: [image],
     thumb_id: int, media_ratio: int,
     emoji: int, clip: int, kind:int, duration:int,
     sender: string,
@@ -56,15 +65,47 @@ export global Recorder {
     callback seek(float);
     callback viewer(int);
     in-out property<bool> showing;
+    in-out property<bool> profile;
     in-out property<bool> original-ready;
     in-out property<bool> load-failed;
     in-out property<bool> menu;
     in-out property<bool> album;
     in-out property<image> full;
     in-out property<MessageItem> current;
-    in-out property<string> credit;
+    in-out property<ViewerCreditData> credit-data;
+    out property<string> credit: ViewerCreditCopy.caption(self.credit-data);
     in-out property<int> position;
     in-out property<[string]> choices;
+    out property<ViewerAlbumData> album-data;
+    out property<int> album-order-revision;
+    out property<int> viewer-overlay-revision;
+    pure function next-viewer-revision(previous: int) -> int {
+        return previous >= 1000000 ? 0 : previous + 1;
+    }
+    public function use-typed-choices(value: ViewerAlbumData, order-changed: bool) {
+        if order-changed {
+            self.album-order-revision = self.next-viewer-revision(self.album-order-revision);
+        }
+        self.album-data = value;
+        self.choices = value.dates;
+    }
+    public function use-plain-choices(value: [string]) {
+        self.album-order-revision = self.next-viewer-revision(self.album-order-revision);
+        self.album-data = { typed: false, dates: [], rows: [] };
+        self.choices = value;
+    }
+    public function open-viewer-menu() {
+        if !self.menu {
+            self.viewer-overlay-revision = self.next-viewer-revision(self.viewer-overlay-revision);
+            self.menu = true;
+        }
+    }
+    public function open-viewer-album() {
+        if !self.album {
+            self.viewer-overlay-revision = self.next-viewer-revision(self.viewer-overlay-revision);
+            self.album = true;
+        }
+    }
     pure callback waveform(string,int)->[float];
     in-out property <string> locate;
     in-out property <image> preview;
@@ -97,11 +138,16 @@ export global Pick {
     in-out property <string> destination;
     in-out property <string> reply;
     in-out property <string> snippet;
-    in-out property <string> reply-author;
+    in-out property <ReplyAuthor> reply-author;
     in-out property <int> anchor: -1;
     in-out property <int> endpoint: -1;
     in-out property <length> pointer: -100px;
     callback range(int,int);
+    callback take-arrival(string) -> bool;
+    callback load-reactions(string, int);
+    in-out property <int> reaction-serial;
+    in-out property <[string]> menu-reactions;
+    in-out property <bool> reactions-ready;
     callback hold(int);
     in-out property <bool> held;
     callback offset(float,float) -> int;
@@ -121,16 +167,20 @@ export global Pick {
     in-out property <length> menu-right;
     in-out property <length> menu-top;
     in-out property <length> menu-bottom;
+    in-out property <float> menu-expansion;
+    in-out property <float> menu-phase: 1;
+    in-out property <bool> menu-carried;
     // "Изменить": the composer holds this message's text until it is sent.
     in-out property <string> edit-key;
     in-out property <string> edit-text;
+    in-out property <bool> saving-edit;
     public function close-menu() { self.menu=-1; self.menu-key=""; }
     public function reset() {
         self.hold(-1);
         self.anchor=-1; self.endpoint=-1; self.panel=0;
-        self.target=0; self.reply=""; self.snippet=""; self.reply-author="";
+        self.target=0; self.reply=""; self.snippet=""; self.reply-author={ kind: ReplyAuthorKind.unknown, name: "" };
         self.count=0;
-        self.close-menu(); self.edit-key=""; self.edit-text="";
+        self.close-menu(); self.edit-key=""; self.edit-text=""; self.saving-edit=false;
     }
 }
 
@@ -144,7 +194,8 @@ component Surface inherits GlassSurface {
 
 component ReplyPreview inherits Rectangle {
     in property <MessageItem> msg;
-    height: 43px; border-radius: 8px; background: #ffffff15; clip: true;
+    height: 43px; border-radius: 8px; clip: true;
+    ContinuousFill { radius: 8px; fill: #ffffff15; }
     Rectangle { width: 3px; x: 0px; background: root.msg.outgoing ? #d1eaff : Palette.accent; }
     Text { x: 9px; y: 3px; width: parent.width - 15px; height: 18px;
         text: root.msg.reply_name; color: root.msg.outgoing ? white : #8acbff;
@@ -175,8 +226,19 @@ export component Bubble inherits Rectangle {
     property <bool> active-note:root.live && root.msg.key!="" && Recorder.playing==root.msg.key;
     property <bool> running-note:root.active-note && !Recorder.note-paused;
     property <bool> round-note: root.msg.kind==3;
+    property <bool> previewing: !root.active-note && !root.downloading
+        && root.msg.frames.length>0 && root.msg.frames[0].width>0;
+    in property <bool> menu-copy;
+    property <float> expansion: root.menu-copy ? Pick.menu-expansion
+        : root.round-note && root.msg.key!="" && (Recorder.playing==root.msg.key || root.downloading) ? 1 : 0;
+    animate expansion { duration:210ms; easing:ease-in-out; }
     property <bool> downloading: root.msg.key!="" && Recorder.loading==root.msg.key;
-    property <bool> media: !root.file-card && (root.msg.kind>0 || root.msg.thumb.width > 0 || root.msg.media_ratio > 0);
+    // A built-in singleton keeps its text/heart box even after the
+    // worker supplies an animation. Ready pixels replace, not resize, it.
+    property <bool> animated-glyph:root.msg.sticker && root.msg.emoji>0 && !root.reply;
+    property <bool> glyph-frame:root.animated-glyph && root.previewing;
+    property <bool> heart-symbol:root.msg.text=="❤️" || root.msg.text=="❤";
+    property <bool> media: !root.file-card && !root.animated-glyph && (root.msg.kind>0 || root.msg.thumb.width > 0 || root.msg.media_ratio > 0);
     property <string> length-label: floor(root.msg.duration/60) + ":" + (mod(root.msg.duration,60)<10 ? "0" : "") + mod(root.msg.duration,60);
     property<[TitlePart]> glyphs:root.bare && root.msg.emoji>=2 ? Emoji.parts(root.msg.text) : [];
     property <bool> bare: root.msg.emoji > 0 && !root.media && !root.reply;
@@ -189,18 +251,58 @@ export component Bubble inherits Rectangle {
     property <bool> has-face: !root.compact || (root.group-chat && !root.mine);
     property <bool> reply: root.msg.reply_name != "";
     property <length> reply-y: root.named ? 26px : 7px;
-    property <length> inset: !root.compact ? 58px : root.has-face ? 53px : Pick.count > 0 && !root.mine ? 39px : 12px;
+    property <length> inset: !root.compact ? 58px : root.has-face ? 53px : 12px;
     property <length> maximum: min(self.width - root.inset - 12px, self.width * 0.83, root.compact ? 510px : 560px);
     property <duration> born;
     property <bool> entering;
     // A new message at the end: the list slides up by its height instead of jumping.
     callback arrived(length);
-    init=>{if root.live && Timeline.active {Timeline.measure(root.idx,root.msg.key,root.height,root.width);} if HistoryProbe.active && root.live { HistoryProbe.created(); } if root.msg.arriving {root.born=animation-tick();root.entering=true;root.arrived(root.height);}}
+    property <string> arrival-key: root.live && root.msg.arriving ? root.msg.key : "";
+    function start-arrival() {
+        if root.arrival-key != "" && Pick.take-arrival(root.arrival-key) {
+            root.born=animation-tick(); root.entering=true; root.arrived(root.height);
+        }
+    }
+    changed arrival-key => { root.start-arrival(); }
+    init=>{if root.live && Timeline.active {Timeline.measure(root.idx,root.msg.key,root.height,root.width);} if HistoryProbe.active && root.live { HistoryProbe.created(); } root.start-arrival();}
     Timer {running:root.entering;interval:Motion.arrival;triggered=>{root.entering=false;}}
     in property <bool> carried-by-history;
-    property <float> phase: root.entering ? 1 - Motion.arrival-left(animation-tick() - root.born) : 1;
-    property <length> stamp-width: stamp.preferred-width + (root.mine && root.msg.read_status != "" ? 19px : 0px);
-    property <color> fill: root.mine ? #285f90 : Palette.group;
+    property <float> phase: root.menu-copy ? Pick.menu-phase
+        : root.entering ? 1 - Motion.arrival-left(animation-tick() - root.born) : 1;
+    property <bool> has-status: root.mine && root.msg.read_status != "";
+    property <length> stamp-width: stamp.preferred-width + (root.has-status ? 19px : 0px);
+    property <color> fill: root.mine ? Palette.outgoing : Palette.group;
+    // Keep equal gutters when an incoming group note grows beyond the avatar.
+    property <length> note-expanded-width: max(1px, root.width - 2 * root.inset);
+    // The bottom of a reacted card is its own row: the timestamp never
+    // has to fit alongside the last word of the body or photo caption.
+    property <bool> has-reactions: root.msg.reactions.length > 0;
+    // The reaction rail supplies its own top inset; avoid doubling the body padding.
+    property <length> reacted-text-trim: root.has-reactions ? 3px : 0px;
+    property <length> reaction-count-size: Metrics.phone ? 12px : 13px;
+    property <length> first-pill-width: 40px + first-count.preferred-width;
+    first-count := Text {
+        visible: false;
+        text: root.has-reactions ? root.msg.reactions[0].total : 0;
+        font-size: root.reaction-count-size; font-weight: 600;
+    }
+    property <length> meta-gap: root.stamp-width > 0px ? 6px : 0px;
+    property <length> reaction-min-width: root.has-reactions ? max(74px,
+        16px + root.first-pill-width + root.meta-gap + root.stamp-width) : 0px;
+    property <length> footer-width: max(0px,root.card-w - 16px);
+    property <length> footer-meta-width: min(root.footer-width,root.stamp-width);
+    property <length> side-rail-width: max(0px,root.footer-width - root.footer-meta-width - root.meta-gap);
+    property <bool> footer-stacked: root.has-reactions && root.footer-meta-width > 0px
+        && root.side-rail-width < min(root.first-pill-width,root.footer-width);
+    property <length> footer-time-width: max(0px,root.footer-meta-width - (root.has-status ? 19px : 0px));
+    footer-measure := Text {
+        visible: false;
+        width: root.footer-time-width; text: root.has-reactions ? root.msg.time : "";
+        font-size: 12.5px; font-weight: 500; wrap: char-wrap;
+    }
+    property <length> footer-meta-height: max(18px,footer-measure.preferred-height);
+    property <length> reactions-h: !root.has-reactions ? 0px : root.footer-stacked
+        ? 36px + root.footer-meta-height : max(36px,root.footer-meta-height + 8px);
     height: max(root.bare ? glyph.height : root.media ? visual.height : bubble.height, root.has-face && !root.joins-after ? 34px : 0px) + (root.joins-before ? 3px : 9px);
     if root.has-face && !root.joins-after && Pick.count == 0: Avatar {
         x: root.compact ? 8px : 12px; y: parent.height - self.height;
@@ -211,22 +313,32 @@ export component Bubble inherits Rectangle {
     glyph := Rectangle {
         opacity:root.phase;transform-scale:0.72 + root.phase*0.28;
         visible: root.bare;
-        width: min(root.maximum, max(symbol.preferred-width, glyph.colored ? (symbol.font-size + 2px)*root.glyphs.length : symbol.font-size + 6px));
-        height: max(symbol.preferred-height, symbol.font-size + 4px);
+        width: min(root.maximum, max(root.reaction-min-width, symbol.preferred-width,
+            glyph.colored ? (symbol.font-size + 2px)*root.glyphs.length : symbol.font-size + 6px));
+        property <length> content-height: max(symbol.preferred-height, symbol.font-size + 4px);
+        height: self.content-height + root.reactions-h;
         x: root.right ? parent.width - root.inset - self.width : root.inset;
         y: parent.height - self.height;
-        property <bool> colored: root.bare && !heart.visible && root.msg.emoji>=2 && root.glyphs.length>0;
-        if glyph.colored: ColoredTitle {parts:root.glyphs;text:root.msg.text;size:symbol.font-size;centered:true;}
+        if root.has-reactions: ContinuousFill { radius: 16px; fill: root.fill; }
+        property <bool> colored: root.bare && !root.heart-symbol && root.msg.emoji>=2 && root.glyphs.length>0;
+        if glyph.colored && !root.glyph-frame: ColoredTitle {y:0px;height:glyph.content-height;parts:root.glyphs;text:root.msg.text;size:symbol.font-size;centered:true;}
+        if root.glyph-frame:Image {
+            width:min(glyph.width,symbol.font-size);height:symbol.font-size;
+            y:(glyph.content-height - self.height)/2;
+            source:root.msg.frames[0];image-fit:contain;
+        }
         symbol := Text {
+            y: 0px; height: glyph.content-height;
             text: root.bare ? root.msg.text : "";
             font-size: root.msg.emoji == 3 ? 76px : root.msg.emoji == 2 ? 38px : 25px;
             wrap: char-wrap; color: white; vertical-alignment: center;
             horizontal-alignment: root.right ? TextHorizontalAlignment.right : TextHorizontalAlignment.left;
-            visible: !heart.visible && !glyph.colored;
+            visible: !root.heart-symbol && !glyph.colored && !root.glyph-frame;
         }
-        heart := Image {
-            visible: root.msg.text == "❤️" || root.msg.text == "❤";
+        Image {
+            visible: root.heart-symbol && !root.glyph-frame;
             source: @image-url("icons/heart.svg"); width: 76px; height: 76px;
+            y: (glyph.content-height - self.height)/2;
         }
     }
 
@@ -236,12 +348,18 @@ export component Bubble inherits Rectangle {
         property <bool> framed: root.msg.caption != "" && !root.msg.sticker;
         property <length> pad: self.framed ? 2px : 0px;
         property <float> aspect: root.round-note || (root.msg.kind>0 && root.msg.media_ratio==0) ? 1 : root.msg.media_ratio > 0 ? root.msg.media_ratio / 10000.0 : root.msg.thumb.width / max(1,root.msg.thumb.height);
-        property <length> limit: root.round-note ? 244px : root.msg.sticker ? (root.compact ? 192px : 220px) : (Metrics.phone ? 390px : 690px);
-        width: min(root.width - root.inset - 12px, root.width * 0.88, self.limit, max(root.reply ? 235px : self.framed ? 190px : 90px,self.limit * self.aspect));
-        height: picture.y + picture.height + (self.framed ? caption.preferred-height + 16px : 0px);
-        x: root.right ? parent.width - root.inset - self.width : root.inset;
+        property <length> available: max(1px, root.width - root.inset - 12px);
+        property <length> collapsed: min(244px, root.note-expanded-width, root.width * 0.88);
+        property <length> limit: root.round-note ? self.collapsed + (root.note-expanded-width - self.collapsed) * root.expansion
+            : root.msg.sticker ? (root.msg.emoji > 0 ? 96px : root.compact ? 192px : 220px) : (Metrics.phone ? 390px : 690px);
+        width: root.round-note ? self.limit : min(self.available, root.width * 0.88, self.limit, max(root.reply ? 235px : self.framed ? 190px : 90px,self.limit * self.aspect));
+        property <length> content-height: picture.y + picture.height + (self.framed ? caption.preferred-height + 16px - root.reacted-text-trim : 0px);
+        height: self.content-height + root.reactions-h;
+        property <length> collapsed-x: root.right ? parent.width - root.inset - self.collapsed : root.inset;
+        x: root.round-note ? self.collapsed-x + ((parent.width - self.width)/2 - self.collapsed-x)*root.expansion
+            : root.right ? parent.width - root.inset - self.width : root.inset;
         y: parent.height - self.height;
-        background: self.framed || (root.reply && !root.msg.sticker) ? root.fill : transparent;
+        background: self.framed || root.has-reactions || (root.reply && !root.msg.sticker) ? root.fill : transparent;
         border-radius: 16px;
         if root.named: Text {
             x: 10px; width: parent.width - 20px; y: 3px; height: 19px; text: root.msg.sender; color: #7ac5ff; font-weight: 600; font-size: 15px; overflow: elide;
@@ -251,22 +369,28 @@ export component Bubble inherits Rectangle {
             x: visual.pad; y: root.reply ? root.reply-y + 49px : root.named ? 25px : visual.pad; width: parent.width - 2*visual.pad;
             height: min(visual.limit, max(32px,self.width / max(0.01,visual.aspect)));
             border-radius: root.round-note ? self.width/2 : root.msg.sticker ? 0px : 14px; clip: true;
-            background: root.msg.thumb.width == 0 ? #222228 : transparent;
-            if root.msg.thumb.width == 0 && root.msg.kind==0: Text {
+            background: root.msg.thumb.width == 0 && !root.msg.sticker ? #222228 : transparent;
+            if root.msg.sticker && root.msg.thumb.width == 0 && !root.previewing: ColoredTitle {
+                text: root.msg.text; size: root.msg.emoji > 0 ? 64px : 20px; centered: true;
+            }
+            if root.msg.thumb.width == 0 && root.msg.kind==0 && !root.msg.sticker: Text {
                 text: "•••"; color: Palette.secondary; horizontal-alignment: center; vertical-alignment: center;
             }
-            if root.msg.thumb.width > 0: Image { source: root.msg.thumb; width: parent.width; height: parent.height; image-fit: root.round-note ? cover : contain; }
+            if root.msg.thumb.width > 0 && !root.previewing: Image { source: root.msg.thumb; width: parent.width; height: parent.height; image-fit: root.round-note ? cover : contain; }
+            if root.previewing: Image {source:root.msg.frames[0];width:parent.width;height:parent.height;image-fit:root.msg.sticker ? contain : ImageFit.fill;}
             if root.round-note && root.active-note && Recorder.note-image.width>0: Image {source:Recorder.note-image;width:parent.width;height:parent.height;}
-            if root.round-note && root.active-note: Rectangle {
-                for i in 120: Rectangle {
-                    width:5px;height:5px;border-radius:2.5px;background:Palette.accent;
-                    visible:i<Recorder.fraction*120;
-                    x:(parent.width - self.width)/2 + (parent.width/2 - 3px)*sin(i*3deg);
-                    y:(parent.height - self.height)/2 - (parent.height/2 - 3px)*cos(i*3deg);
-                }
+            // One progress path instead of 120 positioned items and per-frame
+            // visibility changes while the clip expands or is playing.
+            if root.round-note && root.active-note && Recorder.fraction > 0: Path {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                viewbox-width: 100; viewbox-height: 100;
+                stroke: Palette.accent; stroke-width: 3px; fill: transparent;
+                property <angle> angle: min(359.99deg, Recorder.fraction * 360deg);
+                commands: "M50 1.5 A48.5 48.5 0 " + (Recorder.fraction > 0.5 ? "1" : "0") + " 1 "
+                    + (50 + 48.5*sin(self.angle)) + " " + (50 - 48.5*cos(self.angle));
             }
             if root.round-note: Rectangle { border-radius:self.width/2;border-color:#ffffff75;border-width:3px; }
-            if !root.running-note && (root.downloading || (root.msg.kind>=2 && root.msg.kind<=4) || (root.msg.kind==1 && root.msg.thumb.width==0)): Rectangle {
+            if !root.msg.sticker && !root.running-note && !root.previewing && (root.downloading || (root.msg.kind>=2 && root.msg.kind<=4) || (root.msg.kind==1 && root.msg.thumb.width==0)): Rectangle {
                 width:48px;height:48px;border-radius:24px;background:#0009;border-width:1px;border-color:#ffffff40;
                 if root.downloading || root.msg.kind==4: Text {text:root.downloading ? "…" : "GIF";font-size:15px;font-weight:600;color:white;horizontal-alignment:center;vertical-alignment:center;}
                 if !root.downloading && root.msg.kind!=4: Image {source:@image-url("icons/media-play.svg");width:22px;height:22px;}
@@ -279,13 +403,14 @@ export component Bubble inherits Rectangle {
             read-only: true; single-line: false; text-cursor-width: 0px;
             selection-background-color: #408ddf; selection-foreground-color: white;
             changed has-focus => { if !self.has-focus { self.clear-selection(); } }
-            x: 11px; y: picture.y + picture.height + 6px; width: parent.width - 22px - root.stamp-width - 5px;
+            x: 11px; y: picture.y + picture.height + 6px;
+            width: parent.width - 22px - (root.has-reactions ? 0px : root.stamp-width + 5px);
             height: self.preferred-height; visible: visual.framed;
             text: root.msg.caption; color: white; font-size: root.type-size; wrap: word-wrap;
         }
-        Rectangle {
+        if !root.has-reactions: Rectangle {
             width: root.stamp-width + 14px; height: 21px;
-            x: parent.width - self.width - 5px; y: parent.height - self.height - 5px;
+            x: parent.width - self.width - 5px; y: visual.content-height - self.height - 5px;
             border-radius: 11px; background: visual.framed ? transparent : #0009;
             Text {
                 x: 7px; width: stamp.preferred-width; text: root.msg.time;
@@ -315,12 +440,13 @@ export component Bubble inherits Rectangle {
         opacity:root.mine ? min(1,root.phase*4) : root.phase;
         transform-scale:root.mine ? 0.89 + root.phase*0.11 : 0.75 + root.phase*0.25;
         visible: !root.media && !root.bare;
-        width: root.file-card ? min(root.maximum,root.msg.kind==5 ? (Metrics.phone ? 246px : 342px) : 292px) : min(root.maximum, max(root.reply ? 260px : 0px, root.named ? name.preferred-width + 24px : 0px,
+        width: root.file-card ? min(root.maximum,root.msg.kind==5 ? (Metrics.phone ? 246px : 342px) : 292px) : min(root.maximum, max(root.reaction-min-width, root.reply ? 260px : 0px, root.named ? name.preferred-width + 24px : 0px,
             natural.preferred-width + root.stamp-width + 30px));
         x: root.right ? parent.width - root.inset - self.width : root.inset;
         // The list already supplies the travel from the composer at the tail.
         y: parent.height - self.height + (root.carried-by-history ? 0px : root.mine ? 26px : 6px)*(1 - root.phase);
-        height: root.file-card ? body.y + (root.msg.kind==5 && root.msg.caption=="" ? 56px : 71px) + (root.msg.caption=="" ? 0px : file-caption.preferred-height + 6px) : body.y + body.preferred-height + 7px;
+        property <length> content-height: root.file-card ? body.y + (root.msg.kind==5 && root.msg.caption=="" ? 56px : 71px) + (root.msg.caption=="" ? 0px : file-caption.preferred-height + 6px - root.reacted-text-trim) : body.y + body.preferred-height + 7px - root.reacted-text-trim;
+        height: self.content-height + root.reactions-h;
         background: root.fill;
         border-top-left-radius: !root.right && root.joins-before ? 7px : 18px;
         border-top-right-radius: root.right && root.joins-before ? 7px : 18px;
@@ -350,11 +476,11 @@ export component Bubble inherits Rectangle {
         if root.file-card: Rectangle {
             // Voice notes keep the play circle 10px from the top and bottom edges, like the sides.
             x:10px;y:body.y + (root.msg.kind==5 ? 1.5px : 4px);height:46px;width:parent.width - 20px;
-            Rectangle {x:0px;y:1.5px;width:43px;height:43px;border-radius:22px;background:root.mine ? white : Palette.accent;
-                if root.running-note: HorizontalLayout {width:14px;height:18px;spacing:4px;
+            Rectangle {x:0px;y:(parent.height - self.height)/2;width:43px;height:43px;border-radius:22px;background:root.mine ? white : Palette.accent;
+                if root.running-note: HorizontalLayout {x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;width:14px;height:18px;spacing:4px;
                     for i in 2: Rectangle {background:root.mine ? #326699 : white;border-radius:2px;}
                 }
-                if !root.downloading && !root.running-note: Image {source:root.msg.kind==7 ? @image-url("icons/media-save.svg") : @image-url("icons/media-play.svg");width:21px;height:21px;colorize:root.mine ? #326699 : white;}
+                if !root.downloading && !root.running-note: Image {x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;source:root.msg.kind==7 ? @image-url("icons/media-save.svg") : @image-url("icons/media-play.svg");width:21px;height:21px;colorize:root.mine ? #326699 : white;}
                 if root.downloading: Text {text:"…";color:root.mine ? #326699 : white;horizontal-alignment:center;vertical-alignment:center;}
             }
             if root.msg.kind==5 && !root.active-note: wavebox:=Rectangle {
@@ -369,7 +495,7 @@ export component Bubble inherits Rectangle {
             if root.active-note && root.msg.kind!=5: Rectangle {x:54px;width:max(0px,parent.width - 58px);y:11px;height:3px;background:#ffffff40;
                 Rectangle {x:0px;y:0px;height:3px;width:parent.width*Recorder.fraction;background:white;animate width {duration:65ms;easing:linear;}}
             }
-            Text {x:54px;width:parent.width - 54px;y:25px;text:root.downloading ? "Загрузка…" : root.msg.kind==7 ? "Сохранить файл" : root.length-label + (root.msg.kind==5 && !Metrics.mobile && root.msg.file-size!="" ? ", " + root.msg.file-size : "") + (root.msg.kind==5 && !root.mine && !root.msg.listened && !root.active-note ? "  •" : "");font-size:13px;color:#ffffffbb;overflow:elide;}
+            Text {x:54px;width:parent.width - 54px;y:25px;text:root.downloading ? ChatCopy.downloading : root.msg.kind==7 ? @tr("media.file.save" => "Save File") : root.length-label + (root.msg.kind==5 && !Metrics.mobile && root.msg.file-size!="" ? ", " + root.msg.file-size : "") + (root.msg.kind==5 && !root.mine && !root.msg.listened && !root.active-note ? "  •" : "");font-size:13px;color:#ffffffbb;overflow:elide;}
         }
         body := TextInput {
             visible:!root.file-card;
@@ -378,7 +504,7 @@ export component Bubble inherits Rectangle {
             changed has-focus => { if !self.has-focus { self.clear-selection(); } }
             x: 12px; y: root.reply-y + (root.reply ? 49px : 0px);
             // Keep the last word alongside the time if the stamp would wrap alone.
-            width: full.width - (measured.preferred-height > full.preferred-height
+            width: full.width - (!root.has-reactions && measured.preferred-height > full.preferred-height
                 && natural.preferred-width + root.stamp-width + 30px > root.maximum
                 ? root.stamp-width + 6px : 0px);
             height: self.preferred-height;
@@ -402,18 +528,19 @@ export component Bubble inherits Rectangle {
                 root.stamp-width > root.type-size * 2 ? "\u{2007}" : "") + "\u{2007}\u{2007}\u{2007}\u{2007}.";
         }
         stamp := Text {
+            visible: !root.has-reactions;
             x: parent.width - root.stamp-width - 11px;
-            y: parent.height - self.height - 5px;
+            y: bubble.content-height - self.height - 5px;
             width: self.preferred-width; height: self.preferred-height;
             text: root.msg.time; color: root.mine ? #d1e8ffca : Palette.secondary;
             font-size: 12.5px;font-weight:500;
         }
-        if root.mine && (root.msg.read_status == "…" || root.msg.read_status == "!"): Text {
-            x: parent.width - 26px; y: parent.height - 24px; width: 18px; height: 18px;
+        if !root.has-reactions && root.mine && (root.msg.read_status == "…" || root.msg.read_status == "!"): Text {
+            x: parent.width - 26px; y: bubble.content-height - 24px; width: 18px; height: 18px;
             text: root.msg.read_status; color: root.msg.read_status == "!" ? #ff8078 : #bbdcff;
             font-weight: 700; font-size: 15px; horizontal-alignment: center;
         }
-        if root.mine && (root.msg.read_status == "✓" || root.msg.read_status == "✓✓"): Image {
+        if !root.has-reactions && root.mine && (root.msg.read_status == "✓" || root.msg.read_status == "✓✓"): Image {
             width: 17px; height: 17px;
             x: parent.width - 27px; y: stamp.y + (stamp.height - self.height)/2;
             source: root.msg.read_status == "✓" ? @image-url("icons/check.svg") : @image-url("icons/read.svg");
@@ -421,7 +548,9 @@ export component Bubble inherits Rectangle {
         }
     }
     if Pick.count > 0: Rectangle {
-        width: 23px; height: 23px; x: root.compact ? 8px : 17px; y: parent.height - 29px;
+        width: 23px; height: 23px;
+        x: !root.compact ? 17px : root.has-face || root.mine ? 8px : parent.width - self.width - 8px;
+        y: parent.height - 29px;
         border-width: 1.5px; border-radius: 12px; border-color: #bdbdc6;
         background: root.msg.picked || root.in-range ? Palette.accent : transparent;
         if root.msg.picked || root.in-range: Image { source: @image-url("icons/check.svg"); width: 16px; height: 16px; colorize: white; }
@@ -450,7 +579,14 @@ export component Bubble inherits Rectangle {
         Pick.menu-right = root.absolute-position.x + root.card-x + root.card-w;
         Pick.menu-top = root.absolute-position.y + root.card-y;
         Pick.menu-bottom = root.absolute-position.y + root.card-y + root.card-h;
+        Pick.menu-expansion = root.expansion;
+        Pick.menu-phase = root.phase;
+        Pick.menu-carried = root.carried-by-history;
         Pick.menu = root.idx;
+        Pick.reactions-ready = false;
+        Pick.menu-reactions = ["❤️","👍","👎","🔥","🥰","👏","😁"];
+        Pick.reaction-serial = mod(Pick.reaction-serial + 1, 1000000000);
+        Pick.load-reactions(root.msg.key, Pick.reaction-serial);
     }
     property <int> origin;
     property <length> tx: root.media ? visual.x + caption.x : bubble.x + body.x;
@@ -486,18 +622,19 @@ export component Bubble inherits Rectangle {
                         else if root.reply && root.msg.reply-key!="" && self.mouse-y>=(root.media ? visual.y : bubble.y) + root.reply-y
                           && self.mouse-y<=(root.media ? visual.y : bubble.y) + root.reply-y + 43px
                           && self.mouse-x>=(root.media ? visual.x : bubble.x) && self.mouse-x<=(root.media ? visual.x + visual.width : bubble.x + bubble.width) {Timeline.jump(root.msg.reply-key);}
-                        else if root.msg.kind>0 && ((root.file-card && self.mouse-x>=bubble.x && self.mouse-x<=bubble.x + bubble.width) || (root.media && self.mouse-x>=visual.x && self.mouse-x<=visual.x + visual.width && self.mouse-y>=visual.y + picture.y && self.mouse-y<=visual.y + picture.y + picture.height)) {Recorder.open(root.msg.key);}
+                        else if root.msg.kind>0 && !root.msg.sticker && ((root.file-card && self.mouse-x>=bubble.x && self.mouse-x<=bubble.x + bubble.width) || (root.media && self.mouse-x>=visual.x && self.mouse-x<=visual.x + visual.width && self.mouse-y>=visual.y + picture.y && self.mouse-y<=visual.y + picture.y + picture.height)) {Recorder.open(root.msg.key);}
                         else if root.msg.clip > 0 {Recorder.play(root.msg.clip);}
-                        else if Metrics.mobile && Pick.count == 0 {root.open-menu(true);}
+                        else if !(Metrics.mobile && root.live && !root.menu-copy
+                            && root.msg.regular-tgs && root.msg.kind==4 && root.animated-glyph
+                            && self.mouse-x>=glyph.x && self.mouse-x<=glyph.x+glyph.width
+                            && self.mouse-y>=glyph.y && self.mouse-y<=glyph.y+glyph.content-height
+                            && Timeline.replay-standalone-emoji(root.msg.key))
+                            && Metrics.mobile && Pick.count == 0 {root.open-menu(true);}
                     }
                 }
                 // Right click on a computer: the same menu, without blurring the chat.
                 if e.kind == PointerEventKind.up && e.button == PointerEventButton.right && !Metrics.mobile && Pick.count == 0 {
-                    root.open-menu(false);
-                    Pick.menu-left = root.absolute-position.x + self.mouse-x;
-                    Pick.menu-right = Pick.menu-left;
-                    Pick.menu-top = root.absolute-position.y + self.mouse-y;
-                    Pick.menu-bottom = Pick.menu-top;
+                    if root.over-card { root.open-menu(false); }
                 }
                 Pick.anchor=-1; Pick.endpoint=-1;
             }
@@ -519,6 +656,51 @@ export component Bubble inherits Rectangle {
                     }
                 }
             }
+        }
+    }
+    if root.has-reactions: Flickable {
+        y:root.card-y + root.card-h - root.reactions-h + 4px; height:28px;
+        width:min(root.footer-stacked ? root.footer-width : root.side-rail-width,pills.preferred-width);
+        x:root.card-x + 8px;
+        viewport-height:self.height; viewport-width:pills.preferred-width;
+        interactive:root.live && self.viewport-width>self.width;
+        pills := HorizontalLayout {
+            width:self.preferred-width;height:28px;spacing:4px;
+            for r in root.msg.reactions: Rectangle {
+                width:40px + digits.preferred-width; height:28px;border-radius:14px;
+                background:r.chosen ? #328bf1 : root.mine ? #21466b : #303139;
+                animate background {duration:125ms;}
+                transform-scale:press.pressed ? 0.9 : 1;
+                animate transform-scale {duration:135ms;easing:Motion.spring;}
+                ColoredTitle {x:7px;width:21px;height:28px;text:r.emoji;size:17px;centered:true;}
+                digits := Text {x:30px;width:self.preferred-width;text:r.total;font-size:root.reaction-count-size;font-weight:600;color:white;vertical-alignment:center;}
+                press := TouchArea {
+                    accessible-role: button; accessible-label: r.emoji + ", " + r.total;
+                    enabled:root.live && Pick.count==0 && r.emoji!="⭐" && r.emoji!="✨";
+                    clicked=>{Pick.menu-key=root.msg.key;Pick.act("react:" + r.emoji);Pick.menu-key="";}
+                }
+            }
+        }
+    }
+    if root.has-reactions && root.footer-meta-width > 0px: Rectangle {
+        width: root.footer-meta-width; height: root.footer-meta-height;
+        x: root.card-x + root.card-w - self.width - 8px;
+        y: root.card-y + root.card-h - self.height - 4px;
+        Text {
+            x: 0px; width: root.footer-time-width;
+            text: root.msg.time; color: root.mine ? #d1e8ffca : Palette.secondary;
+            font-size: 12.5px; font-weight: 500;
+            wrap: char-wrap; horizontal-alignment: TextHorizontalAlignment.right; vertical-alignment: bottom;
+        }
+        if root.mine && (root.msg.read_status == "✓" || root.msg.read_status == "✓✓"): Image {
+            width: 17px; height: 17px; x: parent.width - self.width; y: parent.height - self.height;
+            source: root.msg.read_status == "✓" ? @image-url("icons/check.svg") : @image-url("icons/read.svg");
+            colorize: #d1e8ffdb;
+        }
+        if root.mine && (root.msg.read_status == "…" || root.msg.read_status == "!"): Text {
+            x: parent.width - self.width; y: parent.height - self.height; width: 17px; height: 18px;
+            text: root.msg.read_status; color: root.msg.read_status == "!" ? #ff8078 : #bbdcff;
+            font-weight: 700; font-size: 15px; horizontal-alignment: center;
         }
     }
     if root.active-note && root.msg.kind==5 && Pick.count==0: scrub:=Rectangle {
@@ -544,6 +726,9 @@ struct MenuEntry { label: string, icon: image, action: string }
 // Message menu (tap on a phone, right click on a computer): reactions on top,
 // actions below. On a phone the chat is blurred and the message stays sharp.
 component MessageMenu inherits Rectangle {
+    in property <bool> active;
+    callback closed();
+    in property <int> row-index;
     in property <MessageItem> msg;
     in property <image> face;
     in property <string> letter;
@@ -552,53 +737,83 @@ component MessageMenu inherits Rectangle {
     in property <int> text-offset;
     in property <length> top-limit;
     in property <length> bottom-limit;
+    in property <bool> grouped-before;
+    in property <bool> grouped-after;
     property <length> ox: root.absolute-position.x;
     property <length> oy: root.absolute-position.y;
-    property <bool> ready;
-    init => { root.ready = true; }
-    property <float> shown: root.ready ? 1 : 0;
-    animate shown { duration: 240ms; easing: Motion.spring; }
-    property <float> fade: root.ready ? 1 : 0;
-    animate fade { duration: 160ms; easing: ease-out; }
+    motion := PopupMotion {
+        active: root.active; immediate: Preferences.reduce-navigation;
+        open-time: Metrics.mobile ? 176ms : 145ms;
+        close-time: Metrics.mobile ? 126ms : 120ms;
+        closed => { root.closed(); }
+    }
+    property <float> shown: motion.progress;
+    // Give the blur a slightly quicker rise than the offset of the popup.
+    // Same radius and sampler on all frames; no visibility cut-off mid-fade.
+    property <float> blur-alpha: motion.progress * (1.22 - 0.22 * motion.progress);
+    property <float> fade: motion.progress;
 
-    property <[MenuEntry]> own-text: [{label:"Ответить",icon:@image-url("icons/reply.svg"),action:"reply"},{label:"Скопировать",icon:@image-url("icons/copy.svg"),action:"copy"},{label:"Изменить",icon:@image-url("icons/edit.svg"),action:"edit"},{label:"Закрепить",icon:@image-url("icons/pin-line.svg"),action:"pin"},{label:"Переслать",icon:@image-url("icons/forward.svg"),action:"forward"},{label:"Удалить",icon:@image-url("icons/trash.svg"),action:"delete"}];
-    property <[MenuEntry]> other-text: [{label:"Ответить",icon:@image-url("icons/reply.svg"),action:"reply"},{label:"Скопировать",icon:@image-url("icons/copy.svg"),action:"copy"},{label:"Закрепить",icon:@image-url("icons/pin-line.svg"),action:"pin"},{label:"Переслать",icon:@image-url("icons/forward.svg"),action:"forward"},{label:"Удалить",icon:@image-url("icons/trash.svg"),action:"delete"}];
-    property <[MenuEntry]> no-text: [{label:"Ответить",icon:@image-url("icons/reply.svg"),action:"reply"},{label:"Закрепить",icon:@image-url("icons/pin-line.svg"),action:"pin"},{label:"Переслать",icon:@image-url("icons/forward.svg"),action:"forward"},{label:"Удалить",icon:@image-url("icons/trash.svg"),action:"delete"}];
+    property <[MenuEntry]> own-text: [{label:ChatCopy.reply,icon:@image-url("icons/reply.svg"),action:"reply"},{label:ChatCopy.copy,icon:@image-url("icons/copy.svg"),action:"copy"},{label:ChatCopy.pin,icon:@image-url("icons/pin-line.svg"),action:"pin"},{label:ChatCopy.forward,icon:@image-url("icons/forward.svg"),action:"forward"},{label:ChatCopy.edit,icon:@image-url("icons/edit.svg"),action:"edit"},{label:ChatCopy.delete,icon:@image-url("icons/trash.svg"),action:"delete"}];
+    property <[MenuEntry]> other-text: [{label:ChatCopy.reply,icon:@image-url("icons/reply.svg"),action:"reply"},{label:ChatCopy.copy,icon:@image-url("icons/copy.svg"),action:"copy"},{label:ChatCopy.pin,icon:@image-url("icons/pin-line.svg"),action:"pin"},{label:ChatCopy.forward,icon:@image-url("icons/forward.svg"),action:"forward"},{label:ChatCopy.delete,icon:@image-url("icons/trash.svg"),action:"delete"}];
+    property <[MenuEntry]> no-text: [{label:ChatCopy.reply,icon:@image-url("icons/reply.svg"),action:"reply"},{label:ChatCopy.pin,icon:@image-url("icons/pin-line.svg"),action:"pin"},{label:ChatCopy.forward,icon:@image-url("icons/forward.svg"),action:"forward"},{label:ChatCopy.delete,icon:@image-url("icons/trash.svg"),action:"delete"}];
     property <[MenuEntry]> entries: !Pick.menu-text ? root.no-text : Pick.menu-mine ? root.own-text : root.other-text;
-    property <[string]> reactions: ["❤️","👍","👎","🔥","🥰","👏","😁"];
+    property <[string]> reactions: Pick.menu-reactions;
 
-    property <length> line-h: Metrics.phone ? 42px : 38px;
-    property <length> menu-w: Metrics.phone ? 214px : 224px;
-    property <length> menu-h: root.entries.length * root.line-h + 9px + 12px;
-    property <length> cell: Metrics.phone ? 40px : 38px;
-    property <length> react-h: root.cell + 10px;
-    property <length> react-w: root.reactions.length * root.cell + 12px;
+    property <length> line-h: 38px;
+    property <length> menu-w: min(root.width - 24px, Metrics.phone ? 196px : 224px);
+    property <length> list-h: root.entries.length * root.line-h + 21px;
+    property <length> menu-h: min(root.list-h,max(root.line-h,
+        min(root.menu-room,root.bottom-limit - root.top-limit - root.stack)));
+    property <length> cell: min(Metrics.phone ? 40px : 38px,(root.width - 28px)/7);
+    property <length> react-h: root.reactions.length > 0 ? root.cell + 10px : 0px;
+    property <length> react-w: min(7,root.reactions.length) * root.cell + 12px;
     property <length> gap: 8px;
     property <bool> blur: Pick.menu-blur;
 
     // Where the message card is now, relative to this overlay.
     property <length> card-top: Pick.menu-top - root.oy;
     property <length> card-bottom: Pick.menu-bottom - root.oy;
-    // Phone: move the message so the reactions fit above it and the menu below it.
-    property <length> want-down: max(0px, root.top-limit - (root.card-top - root.react-h - root.gap));
-    property <length> want-up: max(0px, root.card-bottom + root.gap + root.menu-h - root.bottom-limit);
-    property <length> lift: !root.blur ? 0px : root.want-down > 0px ? -root.want-down
-        : min(root.want-up, max(0px, root.card-top - root.react-h - root.gap - root.top-limit));
-    property <length> moved: root.lift * root.shown;
-
-    property <length> menu-x: clamp(Pick.menu-mine && root.blur ? Pick.menu-right - root.ox - root.menu-w : Pick.menu-left - root.ox,
+    property <length> above: max(0px,root.card-top - root.top-limit - root.gap);
+    property <length> below: max(0px,root.bottom-limit - root.card-bottom - root.gap);
+    property <length> stack:root.react-h > 0px ? root.react-h + root.gap : 0px;
+    // Prefer a complete menu below the bubble, then above it. Keep the
+    // reactions on the opposite side if they fit; otherwise stack both.
+    // In a short viewport the menu scrolls instead of moving the selected row.
+    property <length> lower: root.above >= root.react-h ? root.below : 0px;
+    property <length> upper: root.below >= root.react-h ? root.above : 0px;
+    property <length> both-upper: max(0px,root.above - root.stack);
+    property <length> both-lower: max(0px,root.below - root.stack);
+    property <length> best-room: max(root.lower,root.upper,root.both-upper,root.both-lower);
+    property <int> place: root.lower >= root.list-h ? 0
+        : root.upper >= root.list-h ? 1
+        : root.both-upper >= root.list-h ? 2
+        : root.both-lower >= root.list-h ? 3
+        : root.lower == root.best-room && root.best-room > 0px ? 0
+        : root.upper == root.best-room && root.best-room > 0px ? 1
+        : root.both-lower > root.both-upper ? 3 : 2;
+    property <length> menu-room: root.place == 0 ? root.lower : root.place == 1 ? root.upper
+        : root.place == 2 ? root.both-upper : root.both-lower;
+    property <bool> menu-above: root.place == 1 || root.place == 2;
+    property <bool> react-below: root.place == 1 || root.place == 3;
+    // A very tall message can consume both sides. Overlay its edges without
+    // ever moving it or overlapping the action and reaction controls.
+    property <length> menu-start: root.menu-above ? root.card-top - root.gap - root.menu-h
+        : root.card-bottom + root.gap + (root.place == 3 ? root.stack : 0px);
+    property <length> min-menu: root.top-limit + (root.place == 3 || !root.react-below ? root.stack : 0px);
+    property <length> max-menu: root.bottom-limit - root.menu-h - (root.place == 1 ? root.stack : 0px);
+    property <length> menu-x: clamp(Pick.menu-mine && root.compact ? Pick.menu-right - root.ox - root.menu-w : Pick.menu-left - root.ox,
         12px, max(12px, root.width - root.menu-w - 12px));
-    property <length> menu-y: root.blur
-        ? clamp(root.card-bottom - root.lift + root.gap, root.top-limit, max(root.top-limit, root.bottom-limit - root.menu-h))
-        : (root.card-top + root.react-h + root.gap + root.menu-h > root.height - 8px
-            ? max(8px + root.react-h + root.gap, root.card-top - root.menu-h)
-            : root.card-top + root.react-h + root.gap);
-    property <length> react-x: clamp(Pick.menu-mine && root.blur ? Pick.menu-right - root.ox - root.react-w : root.menu-x,
+    property <length> menu-y: clamp(root.menu-start,root.min-menu,max(root.min-menu,root.max-menu));
+    property <length> react-x: clamp(Pick.menu-mine && root.compact ? Pick.menu-right - root.ox - root.react-w : root.menu-x,
         8px, max(8px, root.width - root.react-w - 8px));
-    property <length> react-y: root.blur ? max(root.top-limit, root.card-top - root.lift - root.gap - root.react-h)
-        : root.menu-y - root.gap - root.react-h;
+    property <length> react-y: root.place == 1
+        ? clamp(root.card-bottom + root.gap,root.menu-y + root.menu-h + root.gap,
+            max(root.menu-y + root.menu-h + root.gap,root.bottom-limit - root.react-h))
+        : root.place == 0 ? clamp(root.card-top - root.stack,root.top-limit,max(root.top-limit,root.menu-y - root.stack))
+        : root.menu-y - root.stack;
 
     function run(action: string) {
+        if !root.active { return; }
         if action == "copy" {
             clipboard.text = Pick.act("copy");
             if clipboard.text != "" { clipboard.select-all(); clipboard.copy(); clipboard.text = ""; }
@@ -614,57 +829,74 @@ component MessageMenu inherits Rectangle {
         }
     }
 
-    // Phone: the whole chat goes soft and a little darker.
+    // Phone only. Cross-fade the existing fixed blur kernel, not its radius.
     if root.blur && Graphics.frosted: Rectangle {
-        opacity: root.fade;
+        opacity: root.blur-alpha;
         border-color: Glass.panel;
     }
-    Rectangle {
-        background: root.blur ? #00000059 : transparent;
-        opacity: root.fade;
+    if root.blur: Rectangle {
+        background: #00000059;
+        opacity: root.blur-alpha;
     }
-    TouchArea { clicked => { Pick.close-menu(); } }
+    TouchArea { enabled: root.active; clicked => { Pick.close-menu(); } }
     clipboard := TextInput { visible: false; read-only: true; single-line: false; }
 
     // The message itself, drawn again above the blur.
     if root.blur: Bubble {
-        x: Pick.menu-x - root.ox; y: Pick.menu-y - root.oy - root.moved;
-        width: Pick.menu-width;
-        msg: root.msg; idx: Pick.menu; live: false;
+        x: Pick.menu-x - root.ox; y: Pick.menu-y - root.oy;
+        width: Pick.menu-width; height: Pick.menu-height;
+        opacity: 1 - motion.dismissal;
+        msg: root.msg; idx: root.row-index; live: false;
+        menu-copy: true; carried-by-history: Pick.menu-carried;
         face: root.face; letter: root.letter;
         compact: root.compact; group-chat: root.group-chat; text-offset: root.text-offset;
-        joins-before: true; joins-after: true;
+        joins-before:root.grouped-before; joins-after:root.grouped-after;
     }
 
-    // Reactions.
-    GlassSurface {
-        x: root.react-x; y: root.react-y + (1 - root.shown) * 10px;
+    // The first seven are instantly visible; swipe for other permitted reactions.
+    if root.reactions.length > 0: GlassSurface {
+        x: root.react-x; y: root.react-y + (1 - root.shown) * (Preferences.reduce-navigation ? 0px : Metrics.mobile ? 7px : 5px);
         width: root.react-w; height: root.react-h;
         opacity: root.fade;
-        transform-scale: 0.9 + 0.1 * root.shown;
+        transform-scale: Preferences.reduce-navigation ? 1 : 0.97 + 0.03 * root.shown;
         panel: true; tint: #2c2c30e8; highlighted: true;
-        TouchArea {}
+        TouchArea { enabled: root.active; }
+        Flickable {
+            x: 6px; y: 5px; width: parent.width - 12px; height: root.cell;
+            viewport-height: self.height; viewport-width: root.reactions.length * root.cell;
+            interactive: root.active && self.viewport-width > self.width;
         for emoji[i] in root.reactions: Rectangle {
-            x: 6px + i * root.cell; y: 5px; width: root.cell; height: root.cell;
+            x: i * root.cell; y: 0px; width: root.cell; height: root.cell;
             border-radius: self.height / 2;
             background: tap.pressed ? #ffffff1c : transparent;
             ColoredTitle { text: emoji; size: Metrics.phone ? 25px : 23px; centered: true;
                 transform-scale: tap.pressed ? 1.25 : 1; animate transform-scale { duration: 140ms; easing: Motion.spring; } }
-            tap := TouchArea { clicked => { root.run("react:" + emoji); } }
+            tap := TouchArea {
+                // Ordinary emoji remain one-tap while the allow-list arrives.
+                // TDLib rejects an unavailable reaction and rolls back its overlay.
+                enabled: root.active;
+                accessible-role: button; accessible-label: emoji;
+                clicked => { root.run("react:" + emoji); }
+            }
+        }
         }
     }
 
     // Actions.
     GlassSurface {
-        x: root.menu-x; y: root.menu-y + (1 - root.shown) * 14px;
+        x: root.menu-x; y: root.menu-y + (1 - root.shown) * (Preferences.reduce-navigation ? 0px : Metrics.mobile ? 8px : 6px);
         width: root.menu-w; height: root.menu-h;
         opacity: root.fade;
-        transform-scale: 0.88 + 0.12 * root.shown;
+        transform-scale: Preferences.reduce-navigation ? 1 : 0.97 + 0.03 * root.shown;
         radius: Metrics.phone ? 18px : 14px;
         panel: true; tint: #2c2c30e8; highlighted: true;
-        TouchArea {}
-        VerticalLayout {
-            padding-top: 6px; padding-bottom: 6px;
+        TouchArea { enabled: root.active; }
+        Flickable {
+            viewport-width: self.width; viewport-height: root.list-h;
+            interactive: root.active && self.viewport-height > self.height;
+            VerticalLayout {
+                width: root.menu-w; height: root.list-h;
+                padding-top: 6px; padding-bottom: 6px;
             for entry[i] in root.entries: Rectangle {
                 property <bool> danger: entry.action == "delete";
                 height: root.line-h + (self.danger ? 9px : 0px);
@@ -678,19 +910,49 @@ component MessageMenu inherits Rectangle {
                         color: entry.action == "delete" ? #ff5f57 : white; vertical-alignment: center; overflow: elide; }
                     Image { x: parent.width - 34px; width: 21px; height: 21px; source: entry.icon;
                         colorize: entry.action == "delete" ? #ff5f57 : white; }
-                    press := TouchArea { clicked => { root.run(entry.action); } }
+                    press := TouchArea { enabled: root.active; clicked => { root.run(entry.action); } }
                 }
+            }
             }
         }
     }
 }
 
 component Composer inherits Rectangle {
+    property <int> anchor: -1;
+    property <int> cursor: -1;
     public function dismiss-input() {
+        if StickerPanel.tab >= 0 { StickerPanel.show(-1,root.live); }
         if input.has-focus { input.clear-focus(); }
+    }
+    public function insert-emoji(symbol: string) {
+        if root.live {
+            let result = StickerPanel.insert(root.draft,symbol,root.anchor,root.cursor);
+            root.draft = result.value;
+            root.cursor = result.cursor;
+            root.anchor = result.cursor;
+            input.set-selection-offsets(root.cursor,root.cursor);
+        } else { root.draft += symbol; }
+    }
+    function toggle-stickers() {
+        if StickerPanel.tab >= 0 {
+            StickerPanel.show(-1,root.live);
+            input.focus();
+            if root.cursor >= 0 { input.set-selection-offsets(root.anchor,root.cursor); }
+        } else {
+            root.anchor = input.anchor-position-byte-offset;
+            root.cursor = input.cursor-position-byte-offset;
+            // Keep a focused non-editor in the composer so Back still
+            // reaches MainWindow after dismissing the Android text input.
+            picker-focus.focus();
+            if Metrics.mobile && root.keyboard-visible { Metrics.hide-ime(); }
+            root.opening-picker();
+            StickerPanel.show(Pick.edit-key == "" ? 0 : 1,root.live);
+        }
     }
     in property <bool> live;
     callback deliver(string) -> bool;
+    callback opening-picker();
     in-out property <string> draft;
     in property <color> marker;
     callback send(string);
@@ -711,11 +973,27 @@ component Composer inherits Rectangle {
     property <length> quote: Pick.reply == "" && Pick.edit-key == "" ? 0px : 50px;
     // "Изменить" in the message menu: load that message's text for editing.
     property <string> edit-key: Pick.edit-key;
-    changed edit-key => { if self.edit-key != "" { root.draft = Pick.edit-text; input.focus(); } }
+    changed edit-key => {
+        if root.live && self.edit-key != "" {
+            root.dismiss-input();
+            root.draft = Pick.edit-text;
+            input.focus();
+            input.set-selection-offsets(0,0);
+            input-scroll.viewport-y=0px;
+        }
+    }
+    // TextInput can report a one-line preferred size for an externally
+    // assigned value. Measure the same wrap width, including a final newline.
+    wrapped := Text {
+        visible:false; width:input-scroll.width; wrap:word-wrap;
+        font-size:input.font-size; text:root.draft + "\u{200b}";
+    }
+    property <length> body-height:max(root.line-height,wrapped.preferred-height,input.preferred-height);
     property <float> join: root.draft != "" ? 1 : 0;
     animate join { duration: 155ms; easing: ease-out; }
     property <length> extension: (root.bar + 6px) * root.join;
     height: field.height;
+    picker-focus := FocusScope { focus-on-click: false; }
 
     // Slint 1.15 sends IME selection rectangles on cursor changes. An inset
     // animation or line wrap can move the input without changing the selection.
@@ -741,11 +1019,15 @@ component Composer inherits Rectangle {
     function submit() {
         if root.draft != "" {
             if root.live {
-                if !root.deliver(root.draft) { root.hint("Проверьте текст · до 4096 символов"); return; }
+                if Pick.saving-edit { return; }
+                if !root.deliver(root.draft) { root.hint(ChatCopy.check-text); return; }
+                // Clear edits only after Telegram accepts the full text.
+                if Pick.saving-edit { return; }
             } else { root.send(root.draft); }
             root.draft = "";
             input-scroll.viewport-y = 0px;
-            input.focus();
+            root.anchor = 0; root.cursor = 0;
+            if StickerPanel.tab < 0 { input.focus(); }
         }
     }
     Surface {
@@ -756,13 +1038,13 @@ component Composer inherits Rectangle {
         engaged: press1.pressed;
         finger-x: press1.mouse-x + press1.x; finger-y: press1.mouse-y + press1.y;
         delta-x: press1.mouse-x - press1.pressed-x; delta-y: press1.mouse-y - press1.pressed-y;
-        press1 := TouchArea { width:max(parent.width,44px);height:max(parent.height,44px); clicked => { root.hint("Вложения пока недоступны"); } }
+        press1 := TouchArea { width:max(parent.width,44px);height:max(parent.height,44px); clicked => { root.hint(ChatCopy.attachments-unavailable); } }
     }
     field := Surface {
         visible: Recorder.status == "" && (!root.live || root.capture==0);
         x: root.bar + 6px;
         width: parent.width - 2 * self.x + root.extension;
-        height: root.quote + max(root.bar, min(root.limit, input.preferred-height) + 2 * root.inset-y);
+        height: root.quote + max(root.bar, min(root.limit,root.body-height) + 2 * root.inset-y);
         marker: root.marker;
         highlighted: input.has-focus;
         engaged: pad.pressed || empty-hit.pressed || sticker-hit.pressed || focus-pulse.running;
@@ -773,26 +1055,31 @@ component Composer inherits Rectangle {
         pad := TouchArea { clicked => { input.focus(); } }
         if root.draft == "": Text {
             x: 15px; y: root.quote; height: parent.height - root.quote; width: parent.width - root.extension - 60px;
-            text: "Сообщение..."; color: Palette.secondary; font-size: Metrics.phone ? 17px : 19px;
+            text: ChatCopy.message-placeholder; color: Palette.secondary; font-size: Metrics.phone ? 17px : 19px;
             vertical-alignment: center; overflow: elide;
         }
         input-scroll := Flickable {
             x: 15px; y: root.quote + root.inset-y;
             width: parent.width - root.extension - 61px; height: parent.height - root.quote - 2 * root.inset-y;
             viewport-width: self.width;
-            viewport-height: max(self.height, input.preferred-height);
-            interactive: Metrics.mobile && self.viewport-height > self.height;
+            viewport-height: max(self.height,root.body-height);
+            interactive: self.viewport-height > self.height;
             changed viewport-height => {
                 self.viewport-y = clamp(self.viewport-y, self.height - self.viewport-height, 0px);
             }
             input := TextInput {
-                changed has-focus => { if self.has-focus { focus-pulse.restart(); } }
+                changed has-focus => {
+                    if self.has-focus {
+                        if StickerPanel.tab >= 0 { StickerPanel.show(-1,root.live); }
+                        focus-pulse.restart();
+                    }
+                }
                 width: input-scroll.width; height: input-scroll.viewport-height;
                 page-height: input-scroll.height;
                 text <=> root.draft;
                 single-line: false; wrap: word-wrap;
                 font-size: Metrics.phone ? 17px : 19px; color: white;
-                vertical-alignment: center;
+                vertical-alignment: self.height>root.line-height * 1.5 ? top : center;
                 text-cursor-width: 2px;
                 selection-background-color: Palette.accent;
                 selection-foreground-color: white;
@@ -833,7 +1120,7 @@ component Composer inherits Rectangle {
             property <bool> editing: Pick.edit-key != "";
             Rectangle { x: 0px; width: 3px; border-radius: 1.5px; background: Palette.accent; }
             Text { x: 10px; y: 0px; width: parent.width - 54px; height: 20px;
-                text: parent.editing ? "Изменение" : "В ответ " + Pick.reply-author; font-size: 15px; font-weight: 700;
+                text: parent.editing ? (Pick.saving-edit ? ChatCopy.saving-edit : ChatCopy.editing) : ChatCopy.reply-to(Pick.reply-author); font-size: 15px; font-weight: 700;
                 color: Palette.accent; overflow: elide; wrap: no-wrap; }
             Text { x: 10px; y: 20px; width: parent.width - 54px; height: 20px;
                 text: parent.editing ? Pick.edit-text : Pick.snippet; font-size: 15px; color: #ffffffe0; overflow: elide; wrap: no-wrap; }
@@ -842,16 +1129,22 @@ component Composer inherits Rectangle {
                 Text { text: "×"; font-size: 24px; color: Palette.secondary;
                     horizontal-alignment: center; vertical-alignment: center; }
                 TouchArea { clicked => {
-                    if Pick.edit-key != "" { Pick.edit-key=""; Pick.edit-text=""; root.draft=""; }
-                    Pick.reply=""; Pick.snippet=""; Pick.reply-author="";
+                    if Pick.edit-key != "" { Pick.edit-key=""; Pick.edit-text=""; Pick.saving-edit=false; root.draft=""; }
+                    Pick.reply=""; Pick.snippet=""; Pick.reply-author={ kind: ReplyAuthorKind.unknown, name: "" };
                 } }
             }
         }
         sticker-hit := TouchArea {
             x: parent.width - root.extension - 45px; y: parent.height - root.bar;
             width: 44px; height: root.bar;
-            Image { source: @image-url("icons/sticker.svg"); width: 24px; height: 24px; colorize: Palette.secondary; }
-            clicked => { root.hint("Стикеры пока недоступны"); }
+            accessible-role: AccessibleRole.button;
+            accessible-action-default => { root.toggle-stickers(); }
+            accessible-label: StickerPanel.tab < 0 ? ChatCopy.open-picker : ChatCopy.open-keyboard;
+            Image {
+                source: StickerPanel.tab < 0 ? @image-url("icons/sticker.svg") : @image-url("icons/keyboard.svg");
+                width: 24px; height: 24px; colorize: Palette.secondary;
+            }
+            clicked => { root.toggle-stickers(); }
         }
     }
     if Recorder.status != "": Surface {
@@ -871,7 +1164,7 @@ component Composer inherits Rectangle {
         visible:!Recorder.video || Recorder.locked;
         Rectangle {x:12px;width:9px;height:9px;border-radius:5px;background:#ff4048;opacity:Recorder.paused ? 0.4 : 0.6 + 0.4*sin(animation-tick()/2.5ms * 1deg);}
         Text {x:27px;width:78px;text:floor(Recorder.elapsed/60000) + ":" + (mod(floor(Recorder.elapsed/1000),60)<10 ? "0" : "") + mod(floor(Recorder.elapsed/1000),60) + "." + mod(floor(Recorder.elapsed/100),10);font-size:14px;color:white;vertical-alignment:center;}
-        Text {x:max(96px,(parent.width - self.width)/2);width:86px;text:Recorder.finishing ? "…" : "Отмена";font-size:16px;color:white;horizontal-alignment:center;vertical-alignment:center;
+        Text {x:max(96px,(parent.width - self.width)/2);width:86px;text:Recorder.finishing ? "…" : ChatCopy.cancel;font-size:16px;color:white;horizontal-alignment:center;vertical-alignment:center;
             TouchArea {clicked=>{Recorder.stop(false);}}
         }
     }
@@ -974,6 +1267,7 @@ export component Conversation inherits Rectangle {
     in property <bool> more;
     in property <bool> shown;
     in property <bool> read-enabled: true;
+    in property <bool> navigation-moving;
     callback deliver(string) -> bool;
     in property<int> history-handle;
     callback seen(int) -> bool;
@@ -986,9 +1280,11 @@ export component Conversation inherits Rectangle {
         chat:root.history-handle,revision:root.revision,top:root.status-inset + 70px - history.viewport-y - root.layout-y,
         h:history.height - root.status-inset - 70px - root.safe-bottom,w:history.width,font:root.text-offset,
         scale:1px / 1phx,tail:root.following,shown:root.unobstructed,
-        locked:Metrics.touching || Pick.count>0 || Recorder.showing || Recorder.playing!="" || Recorder.loading!="" || Pick.anchor>=0,
+        locked:Metrics.touching || Pick.count>0 || Pick.menu>=0 || Recorder.showing || Recorder.playing!="" || Recorder.loading!="" || Pick.anchor>=0,
         group:root.group-chat,compact:root.compact,selecting:Pick.count>0,
         measurements:Timeline.measurements,locate:Recorder.locate,
+        autoplay:root.unobstructed && !root.navigation-moving && !root.settling
+            && Pick.menu<0 && !root.menu-retained && StickerPanel.tab<0 && !Recorder.busy && Recorder.playing=="" && Recorder.loading=="",
     };
     changed area => { if root.live && root.shown {Timeline.viewport(root.area);} }
     property<int> adjustment: Timeline.adjustment;
@@ -1023,15 +1319,39 @@ export component Conversation inherits Rectangle {
     in property <length> status-inset;
     property <length> header-top: root.status-inset + Metrics.action-top;
     in property <length> navigation-inset;
-    property <length> composer-margin: Metrics.toolbar-gap + root.navigation-inset;
+    property <length> usable: root.height - root.navigation-inset;
+    property <bool> picker-open: StickerPanel.tab >= 0;
+    property <bool> picker-expanded;
+    changed picker-open => {
+        if !root.picker-open {
+            root.picker-expanded=false;
+            desktop-picker-width.clear-open();
+        }
+    }
+    property <length> picker-maximum: max(0px,
+        max(root.resting-height + root.navigation-inset,root.height) * 0.50 - root.navigation-inset);
+    property <length> picker-compact: min(root.picker-maximum,min(310px,max(185px,root.resting-height * 0.37)));
+    property <float> picker-progress: Metrics.mobile && root.picker-expanded && root.picker-open ? 1 : 0;
+    animate picker-progress {
+        duration: !root.picker-open || Preferences.reduce-navigation ? 0ms : root.picker-expanded ? 210ms : 190ms;
+        easing: Motion.glide;
+    }
+    property <length> picker-target: root.picker-compact + (root.picker-maximum - root.picker-compact)*root.picker-progress;
+    // Opening from composer follows its existing IME hand-off. A keyboard
+    // opened for picker Search already reduces usable; do not subtract twice.
+    property <length> picker-ime-gap: StickerPanel.search-focused ? 0px : max(0px,root.resting-height - root.usable);
+    property <length> panel-space: !Metrics.mobile || !root.picker-open ? 0px
+        : min(max(0px,root.usable - (StickerPanel.search-focused ? min(100px,root.usable*0.25) : 155px)),
+            max(0px,root.picker-target - root.picker-ime-gap));
+    property <length> composer-margin: Metrics.toolbar-gap + root.navigation-inset + (Metrics.mobile ? root.panel-space : 0px);
     // While anchored at the tail, the keyboard translates the history as a
     // single screen-sized layer. Its rows and projection stay at rest.
     in property <length> resting-height;
     property <bool> carry: Metrics.mobile && Metrics.keyboard-moving && root.shown
         && root.following && !Metrics.touching && root.resting-height > 0px
-        && Pick.count == 0 && !Recorder.showing && !Recorder.busy;
+        && Pick.count == 0 && StickerPanel.tab < 0 && !Recorder.showing && !Recorder.busy;
     property <length> lift: root.carry ? max(0px, root.resting-height - (root.height - root.navigation-inset)) : 0px;
-    property <length> safe-bottom: (Pick.count > 0 ? 46px : compose.height)
+    property <length> safe-bottom: compose.height
         + (root.carry ? Metrics.toolbar-gap : root.composer-margin) + 14px;
     property <length> scroll-end: min(0px, history.height - history.viewport-height);
     property <int> count: root.items.length;
@@ -1064,7 +1384,9 @@ export component Conversation inherits Rectangle {
         - messages.height - root.safe-bottom;
     function settle-from(h: length) {
         if !root.live || !root.following || h <= 0px { return; }
-        root.settle = min(root.travel + h, history.height);
+        // Do not fly the entire viewport across the screen for a tall caption
+        // or a burst of messages. Layout and the scroll anchor are unchanged.
+        root.settle = min(root.travel + h, min(history.height * 0.42, 220px));
         root.settle-born = animation-tick();
         root.settling = true;
         settle-timer.restart();
@@ -1072,8 +1394,10 @@ export component Conversation inherits Rectangle {
     init => { root.bottom(); }
     changed count => { if !root.live { root.bottom(); } }
 
-    changed shown => {if !root.shown && root.live { Recorder.stop(false); }}
+    changed shown => {if !root.shown && root.live { compose.dismiss-input(); Recorder.stop(false); Timeline.viewport(root.area); }}
     changed chat-id => {
+        if Metrics.mobile { history.stop-motion(); }
+        if StickerPanel.tab >= 0 { StickerPanel.show(-1,root.live); }
         if root.live { Recorder.stop(false); }
         root.acknowledged = -1;
         root.notice = "";
@@ -1097,7 +1421,8 @@ export component Conversation inherits Rectangle {
         clip: true;
         cache-rendering-hint: root.carry && (root.width / 1phx) * (root.resting-height / 1phx) <= 4200000;
     history := ChatScroll {
-        interactive: Metrics.mobile || !root.live;
+        motion-active: !root.live || (root.unobstructed && Pick.menu < 0 && !root.menu-retained);
+        interactive: !root.live || (Metrics.mobile && self.motion-active);
         moved => { root.following = root.at-end && Timeline.tail; }
         changed viewport-y => {
             if root.at-end && Timeline.tail { root.following = true; }
@@ -1195,7 +1520,7 @@ export component Conversation inherits Rectangle {
         press3 := TouchArea { clicked => { root.profile(); } }
     }
     if root.count == 0 && (!root.live || root.revision > 0): Text {
-        text: root.chat-id == -1 ? "Сохраняйте здесь сообщения и заметки" : "Сообщений пока нет";
+        text: root.chat-id == -1 ? ChatCopy.saved-empty : ChatCopy.messages-empty;
         font-size: 15px; color: Palette.secondary; horizontal-alignment: center; vertical-alignment: center;
     }
     Rectangle {
@@ -1205,7 +1530,7 @@ export component Conversation inherits Rectangle {
     if root.live && Timeline.blocked: GlassSurface {
         width:min(248px,parent.width - 30px);height:40px;radius:20px;
         y:root.header-top + 58px;highlighted:repeat-hit.pressed;
-        Text {text:"Повторить загрузку";color:white;font-size:15px;horizontal-alignment:center;vertical-alignment:center;}
+        Text {text:ChatCopy.retry-load;color:white;font-size:15px;horizontal-alignment:center;vertical-alignment:center;}
         repeat-hit:=TouchArea {clicked=>{Timeline.retry();}}
     }
     property <bool> show-jump: Pick.count == 0 && root.live && (!Timeline.tail || (!root.following && !root.at-end));
@@ -1225,11 +1550,46 @@ export component Conversation inherits Rectangle {
         y:(compose.y - self.height)/2;border-radius:self.width/2;clip:true;
         Image {source:Recorder.preview;width:parent.width;height:parent.height;image-fit:cover;}
     }
+    desktop-picker-width := DesktopPickerWidth {
+        supported:root.live && root.shown && Preferences.windows && !Metrics.mobile && !root.compact && root.sidebar>0px;
+        chat:root.width;sidebar:root.sidebar;view-height:root.height;composer:compose.width;
+    }
+    if StickerPanel.tab >= 0 && Pick.count == 0: picker := StickerTray {
+        width: Metrics.mobile ? parent.width
+            : desktop-picker-width.fitted>0px ? desktop-picker-width.fitted
+            : min(compose.width, root.compact ? 408px : round(root.width / (3 * 1phx)) * 1phx);
+        desktop-row-reference:desktop-picker-width.reference;
+        desktop-open-width:desktop-picker-width.opening-width;
+        wide-desktop: !Metrics.mobile && !root.compact;
+        bottom-sheet: Metrics.mobile;
+        bottom-fill: Metrics.mobile && root.panel-space > 0px ? root.navigation-inset : 0px;
+        height: Metrics.mobile ? root.panel-space + self.bottom-fill
+            : min(self.desktop-height,max(0px,compose.y - root.header-top - 8px));
+        x: Metrics.mobile ? 0px : compose.x + compose.width - self.width;
+        y: Metrics.mobile ? root.usable - root.panel-space : compose.y - self.height - 6px;
+        border-radius: Metrics.mobile ? 0px : 18px;
+        live: root.live; editing: Pick.edit-key != ""; keyboard-visible:root.keyboard-visible;
+        open-height:root.picker-maximum; expanded:root.picker-expanded;
+        resize-sheet(expanded)=>{
+            if Metrics.mobile && !root.keyboard-visible && !StickerPanel.search-focused {
+                root.picker-expanded=expanded;
+            }
+        }
+        insert(symbol) => { compose.insert-emoji(symbol); }
+        choose(index) => {
+            if root.live && StickerPanel.send(StickerPanel.request-id,index) {
+                picker.exit-search();
+                root.following = true;
+                StickerPanel.show(-1,true);
+            }
+        }
+    }
     compose := Composer {
         keyboard-visible: root.keyboard-visible;
         visible: Pick.count == 0;
-        available-height: root.height;
+        available-height: root.height - (Metrics.mobile ? root.panel-space : 0px);
         live: root.live;
+        opening-picker => { desktop-picker-width.remember-open(); }
         deliver(text) => { root.following = true; return root.deliver(text); }
         x: root.compact ? 10px : 16px;
         y: parent.height - root.composer-margin - self.height;
@@ -1240,8 +1600,42 @@ export component Conversation inherits Rectangle {
         hint(text) => { root.notice = text; dismiss.restart(); }
     }
     dismiss := Timer { interval: 2000ms; running: false; triggered => { root.notice = ""; self.stop(); } }
-    if Pick.menu >= 0 && Pick.menu < root.count && root.live: MessageMenu {
-        msg: root.items[Pick.menu];
+    // One snapshot of the *message*, not of the chat canvas. Keep it only
+    // through the closing fade so neither live reaction updates nor reflow
+    // can move the selected card or bring the overlay back in another chat.
+    property <bool> menu-live: root.live && root.shown && Pick.menu >= 0 &&
+        Pick.menu < root.count && root.items[Pick.menu].key == Pick.menu-key;
+    property <bool> menu-retained;
+    property <MessageItem> menu-message;
+    property <MessageItem> empty-menu-message;
+    function drop-menu-snapshot() {
+        root.menu-retained=false;
+        root.menu-message=root.empty-menu-message;
+    }
+    property <int> menu-owner;
+    property <int> menu-row;
+    property <bool> menu-before;
+    property <bool> menu-after;
+    changed menu-live => {
+        if root.menu-live {
+            root.menu-owner = root.history-handle;
+            root.menu-row = Pick.menu;
+            root.menu-message = root.items[Pick.menu];
+            root.menu-before = Pick.menu>0 && root.items[Pick.menu - 1].author==root.menu-message.author
+                && root.items[Pick.menu - 1].outgoing==root.menu-message.outgoing;
+            root.menu-after = Pick.menu + 1<root.count && root.items[Pick.menu + 1].author==root.menu-message.author
+                && root.items[Pick.menu + 1].outgoing==root.menu-message.outgoing;
+            root.menu-retained = true;
+        } else if root.menu-retained && (Preferences.reduce-navigation || !root.shown) {
+            root.drop-menu-snapshot();
+        }
+    }
+    if root.menu-retained && root.shown && root.menu-owner==root.history-handle: MessageMenu {
+        active: root.menu-live; row-index: root.menu-row;
+        closed => { if !root.menu-live { root.drop-menu-snapshot(); } }
+        msg: root.menu-message;
+        grouped-before: root.menu-before;
+        grouped-after: root.menu-after;
         face: self.msg.outgoing ? root.my-photo : self.msg.portrait.width > 0 ? self.msg.portrait : root.group-chat ? self.msg.portrait : root.photo;
         letter: self.msg.outgoing ? root.my-letter : self.msg.letter != "" ? self.msg.letter : root.initials;
         compact: root.compact; group-chat: root.group-chat; text-offset: root.text-offset;

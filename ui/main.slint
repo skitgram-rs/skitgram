@@ -2,22 +2,48 @@ import "fonts/InterRegular.ttf";
 import "fonts/InterSemiBold.ttf";
 import "fonts/InterBold.ttf";
 import { Viewer } from "viewer.slint";
-import { Telegram, TelegramPage } from "telegram.slint";
-import { Vault, Tile, Album, Entry, Shelf } from "gallery.slint";
-export { Vault, Tile, Album, Entry, Shelf, Telegram, Account, Pick }
+import { Telegram, TelegramPage, AlertState, SettingsNoticeKind, ChatLoadNoticeKind } from "telegram.slint";
+import { MediaNoticeKind } from "media-notice-copy.slint";
+export { MediaNoticeKind }
+import { AuthCopyStage, AuthNoticeKind } from "auth-strings.slint";
+export { AuthNoticeKind }
+import { ConnectionCaptionKind } from "connection-copy.slint";
+export { ConnectionCaptionKind }
+import { PresenceSubtitleKind, PresenceSubtitleView, PrivatePresenceKind } from "presence-copy.slint";
+export { PresenceSubtitleKind, PresenceSubtitleView, PrivatePresenceKind }
+import { DialogMediaPreviewKind, ReplyAuthor, ReplyAuthorKind } from "chat-copy.slint";
+export { DialogMediaPreviewKind }
+import { Vault, Tile, Album, Entry, Shelf, VaultSearchState, GalleryNoticeKind } from "gallery.slint";
+export { Vault, Tile, Album, Entry, Shelf, VaultSearchState, GalleryNoticeKind, Telegram, Account, Pick, AlertState, AuthCopyStage, ReplyAuthor, ReplyAuthorKind, SettingsNoticeKind, ChatLoadNoticeKind }
+import { WindowsShellCopy } from "windows-shell-copy.slint";
+export { WindowsShellCopy }
 import { SettingsMenu } from "settings-menu.slint";
 import { LineEdit, ScrollView } from "std-widgets.slint";
 import { MainToolbar } from "toolbar.slint";
 import { SettingsRow, CallRow, ContactRow } from "rows.slint";
-import { Palette, GroupCard, Metrics, Graphics } from "theme.slint";
-export { Graphics }
+import { Palette, GroupCard, Metrics, Graphics, Preferences, SettingsIndicator, SettingsIndicatorKind, LanguageOption, PreferencesFeedback } from "theme.slint";
+import { AppearanceSettings, StorageMetricValue, StorageStatus, StorageView } from "preferences.slint";
+export { StorageMetricValue, StorageStatus, StorageView }
+import { PremiumStatus } from "settings-section-strings.slint";
+export { PremiumStatus }
+import { DeviceRow, DevicesStatus, DevicesView } from "device-settings.slint";
+export { DeviceRow, DevicesStatus, DevicesView }
+import { PhoneVisibility, PrivacyStatus, PrivacyView } from "privacy-settings.slint";
+export { PhoneVisibility, PrivacyStatus, PrivacyView }
+export { Graphics, Preferences, LanguageOption, PreferencesFeedback }
 import { Account, ProfilePage } from "profile.slint";
 
 import { ChatsPage, ChatAction, ListItem, PreviewLayout, PreviewLines, Emoji, TitlePart } from "chats.slint";
 export { ChatAction, ListItem, PreviewLayout, PreviewLines, Emoji, TitlePart }
 
-import { Conversation, MessageItem, EditorKeys, Recorder, Pick, HistoryProbe, Timeline, ReadArea } from "conversation.slint";
-export { MessageItem, EditorKeys, Recorder, Metrics, HistoryProbe, Timeline, ReadArea }
+import { StickerPanel, StickerItem, StickerPack, StickerSection, StickerChip, StickerBand, EmojiEdit, EmojiChoice, PickerStatusKind, StickerTitleKind } from "sticker-panel.slint";
+export { StickerPanel, StickerItem, StickerPack, StickerSection, StickerChip, StickerBand, EmojiEdit, EmojiChoice, PickerStatusKind, StickerTitleKind }
+import { Conversation, ReactionCount, MessageItem, EditorKeys, Recorder, Pick, HistoryProbe, Timeline, ReadArea } from "conversation.slint";
+export { ReactionCount, MessageItem, EditorKeys, Recorder, Metrics, HistoryProbe, Timeline, ReadArea }
+import { ViewerCreditData, ViewerCreditAuthorKind } from "viewer-credit-copy.slint";
+export { ViewerCreditData, ViewerCreditAuthorKind }
+import { ViewerAlbumKind, ViewerAlbumRow, ViewerAlbumData } from "viewer-album-copy.slint";
+export { ViewerAlbumKind, ViewerAlbumRow, ViewerAlbumData }
 
 component GlassCircle inherits Rectangle {
     in property <color> marker: #55D6F5;
@@ -86,7 +112,7 @@ export component MainWindow inherits Window {
     preferred-height: 900px;
     min-width: 360px;
     min-height: 620px;
-    background: #000000;
+    background: Palette.canvas;
 
     in property <length> pane-breakpoint: 680px;
     in-out property <bool> compact: true;
@@ -182,8 +208,18 @@ export component MainWindow inherits Window {
     }
     // Android usually consumes Back itself and reports only the final IME inset.
     property <bool> keyboard-visible: Metrics.mobile && root.virtual-keyboard-size.height > 0px;
+    property <bool> ime-was-visible;
     changed keyboard-visible => {
-        if root.keyboard-visible {ime-close.stop();} else {ime-close.restart();}
+        if root.keyboard-visible {
+            root.ime-was-visible = true;
+            ime-close.stop();
+        } else if root.ime-was-visible {
+            root.ime-was-visible = false;
+            // Native Back may dismiss IME without delivering an app key.
+            // Focus must leave picker Search now, not on the next Back.
+            if StickerPanel.tab >= 0 && StickerPanel.search-focused { root.dismiss-input(); }
+            else { ime-close.start(); }
+        }
     }
     ime-close := Timer {interval:130ms;running:false;triggered=>{
         self.stop();
@@ -193,11 +229,78 @@ export component MainWindow inherits Window {
             root.dismiss-input();
         }
     }}
-    property <bool> can-pop: Telegram.available ? (Telegram.ready && (Telegram.tab != 0 || Telegram.selected != 0 || Telegram.expanded || Telegram.archive || Telegram.chat-edit || Telegram.picker || Telegram.folder-title != "")) : root.popup-kind != 0 || root.editing-profile || root.chat-editing
+    property <bool> can-pop: Telegram.available ? (Telegram.ready && (Telegram.tab != 0 || Telegram.can-return || Telegram.selected != 0 || Telegram.expanded || Telegram.archive || Telegram.chat-edit || Telegram.picker || Telegram.folder-title != ""
+        || Telegram.peer-open || Telegram.call-sheet || Telegram.call-info || Telegram.call-confirm || Telegram.adding || Telegram.confirm-logout || Telegram.confirm-photo || Telegram.confirm-key
+        || Recorder.showing || Recorder.busy || Pick.menu >= 0 || Pick.panel != 0 || Pick.count > 0 || StickerPanel.tab >= 0)) : root.popup-kind != 0 || root.editing-profile || root.chat-editing
         || root.detail-open || root.active-tab != 0 || root.chat-list-expanded || root.archive-peek || root.archive-open;
     forward-focus: frame;
+    // Android owns the IME layer. This property registers a predictive Back
+    // callback only while there is something the app can pop.
+    out property <int> app-back-layer: StickerPanel.tab >= 0
+        ? (StickerPanel.search-focused ? 1 : 2) : root.can-pop ? 3 : 0;
+    callback publish-back-layer(int);
+    changed app-back-layer => { root.publish-back-layer(root.app-back-layer); }
+
     // Unfocus the TextInput while it still exists so Android can dismiss the IME.
-    public function dismiss-input() { frame.focus(); }
+    public function dismiss-input() {
+        frame.focus();
+        Preferences.switch-dragging = false;
+        if Metrics.mobile && root.keyboard-visible { Metrics.hide-ime(); }
+    }
+    public function commit-back(layer:int) -> bool {
+        if layer == 0 { return false; }
+        // Never navigate on the same invocation that hides the IME. If an
+        // inset changed after Back started, an incoming keyboard still wins.
+        if layer == 1 || root.keyboard-visible || (StickerPanel.tab >= 0 && StickerPanel.search-focused) {
+            root.dismiss-input();
+            if Metrics.mobile && !root.keyboard-visible { Metrics.hide-ime(); }
+            return true;
+        }
+        if layer == 2 {
+            if StickerPanel.tab >= 0 {
+                StickerPanel.show(-1,Telegram.opened);
+                root.dismiss-input();
+            }
+            return true;
+        }
+        // An overlay presented mid-gesture may not turn a previous press
+        // into an action against a different layer.
+        if layer != 3 || !root.can-pop || StickerPanel.tab >= 0 { return false; }
+        // A settled live compact chat already dismisses via the same
+        // synchronous Telegram.back callback as its onscreen Back button.
+        let chat-owns-dismiss = Metrics.mobile && root.compact
+            && Telegram.available && Telegram.opened && Telegram.ready
+            && Telegram.tab == 0 && Telegram.selected != 0 && !Telegram.can-return
+            && !Telegram.peer-open && !Telegram.editing && !Telegram.saving && Telegram.section < 0
+            && !Telegram.picker && !Telegram.call-edit && !Telegram.call-sheet && !Telegram.call-info
+            && !Telegram.call-confirm && !Telegram.adding && !Telegram.confirm-key
+            && !Telegram.confirm-photo && !Telegram.confirm-logout
+            && !Telegram.chat-edit && !Telegram.expanded && !Telegram.archive && Telegram.folder-title == ""
+            && !Recorder.showing && !Recorder.busy && Pick.menu < 0 && Pick.panel == 0 && Pick.count == 0
+            && Pick.edit-key == "" && Pick.reply == "" && !StickerPanel.search-focused
+            && !Metrics.keyboard-moving && !ime-close.running
+            && root.popup-kind == 0 && !root.editing-profile && !root.chat-editing && !root.detail-open;
+        if !chat-owns-dismiss { root.dismiss-input(); }
+        if Telegram.opened { Telegram.back(); }
+        else if root.popup-kind != 0 { root.go-back(); }
+        else if root.editing-profile { root.editing-profile = false; }
+        else if root.chat-editing {
+            root.chat-editing = false;
+            root.chat-action(ChatAction.clear, 0, 0);
+        }
+        else if root.detail-open { root.go-back(); }
+        else if root.active-tab == 3 { root.select-tab(root.profile-origin); }
+        else if root.active-tab != 0 { root.select-tab(0); }
+        else if root.chat-list-expanded {
+            root.chat-list-expanded = false;
+            root.search-query = "";
+            root.chat-filter = 0;
+            root.chat-filter-changed(0);
+        }
+        else if root.archive-peek { root.archive-peek = false; }
+        else if root.archive-open { root.archive-open = false; root.archive-changed(false); }
+        return true;
+    }
     // Extend only the chat pane's background into the transparent status bar.
     frame := FocusScope {
         x: root.safe-area-insets.left;
@@ -205,9 +308,9 @@ export component MainWindow inherits Window {
         width: max(0px, root.width - self.x - root.safe-area-insets.right);
         height: max(0px, root.height - self.y - max(root.safe-area-insets.bottom, root.keyboard-overlap));
         focus-on-click: false;
-        // Some keyboards pass Back to the app. Consume that press/release pair
-        // even if the keyboard finishes closing between the two events.
-        property <bool> dismissing-keyboard;
+        // Android can consume the down event in the IME and deliver only an
+        // up to the app, after the keyboard has already changed its insets.
+        property <int> armed-back-layer;
         capture-key-pressed(event) => {
             if Recorder.showing && event.text!=Key.Back && event.text!=Key.Escape {
                 if event.text==Key.LeftArrow && Recorder.position>0 {Recorder.viewer(99 + Recorder.position);}
@@ -216,39 +319,25 @@ export component MainWindow inherits Window {
                 return accept;
             }
             if event.text == Key.Back || event.text == Key.Escape {
-                if !event.repeat { self.dismissing-keyboard = root.keyboard-visible; }
-                if self.dismissing-keyboard || root.can-pop { return accept; }
+                if !event.repeat {
+                    self.armed-back-layer = root.keyboard-visible ? 1 : root.app-back-layer;
+                }
+                if self.armed-back-layer != 0 { return accept; }
             }
             return reject;
         }
         capture-key-released(event) => {
             if event.text != Key.Back && event.text != Key.Escape { return reject; }
-            if self.dismissing-keyboard || root.keyboard-visible {
-                self.dismissing-keyboard = false;
-                root.dismiss-input();
+            let layer = self.armed-back-layer;
+            self.armed-back-layer = 0;
+            if layer != 0 {
+                root.commit-back(layer);
                 return accept;
             }
-            if !root.can-pop { return reject; }
-            frame.focus();
-            if Telegram.opened { Telegram.back(); }
-            else if root.popup-kind != 0 { root.go-back(); }
-            else if root.editing-profile { root.editing-profile = false; }
-            else if root.chat-editing {
-                root.chat-editing = false;
-                root.chat-action(ChatAction.clear, 0, 0);
-            }
-            else if root.detail-open { root.go-back(); }
-            else if root.active-tab == 3 { root.select-tab(root.profile-origin); }
-            else if root.active-tab != 0 { root.select-tab(0); }
-            else if root.chat-list-expanded {
-                root.chat-list-expanded = false;
-                root.search-query = "";
-                root.chat-filter = 0;
-                root.chat-filter-changed(0);
-            }
-            else if root.archive-peek { root.archive-peek = false; }
-            else if root.archive-open { root.archive-open = false; root.archive-changed(false); }
-            return accept;
+            // Not a fresh app Back. Don't let a stray key-up close the chat
+            // or fall through to the Android activity while the app can pop.
+            if Metrics.mobile && (root.keyboard-visible || root.app-back-layer != 0) { return accept; }
+            return reject;
         }
 
         if !Telegram.available: Rectangle {
@@ -383,7 +472,7 @@ export component MainWindow inherits Window {
                     HorizontalLayout {
                         height: Metrics.action-height;
                         Text {
-                            text: root.active-tab == 2 ? "Настройки" : "Другие настройки";
+                            text: "Настройки";
                             color: white; font-size: 26px; font-weight: 700;
                             vertical-alignment: center; horizontal-stretch: 1;
                         }
@@ -391,7 +480,7 @@ export component MainWindow inherits Window {
                             width: Metrics.edit-width; height: Metrics.action-height;
                             marker: root.glass-marker; fill-color: #242426;
                             label: "Изм."; label-size: 19px; label-color: white;
-                            clicked => { root.select-tab(3); root.editing-profile = true; }
+                            clicked => { root.detail-open = false; root.editing-profile = true; }
                         }
                     }
                     Flickable {
@@ -414,8 +503,8 @@ export component MainWindow inherits Window {
                                     Text { text: root.account.first + " " + root.account.last; font-size: 18px; font-weight: 600; color: white; overflow: elide; }
                                     Text { text: root.account.handle; font-size: 14px; color: Palette.secondary; overflow: elide; }
                                 }
-                                Text { x: parent.width - 28px; text: "›"; color: Palette.secondary; font-size: 24px; vertical-alignment: center; }
-                                TouchArea { clicked => { root.select-tab(3); } }
+                                SettingsIndicator { x: parent.width - 29px; y: (parent.height - self.height) / 2; kind: SettingsIndicatorKind.forward; }
+                                TouchArea { clicked => { root.detail-open = false; root.editing-profile = true; } }
                             }
                             SettingsMenu {
                                 show-profile: false;
@@ -544,24 +633,7 @@ export component MainWindow inherits Window {
                         x: (parent.width - self.width) / 2;
                         spacing: 10px;
 
-                        if (root.shown-section == 0): VerticalLayout {
-                            spacing: 10px;
-                            Text { text: "Персонализируйте внешний вид SkitGram."; color: #a7b3c2; font-size: 13px; wrap: word-wrap; }
-                            Text { text: "ЦВЕТОВАЯ ТЕМА"; color: #8e9daf; font-size: 10px; }
-                            HorizontalLayout {
-                                height: 54px; spacing: 8px;
-                                GlassPill { marker: root.glass-marker; fill-color: #1c1c1f; label: "Тёмная"; label-size: 14px; horizontal-stretch: 1; clicked => { root.status = "Тёмная тема выбрана в демо"; } }
-                                GlassPill { marker: root.glass-marker; fill-color: #1c1c1f; label: "Светлая"; label-size: 14px; horizontal-stretch: 1; clicked => { root.status = "Светлая тема будет добавлена позже"; } }
-                                GlassPill { marker: root.glass-marker; fill-color: #1c1c1f; label: "Система"; label-size: 14px; horizontal-stretch: 1; clicked => { root.status = "Системная тема будет добавлена позже"; } }
-                            }
-                            Text { text: "РАЗМЕР ТЕКСТА"; color: #8e9daf; font-size: 10px; }
-                            HorizontalLayout {
-                                height: 48px; spacing: 8px;
-                                GlassPill { width: 64px; marker: root.glass-marker; fill-color: #1c1c1f; label: "A−"; label-size: 16px; clicked => { root.status = "Размер текста: компактный (демо)"; } }
-                                Rectangle { horizontal-stretch: 1; border-radius: 14px; background: #1a1a1d; border-width: 1px; border-color: Palette.divider; Text { text: "Стандартный"; color: #d8e1eb; horizontal-alignment: center; vertical-alignment: center; } }
-                                GlassPill { width: 64px; marker: root.glass-marker; fill-color: #1c1c1f; label: "A+"; label-size: 16px; clicked => { root.status = "Размер текста: увеличенный (демо)"; } }
-                            }
-                        }
+                        if (root.shown-section == 0): AppearanceSettings {}
                         if (root.shown-section == 1): VerticalLayout {
                             spacing: 10px;
                             Text { text: "Группируйте переписки по собственным правилам."; color: #a7b3c2; font-size: 13px; wrap: word-wrap; }
@@ -661,7 +733,7 @@ export component MainWindow inherits Window {
         }
 
         // Keep a single editor instance across width changes.
-        if (root.active-tab == 3 || ((root.compact || root.editing-profile) && root.active-tab == 2 && !root.detail-open)): ProfilePage {
+        if (root.active-tab == 3 || (root.active-tab == 2 && !root.detail-open)): ProfilePage {
             x: root.compact ? 0px : root.master-width;
             y: 0px;
             width: parent.width - self.x;
@@ -669,7 +741,8 @@ export component MainWindow inherits Window {
             bottom-inset: root.compact && root.show-toolbar ? root.list-inset : 0px;
             saved => { root.open-chat(-1, "Избранное", ""); }
             engine-label: root.engine-label;
-            overview: root.active-tab == 2;
+            overview: root.compact && root.active-tab == 2;
+            show-back: root.active-tab == 3;
             back => { root.select-tab(root.profile-origin); }
             account <=> root.account;
             initials: root.profile-initials;

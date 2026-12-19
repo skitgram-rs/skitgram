@@ -7,6 +7,7 @@ pub(super) struct Meta {
     pub online: bool,
     pub typing: String,
     pub latest: String,
+    pub(super) dialog_media_preview: Option<DialogMediaPreview>,
     pub outgoing: bool,
     pub photo: i64,
     pub author_id: i64,
@@ -280,18 +281,6 @@ pub(super) fn avatar(path: &str, kind: i32) -> Option<Vec<u8>> {
     }
     Some(img.into_raw())
 }
-pub(super) fn privacy_label(v: &Value) -> &'static str {
-    let Some(rules) = v["rules"].as_array() else {
-        return "—";
-    };
-    match rules.as_slice() {
-        [] => "Никто",
-        [r] if r["@type"] == "userPrivacySettingRuleAllowAll" => "Все",
-        [r] if r["@type"] == "userPrivacySettingRuleAllowContacts" => "Контакты",
-        [r] if r["@type"] == "userPrivacySettingRuleRestrictAll" => "Никто",
-        _ => "Особые правила",
-    }
-}
 fn position(m: &mut Meta, v: &Value) {
     if v["list"]["@type"] == "chatListMain" {
         m.pinned = v["is_pinned"] == true
@@ -330,6 +319,7 @@ impl Inbox {
             }
         }
         if let Some(last) = c.get("last_message") {
+            m.dialog_media_preview = dialog_media_preview(last);
             m.latest = if !playback::allowed(last) {
                 String::new()
             } else {
@@ -361,6 +351,9 @@ impl Inbox {
             } else {
                 0
             };
+        } else if full {
+            // A full chat snapshot without a last message replaces the old preview.
+            m.dialog_media_preview = None;
         }
         for pos in c["positions"].as_array().into_iter().flatten() {
             position(m, pos)
@@ -412,15 +405,25 @@ impl Inbox {
                 if !message.outgoing || text.trim().is_empty() || text.chars().count() > 4096 {
                     return None;
                 }
+                if !message.caption.is_empty() {
+                    return Some(json!({"@type":"editMessageCaption","chat_id":chat,"message_id":id,"@extra":"manage",
+                        "caption":{"@type":"formattedText","text":text,"entities":[]}}));
+                }
                 json!({"@type":"editMessageText","chat_id":chat,"message_id":id,"@extra":"manage",
                     "input_message_content":{"@type":"inputMessageText","text":{"@type":"formattedText","text":text,"entities":[]}}})
             }
-            super::MessageOp::React(emoji) => {
-                if emoji.is_empty() || emoji.chars().count() > 8 {
+            super::MessageOp::React(emoji, remove, token) => {
+                if emoji.is_empty() || emoji.chars().count() > 16 {
                     return None;
                 }
-                json!({"@type":"addMessageReaction","chat_id":chat,"message_id":id,"@extra":"manage",
-                    "reaction_type":{"@type":"reactionTypeEmoji","emoji":emoji},"is_big":false,"update_recent_reactions":true})
+                let mut q = json!({"@type": if *remove {"removeMessageReaction"} else {"addMessageReaction"},
+                    "chat_id":chat,"message_id":id,"@extra":{"reaction":id,"open":self.generation,"tap":token},
+                    "reaction_type":{"@type":"reactionTypeEmoji","emoji":emoji}});
+                if !remove {
+                    q["is_big"] = json!(false);
+                    q["update_recent_reactions"] = json!(true);
+                }
+                q
             }
         })
     }
@@ -521,6 +524,39 @@ mod tests {
         json!({"chat_id":-1001234567890i64,"id":id,"content":{"@type":"messageText","text":{"text":"Привет"}}})
     }
     #[test]
+    fn reactions_flow_from_history_to_interaction_patches_and_retry() {
+        let mut i = opened();
+        let mut m = msg(9);
+        let info = |total, chosen| json!({"reactions":{"reactions":[{
+            "type":{"@type":"reactionTypeEmoji","emoji":"👍"},
+            "total_count":total,"is_chosen":chosen
+        }]}});
+        m["interaction_info"] = info(4, false);
+        i.upsert(&m);
+        let initial = i.patch(1);
+        assert_eq!(initial.changes[0].reactions, vec![("👍".into(), 4, false)]);
+        let add = i.message_request(1, 9, &MessageOp::React("👍".into(), false, 1)).unwrap();
+        assert_eq!(add["@type"], "addMessageReaction");
+        assert_eq!(add["@extra"]["tap"], 1);
+        i.receive(&json!({
+            "@type":"updateMessageInteractionInfo", "chat_id":m["chat_id"],
+            "message_id":9, "interaction_info": info(5, true)
+        }));
+        assert_eq!(i.patch(1).changes[0].reactions, vec![("👍".into(), 5, true)]);
+        let remove = i.message_request(1, 9, &MessageOp::React("👍".into(), true, 2)).unwrap();
+        assert_eq!(remove["@type"], "removeMessageReaction");
+        assert_eq!(remove["@extra"]["tap"], 2);
+        assert!(i.patch(1).changes.is_empty());
+        i.history.retry_row(9);
+        assert_eq!(i.patch(1).changes[0].reactions, vec![("👍".into(), 5, true)]);
+        i.receive(&json!({
+            "@type":"updateMessageInteractionInfo", "chat_id":m["chat_id"],
+            "message_id":9, "interaction_info":null
+        }));
+        assert!(i.patch(1).changes[0].reactions.is_empty());
+    }
+
+    #[test]
     fn selection_is_scoped_and_sorted() {
         let mut i = opened();
         i.upsert(&msg(9));
@@ -534,6 +570,25 @@ mod tests {
         i.select(None);
         assert!(i.manage_request(1, vec![9], None).is_none());
     }
+    #[test]
+    fn editing_preserves_the_full_multiline_message_and_server_result() {
+        let mut inbox=opened();
+        let mut original=msg(19);
+        let mut text="🙂".repeat(3000);
+        text.push_str("\nтекст после переноса\n");
+        original["content"]["text"]["text"]=json!(text);
+        original["is_outgoing"]=json!(true);
+        inbox.upsert(&original);
+        assert_eq!(inbox.patch(1).changes[0].text,text);
+        let edited=format!("{text}ещё одна строка");
+        let q=inbox.message_request(1,19,&MessageOp::Edit(edited.clone())).unwrap();
+        assert_eq!(q["@type"],"editMessageText");
+        assert_eq!(q["input_message_content"]["text"]["text"],edited);
+        inbox.receive(&json!({"@type":"updateMessageContent","chat_id":original["chat_id"],
+            "message_id":19,"new_content":{"@type":"messageText","text":{"text":edited}}}));
+        assert_eq!(inbox.patch(1).changes[0].text,edited);
+    }
+
     #[test]
     fn send_is_bound_to_active_chat() {
         let mut i = opened();

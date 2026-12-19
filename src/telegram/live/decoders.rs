@@ -8,6 +8,8 @@ use std::sync::Arc;
 pub(super) enum Job {
     Original(playback::Ticket, String),
     Profile(i32, i64, String),
+    ShelfThumbnail(i32, u64, i64, String),
+    Sticker(i32, usize, String),
     Story(i64, PathBuf),
     Avatar(i64, i32, String),
     Preview(attachments::Task),
@@ -15,6 +17,8 @@ pub(super) enum Job {
 pub(super) enum Output {
     Original(playback::Ticket, String, Option<RgbaImage>),
     Profile(i32, i64, Option<RgbaImage>),
+    ShelfThumbnail(i32, u64, i64, Option<RgbaImage>),
+    Sticker(i32, usize, Option<RgbaImage>),
     Story(i64, Option<gallery::Prepared>),
     Avatar(i64, Option<Vec<u8>>),
     Preview(attachments::Task, Option<RgbaImage>),
@@ -26,11 +30,21 @@ impl Permit {
         Self(Arc::new(()))
     }
 }
+#[cfg(target_os = "android")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct ShelfFlight {
+    pub epoch: i32,
+    pub generation: u64,
+    pub id: i64,
+}
+
 pub(super) struct Lane {
     tx: SyncSender<Job>,
     rx: Receiver<Output>,
     outstanding: Arc<()>,
     busy: bool,
+    #[cfg(target_os = "android")]
+    shelf_flight: Option<ShelfFlight>,
     original: Option<Job>,
     story: Option<Job>,
 }
@@ -46,6 +60,19 @@ impl Lane {
                         Job::Original(ticket, path) => {
                             let image = original(&path);
                             Output::Original(ticket, path, image)
+                        }
+                        Job::Sticker(req,index,path) => {
+                            let pixels=gallery::decode(&path).map(|img|{
+                                if img.width().max(img.height())<=120 {img}
+                                else {
+                                    let max=img.width().max(img.height());
+                                    image::imageops::thumbnail(&img,(img.width()*120/max).max(1),(img.height()*120/max).max(1))
+                                }
+                            });
+                            Output::Sticker(req,index,pixels)
+                        }
+                        Job::ShelfThumbnail(epoch,generation,id,path) => {
+                            Output::ShelfThumbnail(epoch,generation,id,gallery::decode_shelf(&path))
                         }
                         Job::Profile(epoch, id, path) => {
                             Output::Profile(epoch, id, gallery::decode(&path))
@@ -70,6 +97,8 @@ impl Lane {
             rx,
             outstanding: Arc::new(()),
             busy: false,
+            #[cfg(target_os = "android")]
+            shelf_flight: None,
             original: None,
             story: None,
         }
@@ -104,12 +133,32 @@ impl Lane {
             .or_else(|| self.story.take())
             .or_else(next)
         {
+            #[cfg(target_os = "android")]
+            let shelf_flight = match &job {
+                Job::ShelfThumbnail(epoch, generation, id, _) => Some(ShelfFlight {
+                    epoch: *epoch, generation: *generation, id: *id,
+                }),
+                _ => None,
+            };
             self.busy = self.tx.try_send(job).is_ok();
+            #[cfg(target_os = "android")]
+            {
+                self.shelf_flight = if self.busy { shelf_flight } else { None };
+            }
         }
     }
+    #[cfg(target_os = "android")]
+    pub fn shelf_flight(&self) -> Option<ShelfFlight> {
+        self.shelf_flight
+    }
+
     pub fn poll(&mut self) -> Option<(Output, Permit)> {
         let result = self.rx.try_recv().ok()?;
         self.busy = false;
+        #[cfg(target_os = "android")]
+        {
+            self.shelf_flight = None;
+        }
         Some((result, Permit(self.outstanding.clone())))
     }
 }

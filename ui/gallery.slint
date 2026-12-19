@@ -1,20 +1,46 @@
 import { GlassMenu } from "glass-menu.slint";
+import { ProfileCopy } from "profile-copy.slint";
+import { PresenceSubtitleKind, PresenceSubtitleView, PresenceCopy } from "presence-copy.slint";
+import { ChatCopy } from "chat-copy.slint";
+import { CommonActions } from "common-action-strings.slint";
+import { HorizontalRailArea } from "horizontal-rail.slint";
+import { Recorder } from "conversation.slint";
 import { Avatar, ColoredTitle, ChatScroll } from "chats.slint";
-import { GlassSurface, BackButton, Palette, Metrics, Graphics, ContinuousFill, Segments } from "theme.slint";
+import { GlassSurface, BackButton, Palette, Metrics, Graphics, ContinuousFill, Preferences } from "theme.slint";
 
-export struct Tile { date:int, sender:string, portrait:image, key:string, sid:int, pic:image, title:string, albums:string, hidden:bool, video:bool }
+export struct Tile { date:int, sender:string, portrait:image, key:string, sid:int, pic:image, title:string, albums:string, hidden:bool, video:bool, message:string, chat:string, kind:int, ratio:int, exportable:bool, outgoing:bool }
 export struct Album { key:string, title:string }
 // One row of the files, music, voice, links or groups shelf of a profile.
-export struct Entry { key:string, title:string, detail:string, pic:image, pic-key:string, chat:string }
+export struct Entry { key:string, title:string, detail:string, pic:image, pic-key:string, chat:string, message:string, kind:int }
 // A profile shelf that has something in it: 0 Медиа, 1 Файлы, 2 Музыка,
 // 3 Голосовые, 4 Ссылки, 5 GIF, 6 Группы.
 export struct Shelf { kind:int, label:string, count:int }
+export enum VaultSearchState { idle, pending, empty, results, failed }
+// Gallery-local display only; never used as transport or request state.
+export enum GalleryNoticeKind { none, album-created, album-create-failed, notification-update-failed, search-failed,
+    archive-unavailable, saved-shelves-unavailable, posts-unavailable, gifts-unavailable, shelf-load-failed, playback-failed }
+
+global GalleryNoticeCopy {
+    public pure function caption(kind: GalleryNoticeKind) -> string {
+        if kind == GalleryNoticeKind.album-created { return @tr("profile.gallery.notice.album-created" => "Album created"); }
+        if kind == GalleryNoticeKind.album-create-failed { return @tr("profile.gallery.notice.album-create-failed" => "Couldn’t create the album"); }
+        if kind == GalleryNoticeKind.notification-update-failed { return @tr("profile.gallery.notice.notification-update-failed" => "Couldn’t update notifications"); }
+        if kind == GalleryNoticeKind.search-failed { return @tr("profile.gallery.notice.search-failed" => "Search failed"); }
+        if kind == GalleryNoticeKind.archive-unavailable { return @tr("profile.gallery.notice.archive-unavailable" => "Archive unavailable"); }
+        if kind == GalleryNoticeKind.saved-shelves-unavailable { return @tr("profile.gallery.notice.saved-shelves-unavailable" => "Couldn’t load sections from Saved Messages"); }
+        if kind == GalleryNoticeKind.posts-unavailable { return @tr("profile.gallery.notice.posts-unavailable" => "Posts unavailable"); }
+        if kind == GalleryNoticeKind.gifts-unavailable { return @tr("profile.gallery.notice.gifts-unavailable" => "Gifts unavailable"); }
+        if kind == GalleryNoticeKind.shelf-load-failed { return @tr("profile.gallery.notice.shelf-load-failed" => "Couldn’t load this section"); }
+        if kind == GalleryNoticeKind.playback-failed { return @tr("profile.gallery.notice.playback-failed" => "Couldn’t play media"); }
+        return "";
+    }
+}
 export global Vault {
     in-out property <int> epoch;
     in-out property <bool> has-user;
     in-out property <bool> has-full;
     callback share(image);
-    pure callback fade(image,bool,float) -> image;
+    callback playback(string);
     in-out property <bool> waiting-channel;
     in-out property <int> owner;
     in-out property <bool> posting;
@@ -29,19 +55,22 @@ export global Vault {
     in-out property <string> logo-key;
     in-out property <string> last-post;
     in-out property <string> post-time;
-    in-out property <string> members;
+    in-out property <PresenceSubtitleView> channel-presence;
     in-out property <bool> muted;
     in-out property <color> top;
     in-out property <color> bottom;
-    in-out property <string> status;
+    in-out property <PresenceSubtitleView> profile-presence;
     in-out property <string> handle;
     in-out property <string> phone;
     in-out property <string> bio;
     in-out property <string> birthday;
     in-out property <string> song;
     in-out property <string> channel;
+    // Search phase is display state, never inferred from a message or localized label.
+    in-out property <VaultSearchState> search-state: VaultSearchState.idle;
+    in-out property <int> search-serial;
     in-out property <string> results;
-    in-out property <string> error;
+    in-out property <GalleryNoticeKind> notice: GalleryNoticeKind.none;
     in-out property <string> badge-key;
     in-out property <image> badge;
     in-out property <[Tile]> photos;
@@ -53,6 +82,8 @@ export global Vault {
     in-out property <bool> more-photos;
     in-out property <bool> more-stories;
     in-out property <bool> more-gifts;
+    in-out property <int> gift-page;
+    in-out property <int> media-page;
     in-out property <bool> more-archive;
     // First page of each grid answered (or failed); placeholders until then.
     in-out property <bool> loaded-stories;
@@ -60,15 +91,20 @@ export global Vault {
     in-out property <bool> loaded-gifts;
     in-out property <[Shelf]> shelves;
     in-out property <[Tile]> media;
+    // Internal display data. An unmounted/inactive media grid never draws from it.
+    in-out property <[string]> media-pending-keys;
     in-out property <[Entry]> entries;
     in-out property <int> shelf: -1;
+    in-out property <int> shelf-generation;
     in-out property <bool> loaded-media;
     in-out property <bool> more-media;
     in-out property <bool> large;
     in-out property <int> panel;
     callback request(string,string);
+    callback search(string);
     pure callback toggle(string,int) -> string;
     pure callback marked(string,int) -> bool;
+    pure callback gift-order(int) -> [int];
     pure callback subset([Tile],string) -> [Tile];
 }
 component Button inherits GlassSurface {
@@ -84,6 +120,76 @@ component Button inherits GlassSurface {
     Text { text:root.label; color:white; font-size:16px; font-weight:600; vertical-alignment:center; horizontal-alignment:center; overflow:elide; }
     area := TouchArea { clicked => { root.tap(); } }
 }
+component ProfileTab inherits Rectangle {
+    in property <string> label;
+    in property <int> key;
+    in property <bool> selected;
+    in property <bool> gifts;
+    callback tap();
+    callback reveal();
+    callback wheel(length,length) -> bool;
+    callback begin(length);
+    callback slide(length);
+    callback end();
+    accessible-role: AccessibleRole.tab;
+    accessible-id: "profile-tab-" + root.key;
+    accessible-label: root.label;
+    accessible-item-selectable: true;
+    accessible-item-selected: root.selected;
+    accessible-action-default => { root.keyboard-tap(); }
+    forward-focus: keys;
+    function keyboard-tap() {
+        deferred-reveal.start();
+        if !root.selected { root.tap(); }
+    }
+    // Focus and assistive actions may reveal an off-screen tab. Do not
+    // observe the delegate's x/width during Flickable layout (that recurses),
+    // or move the strip when a pointer tap changes the selected tab.
+    keys := FocusScope {
+        focus-on-click:false;
+        changed has-focus => { if self.has-focus { deferred-reveal.start(); } }
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                if !event.repeat { root.keyboard-tap(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    deferred-reveal := Timer {
+        interval: 1ms; running: false;
+        triggered => { self.stop(); root.reveal(); }
+    }
+    property <int> count: root.gifts ? min(3,Vault.gifts.length) : 0;
+    property <length> icons: self.count>0 ? self.count * 18px + 4px : 0px;
+    min-width:title.preferred-width + root.icons + 24px;
+    preferred-width:self.min-width;
+    horizontal-stretch:1;
+    ContinuousFill {
+        fill:#131316; opacity:root.selected ? 1 : area.pressed ? 0.35 : 0;
+        animate opacity {duration:140ms;easing:ease-out;}
+    }
+    title := Text {
+        x:(parent.width - self.width - root.icons)/2; width:self.preferred-width;
+        text:root.label; color:white; font-size:15px; font-weight:600; vertical-alignment:center;
+    }
+    for j in root.count: Image {
+        x:title.x + title.width + 4px + j*18px;
+        width:18px; height:self.width; image-fit:contain; source:Vault.gifts[j].pic;
+    }
+    area := HorizontalRailArea {
+        item-x:root.x;
+        begin(x)=>{root.begin(x);}
+        slide(x)=>{root.slide(x);}
+        end=>{root.end();}
+        scroll-event(e) => { if root.wheel(e.delta-x,e.delta-y) { return accept; } return reject; }
+        tap => { if !root.selected { root.tap(); } }
+    }
+    if keys.has-focus: Rectangle {
+        border-width:1px; border-radius:12px; border-color:Palette.accent;
+    }
+}
+
 component Line inherits VerticalLayout {
     in property <string> label;
     in property <string> value;
@@ -98,62 +204,286 @@ component Line inherits VerticalLayout {
     Rectangle { height: 13px; }
 }
 // Profile grid of stories, gifts or archive. While the first page is on its
-// way it shows six softly pulsing placeholder tiles.
+// way it shows six static placeholder tiles, without scheduling animation frames.
+// Display-only helper: the Android bridge publishes at most seven positive
+// keys. Do not iterate or allocate a model on each animation frame.
+global ShelfSweepKeys {
+    pure function contains(keys: [string], key: string) -> bool {
+        return key != "" && key != "0"
+            && ((keys.length > 0 && key == keys[0]) || (keys.length > 1 && key == keys[1])
+                || (keys.length > 2 && key == keys[2]) || (keys.length > 3 && key == keys[3])
+                || (keys.length > 4 && key == keys[4]) || (keys.length > 5 && key == keys[5])
+                || (keys.length > 6 && key == keys[6]));
+    }
+}
+
+// One brief, faint sweep per uninterrupted pending episode. Nothing
+// requests animation ticks at rest, behind another layer, or during a gesture.
+component GalleryThumbSweep inherits Rectangle {
+    visible: false;
+    width: 0px; height: 0px;
+    in property <bool> allowed;
+    in property <int> shelf-revision;
+    in property <length> side;
+    in property <length> visible-top;
+    in property <length> visible-bottom;
+    in property <[Tile]> rows;
+    in property <[string]> pending;
+    property <duration> born: -1s;
+    property <bool> running;
+    property <bool> spent;
+    property <bool> empty: root.pending.length == 0;
+    property <int> target-row: -1;
+    property <int> first: max(0,floor(root.visible-top / max(1px, root.side + 8px)));
+    property <int> candidate: root.allowed && !root.spent && !root.empty ? root.leading() : -1;
+    property <bool> motion: root.running && root.allowed && !root.empty && root.eligible(root.target-row);
+    property <duration> phase-tick: root.motion ? animation-tick() : 0ms;
+    out property <int> active-row: root.motion ? root.target-row : -1;
+    out property <float> phase: root.motion ? clamp((root.phase-tick - root.born) / 400ms,0,1) : 1;
+
+    pure function pending-cell(i: int) -> bool {
+        return i >= 0 && i < root.rows.length && root.rows[i].pic.width == 0
+            && ShelfSweepKeys.contains(root.pending,root.rows[i].key);
+    }
+    pure function eligible(row: int) -> bool {
+        let start = row * (root.side + 8px);
+        let covered = min(start + root.side,root.visible-bottom) - max(start,root.visible-top);
+        return row >= 0 && root.side > 0px && covered >= min(12px,root.side)
+            && (root.pending-cell(row * 3) || root.pending-cell(row * 3 + 1) || root.pending-cell(row * 3 + 2));
+    }
+    pure function leading() -> int {
+        let row = root.first;
+        // A maximum of four visible rows and three checks per row; the
+        // existing overscan and other eligible tiles remain static.
+        return root.eligible(row) ? row : root.eligible(row + 1) ? row + 1
+            : root.eligible(row + 2) ? row + 2 : root.eligible(row + 3) ? row + 3 : -1;
+    }
+    function arm() {
+        let selected = root.candidate;
+        if selected < 0 || root.running || root.spent { return; }
+        let now = animation-tick();
+        if now - root.born < 700ms { return; }
+        root.born = now;
+        root.target-row = selected;
+        root.spent = true;
+        root.running = true;
+    }
+    init => { root.arm(); }
+    changed candidate => { root.arm(); }
+    changed empty => { if root.empty { root.running = false; root.spent = false; } }
+    changed shelf-revision => { root.running = false; root.spent = false; root.arm(); }
+    changed motion => { if !root.motion { root.running = false; } }
+    changed phase => { if root.motion && root.phase >= 1 { root.running = false; } }
+}
+
+struct GalleryTileWindowContext {
+    enabled:bool, epoch:int, generation:int, shelf:int, rows:int,
+    side:length, viewport:length, origin:length, loading:bool,
+}
 component TileGrid inherits Rectangle {
+    // The active mobile Media/GIF grid owns the only stored range. The
+    // other TileGrid callers keep the original lazy range and order paths.
+    in property <bool> retained-media-window;
+    in property <length> media-origin;
+    private property <bool> media-window-known;
+    private property <int> stored-first;
+    private property <int> stored-count;
+    private property <GalleryTileWindowContext> media-context:{
+        enabled:root.retained-media-window,epoch:Vault.epoch,generation:Vault.shelf-generation,
+        shelf:Vault.shelf,rows:root.rows.length,side:root.side,viewport:root.window-height,
+        origin:root.media-origin,loading:root.loading
+    };
+    private property <GalleryTileWindowContext> stored-context;
+    pure function same-media-context(a:GalleryTileWindowContext,b:GalleryTileWindowContext) -> bool {
+        return a.enabled==b.enabled && a.epoch==b.epoch && a.generation==b.generation
+            && a.shelf==b.shelf && a.rows==b.rows && a.side==b.side
+            && a.viewport==b.viewport && a.origin==b.origin && a.loading==b.loading;
+    }
+    private property <bool> retained:root.retained-media-window && root.media-window-known
+        && root.same-media-context(root.stored-context,root.media-context);
+    private property <int> effective-first:root.retained ? root.stored-first : root.first;
+    private property <int> effective-count:root.retained ? root.stored-count : root.end - root.first;
+    // Scroll calls this synchronously after position updates. Worker-driven
+    // geometry/context changes fall through to the original range until
+    // their changed callback can safely republish the two integer values.
+    public function refresh-media-window() {
+        if !root.retained-media-window {
+            if root.media-window-known { root.media-window-known=false; }
+            return;
+        }
+        let first = root.first;
+        let count = root.end - first;
+        if root.stored-first != first { root.stored-first=first; }
+        if root.stored-count != count { root.stored-count=count; }
+        if !root.same-media-context(root.stored-context,root.media-context) { root.stored-context=root.media-context; }
+        if !root.media-window-known { root.media-window-known=true; }
+    }
+    init=>{root.refresh-media-window();}
+    changed media-context=>{root.refresh-media-window();}
+    // Flickable can clamp its own viewport after a data/geometry change
+    // without calling moved. Observe only the integer range; never bind the
+    // retained repeater to this raw viewport dependency.
+    private property <{first:int,end:int}> desired-media-window:root.retained-media-window
+        ? {first:root.first,end:root.end} : {first:-1,end:-1};
+    changed desired-media-window=>{if root.retained-media-window {root.refresh-media-window();}}
     in property <[Tile]> rows;
     in property <length> side;
     in property <color> card;
     in property <bool> gift;
+    in property <[int]> order;
     in property <bool> loading;
+    in property <bool> neutral-media-thumbs;
+    in property <int> sweep-row: -1;
+    in property <float> sweep-phase;
+    in property <length> sweep-top;
+    in property <length> sweep-bottom;
+    in property <[string]> sweep-pending;
     callback open(int);
+    in property <length> window-top;
+    in property <length> window-height;
+    property <int> first: clamp((floor(root.window-top / max(1px, root.side + 8px)) - 1) * 3, 0, root.rows.length);
+    property <int> end: clamp((ceil((root.window-top + root.window-height) / max(1px, root.side + 8px)) + 1) * 3, root.first, root.rows.length);
     property <bool> waiting: root.loading && root.rows.length == 0;
-    property <float> pulse: root.waiting && root.visible ? 0.55 + 0.25 * sin(animation-tick() / 1ms * 0.3deg) : 1;
+    property <float> pulse: root.waiting ? 0.62 : 1;
     height: root.waiting ? 2 * (root.side + 8px) : ceil(root.rows.length/3)*(root.side + 8px);
     if root.waiting: Rectangle {
         for k in 6: Rectangle {
             width:root.side;height:root.side;x:mod(k,3)*(self.width + 8px);y:floor(k/3)*(self.height + 8px);
-            background:root.card;border-radius:14px;opacity:root.pulse;
+            ContinuousFill {radius:14px;fill:root.card;opacity:root.pulse;}
         }
     }
-    for tile[i] in root.rows: Rectangle {
-        width:root.side;height:root.side;x:mod(i,3)*(self.width + 8px);y:floor(i/3)*(self.height + 8px);
-        background:root.card;border-radius:14px;clip:true;border-width:1px;border-color:#ffffff14;
-        if tile.pic.width>0: Image {width:parent.width * (root.gift ? 0.83 : 1);height:self.width;source:tile.pic;image-fit:root.gift ? contain : cover;}
+    for index in root.effective-count: cell := Rectangle {
+        property <int> row-index: root.effective-first + index;
+        property <int> source-index: self.row-index < root.order.length ? root.order[self.row-index] : self.row-index;
+        property <Tile> tile: root.rows[self.source-index];
+        width:root.side;height:root.side;x:mod(self.row-index,3)*(self.width + 8px);y:floor(self.row-index/3)*(self.height + 8px);
+        border-radius:14px;clip:true;
+        // The live Media/GIF shelf writes a positive thumbnail ID or "0".
+        // No image is a paint state, not evidence that a download is pending.
+        property <bool> neutral-thumb: root.neutral-media-thumbs && self.tile.pic.width==0
+            && self.tile.key!="" && self.tile.key!="0";
+        ContinuousFill {radius:14px;fill:cell.neutral-thumb ? #303030 : root.card;}
+        if cell.neutral-thumb && floor(cell.row-index/3) == root.sweep-row
+            && ShelfSweepKeys.contains(root.sweep-pending,cell.tile.key): Rectangle {
+            x:0px;y:max(0px,root.sweep-top - cell.y);width:cell.width;
+            height:max(0px,min(cell.height,root.sweep-bottom - cell.y) - self.y);
+            clip:true;
+            // Under captions/badges; no input or geometry effects.
+            band := Rectangle {
+                x:root.sweep-phase * (parent.width + self.width) - self.width;
+                width:parent.width * 0.52;height:parent.height;
+                background:@linear-gradient(90deg,transparent 0%,#ffffff12 48%,transparent 100%);
+            }
+        }
+        if cell.tile.pic.width>0: Image {width:parent.width * (root.gift ? 0.83 : 1);height:self.width;source:cell.tile.pic;image-fit:root.gift ? contain : cover;}
         // A picture still on its way: a quiet tile instead of "…".
-        if tile.pic.width==0 && tile.title=="": Rectangle {background:@linear-gradient(135deg,#ffffff10 0%,#ffffff05 100%);}
-        if tile.pic.width==0 && tile.title!="": Text {text:tile.title;font-size:21px;color:white;overflow:elide;horizontal-alignment:center;vertical-alignment:center;}
-        if tile.portrait.width>0: Image { x:5px;y:5px;width:21px;height:21px;source:tile.portrait; }
-        if tile.video || tile.hidden: Text {y:parent.height - 21px;x:6px;text:tile.video ? "Видео" : "Скрыт";color:white;font-size:12px;}
-        TouchArea {clicked=>{root.open(i);}}
+        if cell.tile.pic.width==0 && cell.tile.title=="" && !cell.neutral-thumb: ContinuousFill {radius:14px;fill:#ffffff08;}
+        if cell.tile.pic.width==0 && cell.tile.title!="": Text {text:cell.tile.title;font-size:21px;color:white;overflow:elide;horizontal-alignment:center;vertical-alignment:center;}
+        if cell.tile.portrait.width>0: Image { x:5px;y:5px;width:21px;height:21px;source:cell.tile.portrait; }
+        if cell.tile.video || cell.tile.hidden: Text {y:parent.height - 21px;x:6px;text:cell.tile.video ? @tr("profile.gallery.badge.video" => "Video") : @tr("profile.gallery.badge.hidden" => "Hidden");color:white;font-size:12px;}
+        TouchArea {clicked=>{root.open(cell.source-index);}}
     }
 }
 
 // Rows of a list shelf. Until the first page comes it shows three softly
-// pulsing placeholder rows.
+// neutral placeholder rows.
+struct EntryWindowContext {
+    epoch: int,
+    generation: int,
+    row-count: int,
+    viewport-height: length,
+    layout-origin: length,
+    kind: int,
+    loading: bool,
+}
 component EntryList inherits Rectangle {
+    property <{first:int,end:int}> desired-window:{first:root.first,end:root.end};
+    private property <int> stored-first;
+    private property <int> stored-count;
+    in property <length> shelf-origin;
+    private property <bool> context-known;
+    private property <EntryWindowContext> context-now:{
+        epoch:Vault.epoch,generation:Vault.shelf-generation,row-count:Vault.entries.length,
+        viewport-height:root.window-height,layout-origin:root.shelf-origin,kind:root.kind,loading:root.loading
+    };
+    private property <EntryWindowContext> stored-context;
+    pure function same-context(a:EntryWindowContext,b:EntryWindowContext) -> bool {
+        return a.epoch==b.epoch && a.generation==b.generation && a.row-count==b.row-count
+            && a.viewport-height==b.viewport-height && a.layout-origin==b.layout-origin
+            && a.kind==b.kind && a.loading==b.loading;
+    }
+    private property <bool> context-current:root.context-known && root.same-context(root.context-now,root.stored-context);
+    private property <int> effective-first:root.context-current ? root.stored-first : root.first;
+    private property <int> effective-count:root.context-current ? root.stored-count : root.end - root.first;
+    function sync-window(){
+        let window=root.desired-window;
+        let count=window.end - window.first;
+        if root.stored-first != window.first { root.stored-first=window.first; }
+        if root.stored-count != count { root.stored-count=count; }
+        if !root.same-context(root.context-now,root.stored-context) { root.stored-context=root.context-now; }
+        if !root.context-known { root.context-known=true; }
+    }
+    init=>{root.sync-window();}
+    changed desired-window=>{root.sync-window();}
+    changed context-now=>{root.sync-window();}
     in property <int> kind;
     in property <color> card;
     in property <bool> loading;
     callback open(string);
+    in property <length> window-top;
+    in property <length> window-height;
+    property <int> first: clamp(floor(root.window-top / 64px) - 1, 0, Vault.entries.length);
+    property <int> end: clamp(ceil((root.window-top + root.window-height) / 64px) + 1, root.first, Vault.entries.length);
     property <bool> waiting: root.loading && Vault.entries.length == 0;
-    property <float> pulse: root.waiting && root.visible ? 0.55 + 0.25 * sin(animation-tick() / 1ms * 0.3deg) : 1;
+    property <float> pulse: root.waiting ? 0.62 : 1;
     property <image> glyph: root.kind == 1 ? @image-url("icons/folder.svg") : root.kind == 2 ? @image-url("icons/media-play.svg")
         : root.kind == 3 ? @image-url("icons/microphone.svg") : root.kind == 4 ? @image-url("icons/clip.svg") : @image-url("icons/people.svg");
     height: (root.waiting ? 3 : Vault.entries.length) * 64px;
     if root.height > 0px: ContinuousFill {fill:root.card;opacity:root.pulse;}
     if !root.waiting: Rectangle {
-        for e[i] in Vault.entries: Rectangle {
-            y:i * 64px;height:64px;
-            if i > 0: Rectangle {x:68px;y:0px;width:parent.width - 68px;height:max(1phx,0.65px);background:#ffffff1c;}
-            Rectangle {
+        for slot in root.effective-count: entry := Rectangle {
+            property <int> i: root.effective-first + slot;
+            property <Entry> e: Vault.entries[entry.i];
+            property <bool> audio: root.kind == 2 || root.kind == 3;
+            property <bool> can-play: entry.audio && entry.e.kind > 0 && entry.e.message != "";
+            property <string> playback-key: "shelf:" + Vault.epoch + ":" + Vault.shelf-generation + ":" + entry.e.message;
+            property <bool> playing: Recorder.playing == entry.playback-key;
+            property <bool> loading: Recorder.loading == entry.playback-key;
+            y:entry.i * 64px;height:64px;
+            if entry.i > 0: Rectangle {x:68px;y:0px;width:parent.width - 68px;height:max(1phx,0.65px);background:#ffffff1c;}
+            if !entry.audio: Rectangle {
                 x:14px;y:11px;width:42px;height:42px;border-radius:13px;clip:true;
-                background:@linear-gradient(150deg,#5a8dee,#3a5fc4);
-                if e.pic.width > 0: Image {width:parent.width;height:parent.height;source:e.pic;image-fit:cover;}
-                if e.pic.width == 0: Image {width:22px;height:22px;source:root.glyph;colorize:white;}
+                ContinuousFill {radius:13px;fill:#456dcc;}
+                if entry.e.pic.width > 0: Image {width:parent.width;height:parent.height;source:entry.e.pic;image-fit:cover;}
+                if entry.e.pic.width == 0: Image {width:22px;height:22px;source:root.glyph;colorize:white;}
             }
-            Text {x:68px;y:12px;width:parent.width - 82px;text:e.title;color:white;font-size:16px;font-weight:600;overflow:elide;}
-            Text {x:68px;y:35px;width:parent.width - 82px;text:e.detail;color:#ffffff99;font-size:13px;overflow:elide;}
-            if e.chat != "": TouchArea {clicked=>{root.open(e.chat);}}
+            if entry.audio: Rectangle {
+                x:14px;y:11px;width:42px;height:42px;border-radius:21px;clip:true;
+                background: entry.can-play ? (play-hit.pressed ? #628ce0 : #456dcc) : #ffffff20;
+                accessible-role:AccessibleRole.button;
+                accessible-label:entry.playing && !Recorder.note-paused ? @tr("profile.gallery.playback.pause" => "Pause") : @tr("profile.gallery.playback.play" => "Play");
+                accessible-action-default => { if entry.can-play { Vault.playback(entry.e.message); } }
+                if entry.e.kind == 3 && entry.playing && Recorder.note-image.width > 0: Image {
+                    width:parent.width;height:parent.height;source:Recorder.note-image;image-fit:cover;
+                }
+                if !entry.loading && (!entry.playing || Recorder.note-paused): Image {
+                    width:19px;height:19px;source:@image-url("icons/media-play.svg");colorize:white;
+                }
+                if entry.loading || (entry.playing && !Recorder.note-paused): Text {
+                    text:entry.loading ? "…" : "Ⅱ";font-size:19px;color:white;
+                    horizontal-alignment:center;vertical-alignment:center;
+                }
+                play-hit := TouchArea { enabled:entry.can-play; clicked=>{Vault.playback(entry.e.message);} }
+            }
+            Text {x:68px;y:12px;width:parent.width - 82px;text:entry.e.title;color:white;font-size:16px;font-weight:600;overflow:elide;}
+            Text {x:68px;y:35px;width:parent.width - 82px;text:entry.e.detail;color:#ffffff99;font-size:13px;overflow:elide;}
+            if entry.e.chat != "": TouchArea {
+                x:entry.audio ? 64px : 0px;width:max(0px,parent.width - self.x);height:parent.height;
+                clicked=>{
+                    if entry.e.message == "" {root.open(entry.e.chat);}
+                    else {Vault.request("source",Vault.shelf-generation + ":" + entry.e.message);}
+                }
+            }
         }
     }
 }
@@ -172,14 +502,19 @@ export component GalleryPage inherits Rectangle {
     in property <string> bio;
     callback post;
     callback edit;
+    in property <bool> show-back: true;
     callback back;
     callback call;
     property <bool> mine: owner == 0;
-    property <length> avatar-y: Metrics.mobile ? 27px : 24px;
-    property <length> avatar-size: Metrics.phone ? 122px : 130px;
-    property <length> action-size: clamp(content.width * 0.151,56px,64px);
-    property <color> profile-glass: Vault.premium ? (Graphics.liquid ? #18212b48 : #ffffff1a) : Palette.glass;
+    // Reserve room on both sides so the story control never sits on the photo.
+    property <length> avatar-room: root.width - 2 * (Metrics.edit-width + Metrics.action-height + 26px);
+    property <length> avatar-y: root.mine && root.avatar-room < 88px ? Metrics.action-height + 16px : Metrics.mobile ? 27px : 24px;
+    property <length> avatar-size: root.mine && root.avatar-room >= 88px ? min(root.avatar-room,Metrics.phone ? 122px : 130px) : Metrics.phone ? 122px : 130px;
+    property <length> action-size: clamp(content.width * 0.15,44px,64px);
+    property <color> profile-glass: Vault.themed ? (Graphics.liquid ? #18212b48 : #ffffff1a) : Palette.glass;
     property <int> tab;
+    property <string> posts-tab-label: @tr("profile.gallery.tab.posts" => "Posts");
+    property <string> gifts-tab-label: @tr("profile.gallery.tab.gifts" => "Gifts");
     property <int> index;
     property <bool> settled;
     Timer {interval:380ms;running:!root.settled;triggered=>{root.settled=true;}}
@@ -202,31 +537,68 @@ export component GalleryPage inherits Rectangle {
     property <bool> compact: scroll.viewport-y < -150px;
     property <bool> sticky: scroll.viewport-y + tabs.y + content.y <= root.top + 68px;
     property <color> card: Vault.premium && !Vault.themed ? #07142648 : Palette.group;
-    property <[Tile]> rows: tab >= 10 ? Vault.media : tab == 1 ? (reverse ? Vault.subset(Vault.gifts,"reverse") : Vault.gifts) : tab == 2 ? Vault.archive : album > 0 ? Vault.subset(Vault.stories,Vault.albums[album - 1].key) : Vault.stories;
+    property <[Tile]> rows: tab >= 10 ? Vault.media : tab == 1 ? Vault.gifts : tab == 2 ? Vault.archive : album > 0 ? Vault.subset(Vault.stories,Vault.albums[album - 1].key) : Vault.stories;
     property <length> side: (content.width - 16px)/3;
+    property <length> grid-window-top: -scroll.viewport-y - content.y - grid.y;
     property <bool> grid-shelf: root.tab == 10 || root.tab == 15;
+    property <length> thumb-row: root.grid-shelf ? max(1px, root.side + 8px) : 64px;
+    property <int> thumb-columns: root.grid-shelf ? 3 : 1;
+    property <length> thumb-step: max(1px,scroll.height/2);
+    property <int> thumb-first: floor(max(0px,floor(root.grid-window-top/root.thumb-step)*root.thumb-step)/root.thumb-row)*root.thumb-columns;
+    property <int> thumb-screen: max(1,ceil(scroll.height/root.thumb-row))*root.thumb-columns;
+    property <int> thumb-total: root.grid-shelf ? Vault.media.length : Vault.entries.length;
+    property <string> thumb-band: root.grid-shelf || root.tab==16
+        ? Vault.shelf-generation + ":" + root.thumb-first + ":" + root.thumb-screen + ":" + root.thumb-total : "";
+    changed thumb-band => { if root.thumb-band!="" { thumb-batch.start(); } }
+    thumb-batch := Timer {
+        interval:16ms; running:false;
+        triggered=>{self.stop();if root.thumb-band!="" {Vault.request("thumbs",root.thumb-band);}}
+    }
     property <bool> loading: root.tab>=10 ? !Vault.loaded-media : root.tab==1 ? !Vault.loaded-gifts : root.tab==2 ? !Vault.loaded-archive : !Vault.loaded-stories;
     // Load the next page by itself once less than two screens are left below,
     // so the whole list shows without a "Показать ещё" button.
     property <bool> has-more: root.tab>=10 ? Vault.more-media : root.tab==1 ? Vault.more-gifts : root.tab==2 ? Vault.more-archive : Vault.more-stories;
     property <length> below: content.preferred-height + scroll.viewport-y - scroll.height;
     property <string> more-key: root.has-more && root.below < 2 * scroll.height
-        ? root.tab + ":" + (root.tab>=10 ? Vault.media.length + Vault.entries.length : root.tab==1 ? Vault.gifts.length : root.tab==2 ? Vault.archive.length : Vault.stories.length) : "";
+        ? root.tab + ":" + (root.tab>=10 ? Vault.media-page : root.tab==1 ? Vault.gift-page : root.tab==2 ? Vault.archive.length : Vault.stories.length) : "";
     changed more-key => { if root.more-key != "" { Vault.request("more",root.tab>=10 ? "m:" + (root.tab - 10) : root.tab==1 ? "gifts" : root.tab==2 ? "archive" : "stories"); } }
-    property <string> count: Vault.gift-count + (mod(Vault.gift-count,100) >= 11 && mod(Vault.gift-count,100) <= 14 ? " подарков" : mod(Vault.gift-count,10)==1 ? " подарок" : mod(Vault.gift-count,10)>=2 && mod(Vault.gift-count,10)<=4 ? " подарка" : " подарков");
-    property <string> status: root.subtitle != "" ? root.subtitle : Vault.status=="" ? "…" : Vault.status;
+    property <int> active-shelf: Vault.shelf;
+    changed active-shelf => {
+        if root.active-shelf < 0 && root.tab >= 10 {Vault.request("leave-media","");root.tab=0;}
+    }
+    property <string> count: @tr("profile.gallery.gifts.count" => "{n} gift" | "{n} gifts" % Vault.gift-count);
+    property <string> status: root.subtitle != "" ? root.subtitle
+        : Vault.profile-presence.kind == PresenceSubtitleKind.private-user ? PresenceCopy.caption(Vault.profile-presence, "") : "…";
     init => { Vault.owner=root.owner; Vault.request("open",""); }
     function close() { if Vault.panel!=0 { Vault.panel=0; } else if Vault.large { Vault.large=false; } else { root.back(); } }
     function move(step:int) { if step>0 && root.index>=Vault.photos.length - 3 && Vault.more-photos {Vault.request("more","photos");}root.index=clamp(root.index + step,0,max(0,Vault.photos.length - 1)); }
+    // Keep Shelf.kind and its ID stable; only the visible/a11y label is localized.
+    pure function shelf-caption(kind: int, fallback: string) -> string {
+        if kind == 0 { return @tr("profile.gallery.tab.media" => "Media"); }
+        if kind == 1 { return @tr("profile.gallery.tab.files" => "Files"); }
+        if kind == 2 { return @tr("profile.gallery.tab.music" => "Music"); }
+        if kind == 3 { return @tr("profile.gallery.tab.voice-video" => "Voice & video notes"); }
+        if kind == 4 { return @tr("profile.gallery.tab.links" => "Links"); }
+        if kind == 5 { return @tr("profile.gallery.tab.gifs" => "GIFs"); }
+        if kind == 6 { return @tr("profile.gallery.tab.groups" => "Groups"); }
+        return fallback;
+    }
     function choose(i:int) {
-        if i==2 && Vault.archive.length==0 { Vault.request("archive",""); }
+        if i==2 && !Vault.loaded-archive { Vault.request("archive",""); }
         if i>=10 && i!=root.tab {
             // A new shelf starts empty; a late page of the old one is dropped.
             Vault.media=[];Vault.entries=[];Vault.loaded-media=false;Vault.more-media=false;
-            Vault.shelf=i - 10;Vault.request("media",i - 10);
+            if Metrics.mobile { Vault.media-pending-keys=[]; }
+            Vault.shelf=i - 10;
+            Vault.shelf-generation += 1;
+            Vault.request("media",Vault.shelf + ":" + Vault.shelf-generation);
         }
-        root.tab=i; Vault.error="";
-        if root.sticky { scroll.viewport-y=root.top + 68px - tabs.y - content.y; }
+        if i<10 && Vault.shelf>=0 { Vault.request("leave-media",""); Vault.shelf=-1; }
+        root.tab=i; Vault.notice=GalleryNoticeKind.none;
+        if root.sticky {
+            scroll.viewport-y=root.top + 68px - tabs.y - content.y;
+            if Metrics.mobile && root.grid-shelf { media-grid.refresh-media-window(); }
+        }
     }
     background: Vault.premium && !Vault.themed ? @linear-gradient(165deg,Vault.top,Vault.bottom) : Palette.canvas;
     clip:true;
@@ -251,12 +623,17 @@ export component GalleryPage inherits Rectangle {
         }
     }
     stretch := SwipeGestureHandler {
-        enabled:Metrics.mobile && ((root.first-photo.width>0 && scroll.viewport-y>=-1px) || self.swiping);
+        // Native body touches cannot activate the photo affordance. Avoid
+        // delaying them in the outer handler before the list sees the press.
+        enabled:Metrics.mobile && (self.swiping || (root.first-photo.width>0 && scroll.viewport-y>=-1px
+            && (root.tab<10 || Vault.large || !Metrics.touching
+                || Metrics.touch-start-y - self.absolute-position.y<=root.top + 202px)));
         handle-swipe-down:!Vault.large && (self.pressed-position.y<=root.top + 200px || self.swiping);
         handle-swipe-up:Vault.large;
         swiped=>{if abs(self.current-position.y - self.pressed-position.y)>44px {Vault.large=self.current-position.y>self.pressed-position.y;}}
     scroll := ChatScroll {
         width:100%; height:100%; viewport-width:self.width; viewport-height:content.preferred-height;
+        moved=>{if Metrics.mobile && root.grid-shelf { media-grid.refresh-media-window(); }}
         content := VerticalLayout {
             y:0px; x:(parent.width - self.width)/2; width:min(parent.width - 32px,510px); height:self.preferred-height;
             padding-top:root.top;padding-bottom:42px + root.bottom; spacing:16px;
@@ -271,8 +648,12 @@ export component GalleryPage inherits Rectangle {
                         Avatar { width:100%;height:100%;uid:root.owner;photo:root.photo;initials:root.initials; }
                     }
                     if root.expansion>0: Rectangle {
-                        Image {width:100%;height:100%;source:Vault.fade(root.first-photo,root.width>544px,round(root.expansion*36)/36);image-fit:cover;}
-                        Rectangle {opacity:root.expansion;background:@linear-gradient(180deg,#0002 0%,transparent 42%,#0004 69%,transparent 100%);}
+                        // Animate clip and gradient uniforms, not a new RGBA texture on every frame.
+                        clip:true;border-radius:(1 - root.expansion)*self.width/2;
+                        property <color> edge: Vault.themed || Vault.premium ? Vault.top : Palette.canvas;
+                        Image {width:100%;height:100%;source:root.first-photo;image-fit:cover;}
+                        Rectangle {opacity:root.expansion;background:@linear-gradient(180deg,#0002 0%,transparent 42%,#0004 69%,parent.edge 100%);}
+                        if root.width>544px: Rectangle {opacity:root.expansion;background:@linear-gradient(90deg,parent.edge 0%,transparent 16%,transparent 84%,parent.edge 100%);}
                     }
                     TouchArea {
                         clicked=>{root.view();}
@@ -297,14 +678,25 @@ export component GalleryPage inherits Rectangle {
                     music := Text { x:32px;width:parent.width - 44px;text:Vault.song;color:white;horizontal-alignment:center;vertical-alignment:center;overflow:elide;font-size:14px; }
                 }
             }
-            // Spread the four actions across the profile while keeping labels centred.
+            // Equal columns keep the iOS spacing on narrow screens and wide popups.
             if !root.mine: HorizontalLayout {
                 height:root.action-size + 42px;spacing:0px;alignment:center;
-                for name[i] in ["Звонок",Vault.muted || Vault.silent ? "Без звука" : "Звук","Поиск","Ещё"]: Rectangle {
-                    width:min(content.width / 4,root.action-size + 40px);
+                for name[i] in [
+                    @tr("profile.gallery.action.call" => "Call"),
+                    Vault.muted || Vault.silent ? @tr("profile.gallery.action.sound-off" => "Sound off") : @tr("profile.gallery.action.sound" => "Sound"),
+                    @tr("profile.gallery.action.search" => "Search"),
+                    @tr("profile.gallery.action.more" => "More")
+                ]: Rectangle {
+                    width:max(root.action-size + 4px,min(content.width / 4 - 4px,108px));
                     Button {x:(parent.width - self.width)/2;y:0px;width:root.action-size;height:self.width;tint:root.profile-glass;icon-size:26px;
                         icon:i==0 ? @image-url("icons/phone.svg") : i==1 ? @image-url("icons/bell.svg") : i==2 ? @image-url("icons/search.svg") : @image-url("icons/more.svg");
-                        tap=>{ if i==0 {root.call();}else if i==1 {Vault.panel=7;}else if i==2 {root.draft="";Vault.results="";Vault.panel=2;}else{Vault.panel=3;} }
+                        tap=>{ if i==0 {root.call();}else if i==2 {
+                            root.draft="";Vault.results="";Vault.search-state=VaultSearchState.idle;
+                            if Vault.notice==GalleryNoticeKind.search-failed { Vault.notice=GalleryNoticeKind.none; }
+                            Vault.panel=2;
+                        }
+                            else {root.open-profile-popup(i==1 ? 7 : 3,self.absolute-position.x,self.absolute-position.y,self.width);}
+                        }
                     }
                     Text {y:root.action-size + 6px;width:parent.width;text:name;color:white;font-size:12px;font-weight:500;horizontal-alignment:center;overflow:elide;}
                 }
@@ -313,8 +705,9 @@ export component GalleryPage inherits Rectangle {
                 spacing:7px;
                 HorizontalLayout {
                     padding-left:14px;padding-right:14px;
-                    Text {text:"КАНАЛ";font-size:13px;font-weight:600;color:white;}
-                    Text {text:Vault.members;font-size:13px;color:white;horizontal-alignment:right;}
+                    Text {text:@tr("profile.gallery.channel.caption" => "CHANNEL");font-size:13px;font-weight:600;color:white;}
+                    Text {text:Vault.channel-presence.has-members ? PresenceCopy.caption(Vault.channel-presence, "") : "";
+                        font-size:13px;color:white;horizontal-alignment:right;}
                 }
                 Rectangle {height:Metrics.phone ? 88px : 94px;
                     ContinuousFill {fill:root.card;}
@@ -339,97 +732,160 @@ export component GalleryPage inherits Rectangle {
                 }
             }
             tabs := Rectangle {height:48px;}
-            // Shelves with something in them, four to a row; empty ones get no tab.
-            if Vault.shelves.length > 0: Rectangle {
-                property <int> columns: min(4,Vault.shelves.length);
-                property <length> chip: (self.width - (self.columns - 1) * 6px) / self.columns;
-                height:ceil(Vault.shelves.length / 4) * 40px - 6px;
-                for shelf[i] in Vault.shelves: GlassSurface {
-                    matte:true;x:mod(i,4) * (parent.chip + 6px);y:floor(i / 4) * 40px;width:parent.chip;height:34px;
-                    engaged:chip-area.pressed;
-                    // The open shelf reads as a lit chip, like the selected segment.
-                    Rectangle {
-                        border-radius:self.height / 2;border-width:1px;border-color:#ffffff30;
-                        background:#ffffff26;opacity:root.tab == 10 + shelf.kind ? 1 : 0;
-                        animate opacity {duration:150ms;}
-                    }
-                    HorizontalLayout {
-                        alignment:center;spacing:5px;padding-left:8px;padding-right:8px;
-                        Text {text:shelf.label;color:white;font-size:14px;font-weight:600;vertical-alignment:center;overflow:elide;}
-                        Text {text:shelf.count;color:#ffffff88;font-size:12px;vertical-alignment:center;}
-                    }
-                    chip-area := TouchArea {clicked=>{root.choose(10 + shelf.kind);}}
-                }
-            }
             if root.tab==0: HorizontalLayout {
                 height:36px;spacing:6px;
-                Button {matte:true;height:35px;width:root.mine ? (content.width - 6px)/2 : content.width;label:root.album==0 ? "Все истории" : Vault.albums[root.album - 1].title;
+                Button {matte:true;height:35px;width:root.mine ? (content.width - 6px)/2 : content.width;label:root.album==0 ? @tr("profile.gallery.album.all-stories" => "All stories") : Vault.albums[root.album - 1].title;
                     tap=>{root.album=mod(root.album + 1,Vault.albums.length + 1);}
                 }
-                if root.mine: Button {matte:true;height:35px;width:(content.width - 6px)/2;label:"+ Альбом";tap=>{root.selected="";root.draft="";if Vault.archive.length==0 {Vault.request("archive","");}Vault.panel=4;}}
+                if root.mine: Button {matte:true;height:35px;width:(content.width - 6px)/2;label:@tr("profile.gallery.album.new" => "+ Album");tap=>{root.selected="";root.draft="";if !Vault.loaded-archive {Vault.request("archive","");}Vault.panel=4;}}
             }
-            if Vault.error!="": Text {text:Vault.error;color:#ffad86;horizontal-alignment:center;wrap:word-wrap;}
+            if Vault.notice!=GalleryNoticeKind.none: Text {text:GalleryNoticeCopy.caption(Vault.notice);color:#ffad86;horizontal-alignment:center;wrap:word-wrap;}
             // One grid per tab stays alive: switching tabs only flips which
             // is drawn, so no tile or picture is rebuilt on the switch.
             grid := Rectangle {
                 height:root.tab>=10 ? (root.grid-shelf ? media-grid.height : entry-list.height) : root.tab==1 ? gift-grid.height : root.tab==2 ? archive-grid.height : story-grid.height;
                 story-grid := TileGrid {
                     visible:root.tab==0;rows:root.album > 0 ? Vault.subset(Vault.stories,Vault.albums[root.album - 1].key) : Vault.stories;
+                    window-top:root.grid-window-top;window-height:scroll.height;
                     side:root.side;card:root.card;loading:!Vault.loaded-stories;
                     open(i)=>{root.viewing=i;Vault.panel=1;}
                 }
                 gift-grid := TileGrid {
-                    visible:root.tab==1;rows:root.reverse ? Vault.subset(Vault.gifts,"reverse") : Vault.gifts;gift:true;
+                    visible:root.tab==1;rows:Vault.gifts;gift:true;
+                    // Date order changes on page arrival, not when thumbnail pixels change.
+                    order:root.reverse ? Vault.gift-order(Vault.gift-page) : [];
+                    window-top:root.grid-window-top;window-height:scroll.height;
                     side:root.side;card:root.card;loading:!Vault.loaded-gifts;
                     open(i)=>{root.viewing=i;Vault.panel=1;}
                 }
                 archive-grid := TileGrid {
                     visible:root.tab==2;rows:Vault.archive;
+                    window-top:root.grid-window-top;window-height:scroll.height;
                     side:root.side;card:root.card;loading:!Vault.loaded-archive;
                     open(i)=>{root.viewing=i;Vault.panel=1;}
                 }
+                sweep := GalleryThumbSweep {
+                    allowed:Metrics.mobile && root.grid-shelf && Vault.shelf == root.tab - 10
+                        && Vault.loaded-media && root.reveal >= 1 && Vault.panel == 0 && root.popup-panel == 0
+                        && root.viewer == 0 && root.expansion == 0
+                        && !Vault.large && !Recorder.showing && !Recorder.busy && !Preferences.reduce-navigation
+                        && !Metrics.touching && !scroll.coasting && !stretch.swiping;
+                    shelf-revision:Vault.shelf-generation;
+                    side:root.side;rows:Vault.media;pending:Vault.media-pending-keys;
+                    visible-top:max(0px,root.grid-window-top + max(root.top + 68px,tabs.y + content.y + scroll.viewport-y) + 46px);
+                    visible-bottom:max(0px,root.grid-window-top + scroll.height - root.bottom);
+                }
                 media-grid := TileGrid {
                     visible:root.tab>=10 && root.grid-shelf;rows:Vault.media;
+                    retained-media-window:Metrics.mobile && self.visible && Vault.shelf == root.tab - 10;
+                    media-origin:content.y + grid.y;
+                    window-top:root.grid-window-top;window-height:scroll.height;
                     side:root.side;card:root.card;loading:!Vault.loaded-media;
-                    open(i)=>{root.viewing=i;Vault.panel=1;}
+                    neutral-media-thumbs:Metrics.mobile && Vault.loaded-media && self.visible;
+                    sweep-row:sweep.active-row;sweep-phase:sweep.phase;
+                    sweep-top:sweep.visible-top;sweep-bottom:sweep.visible-bottom;
+                    sweep-pending:Vault.media-pending-keys;
+                    open(i)=>{if Vault.media[i].kind > 0 { Vault.playback(Vault.media[i].message); }}
                 }
                 entry-list := EntryList {
                     visible:root.tab>=10 && !root.grid-shelf;kind:root.tab - 10;
+                    window-top:root.grid-window-top;window-height:scroll.height;
+                    shelf-origin:content.y + grid.y;
                     card:root.card;loading:!Vault.loaded-media;
                     open(chat)=>{Vault.request("chat",chat);}
                 }
             }
-            if root.tab<10 && root.rows.length==0 && !root.loading: Text {text:root.tab==1 ? "Нет подарков" : "Нет историй";color:#ffffffaa;horizontal-alignment:center;height:56px;}
-            if root.tab==1 && root.rows.length>0: Text {text:"Нажмите на подарок, чтобы рассмотреть его поближе.";color:#ffffffaa;wrap:word-wrap;horizontal-alignment:center;font-size:14px;}
+            if root.tab<10 && root.rows.length==0 && !root.loading: Text {text:root.tab==1 ? @tr("profile.gallery.empty.gifts" => "No gifts") : @tr("profile.gallery.empty.stories" => "No stories");color:#ffffffaa;horizontal-alignment:center;height:56px;}
+            if root.tab>=10 && Vault.loaded-media && !Vault.more-media && Vault.notice==GalleryNoticeKind.none && Vault.media.length==0 && Vault.entries.length==0: Text {
+                text:@tr("profile.gallery.empty.media" => "Nothing here yet");color:Palette.secondary;horizontal-alignment:center;height:56px;
+            }
+            if root.tab==1 && root.rows.length>0: Text {text:@tr("profile.gallery.gifts.inspect-hint" => "Select a gift to take a closer look.");color:#ffffffaa;wrap:word-wrap;horizontal-alignment:center;font-size:14px;}
         }
-        // Keep the sticky selector inside the Flickable so the profile owns
-        // vertical drags that start on a label, including at the pinned edge.
         if root.compact: Rectangle {
             y:-scroll.viewport-y;height:root.top + (root.sticky ? 148px : 98px);
             background:@linear-gradient(180deg,#000a,#0006 52%,transparent);
         }
-        Segments {
+    }
+    }
+        // Keep the rail out of both vertical handlers. Slint selects a
+        // Flickable before delivering a y-dominant move to its descendants.
+        // This sibling receives the initial press and keeps the finger grab,
+        // even at a horizontal edge; the painted position is unchanged.
+        GlassSurface {
             matte:true;
-            y:max(root.top + 68px - scroll.viewport-y,tabs.y + content.y);
+            y:max(root.top + 68px,tabs.y + content.y + scroll.viewport-y);
             x:content.x;width:content.width;height:46px;
-            first-share:root.mine ? 0.35 : 0.43;
-            last-share:root.mine ? 0.22 : 0;
-            selected:root.tab < 3 ? root.tab : -1;
-            choose(i)=>{ root.choose(i); }
-            for name[i] in ["Публикации","Подарки","Архив"]: Rectangle {
-                visible:root.mine || i<2;x:3px + (i==0 ? 0px : i==1 ? parent.first : parent.first + parent.second);
-                width:i==0 ? parent.first : i==1 ? parent.second : parent.third;
-                property <length> icon:clamp(self.width*0.115,11px,20px);
-                property <length> extra:i==1 ? min(3,Vault.gifts.length)*self.icon + 2px : 0px;
-                label:=Text { x:(parent.width - self.width - parent.extra)/2;width:min(parent.width - parent.extra,self.preferred-width);text:name;font-size:clamp(content.width/(root.mine ? 25 : 21),11px,16px);font-weight:600;color:white;vertical-alignment:center;overflow:elide;}
-                if i==1: Rectangle {
-                    x:label.x + label.width + 2px;width:parent.extra;property <length> thumb:parent.icon;
-                    for j in 3: Image { x:j*parent.thumb;width:parent.thumb;height:self.width;source:j<Vault.gifts.length ? Vault.gifts[j].pic : @image-url("icons/more.svg");visible:j<Vault.gifts.length;image-fit:contain; }
+            shelf-strip := Flickable {
+                x:3px;y:3px;width:parent.width - 6px;height:parent.height - 6px;
+                viewport-height:self.height;viewport-width:max(self.width,strip.preferred-width);
+                interactive:false; // Our touch-only items capture the x axis.
+                property <bool> holding;
+                property <length> press-viewport;
+                property <length> press-screen;
+                function begin(x:length) {
+                    self.holding=true;
+                    self.press-viewport=self.viewport-x;
+                    self.press-screen=x + self.viewport-x;
+                }
+                function slide(x:length) {
+                    if self.holding {
+                        self.viewport-x=self.bounded(self.press-viewport + (x + self.viewport-x - self.press-screen));
+                    }
+                }
+                accessible-role: AccessibleRole.tab-list;
+                accessible-id: "profile-shelves";
+                function bounded(x:length) -> length {
+                    return clamp(x,min(0px,self.width - self.viewport-width),0px);
+                }
+                function reveal(left:length,w:length) {
+                    if left + self.viewport-x < 0px || w >= self.width {
+                        self.viewport-x=self.bounded(-left);
+                    } else if left + w + self.viewport-x > self.width {
+                        self.viewport-x=self.bounded(self.width - left - w);
+                    }
+                }
+                function wheel(dx:length,dy:length) -> bool {
+                    if Metrics.mobile { return false; }
+                    let next=self.bounded(self.viewport-x + (dx != 0px ? dx : dy));
+                    if next == self.viewport-x {
+                        // At a horizontal edge the vertical wheel still
+                        // belongs to the surrounding profile.
+                        return scroll.wheel(dy);
+                    }
+                    self.viewport-x=next;
+                    return true;
+                }
+                // Handle the one-pixel gaps between the tab hit areas too.
+                HorizontalRailArea {
+                    width:shelf-strip.viewport-width;height:shelf-strip.height;
+                    begin(x)=>{shelf-strip.begin(x);}
+                    slide(x)=>{shelf-strip.slide(x);}
+                    end=>{shelf-strip.holding=false;}
+                    scroll-event(e) => { if shelf-strip.wheel(e.delta-x,e.delta-y) { return accept; } return reject; }
+                }
+                strip := HorizontalLayout {
+                    width:shelf-strip.viewport-width;height:shelf-strip.height;spacing:1px;
+                    for name[i] in (root.mine ? [root.posts-tab-label, root.gifts-tab-label, @tr("profile.gallery.tab.archive" => "Archive")] : [root.posts-tab-label, root.gifts-tab-label]): ProfileTab {
+                        label:name; key:i; selected:root.tab==i; gifts:i==1;
+                        reveal=>{shelf-strip.reveal(self.x,self.width);}
+                        wheel(dx,dy)=>{return shelf-strip.wheel(dx,dy);}
+                        begin(x)=>{shelf-strip.begin(x);}
+                        slide(x)=>{shelf-strip.slide(x);}
+                        end=>{shelf-strip.holding=false;}
+                        tap=>{root.choose(i);}
+                    }
+                    for shelf in Vault.shelves: ProfileTab {
+                        label:root.shelf-caption(shelf.kind, shelf.label); key:10 + shelf.kind; selected:root.tab==10 + shelf.kind;
+                        reveal=>{shelf-strip.reveal(self.x,self.width);}
+                        wheel(dx,dy)=>{return shelf-strip.wheel(dx,dy);}
+                        begin(x)=>{shelf-strip.begin(x);}
+                        slide(x)=>{shelf-strip.slide(x);}
+                        end=>{shelf-strip.holding=false;}
+                        tap=>{root.choose(10 + shelf.kind);}
+                    }
                 }
             }
         }
-    }
-    }
     if root.reveal<1: Rectangle {background:Palette.canvas;opacity:1 - root.reveal;TouchArea {}}
     if root.compact: GlassSurface {y:root.top + 10px;width:min(240px,parent.width - 152px);height:Metrics.action-height;
         VerticalLayout { alignment:center;
@@ -437,54 +893,116 @@ export component GalleryPage inherits Rectangle {
             Text {text:root.tab==1 ? root.count : root.status;color:#ffffffbb;font-size:13px;horizontal-alignment:center;overflow:elide;}
         }
     }
-    BackButton {x:12px;y:root.top + 10px;tint:root.profile-glass;tapped=>{root.close();}}
+    if root.show-back: BackButton {x:12px;y:root.top + 10px;tint:root.profile-glass;tapped=>{root.close();}}
     // In someone else's profile "Изм." opens the editor of your own profile.
-    if !root.compact: Button {x:parent.width - self.width - 12px;y:root.top + 10px;width:Metrics.edit-width;tint:root.profile-glass;label:"Изм.";tap=>{root.edit();}}
-    if root.mine && !root.compact: Button {x:parent.width - self.width - Metrics.edit-width - 20px;y:root.top + 10px;tint:root.profile-glass;icon:@image-url("icons/story.svg");tap=>{root.post();}}
+    if !root.compact: Button {x:parent.width - self.width - 12px;y:root.top + 10px;width:Metrics.edit-width;tint:root.profile-glass;label:ChatCopy.list-edit;tap=>{root.edit();}}
+    if root.mine && !root.compact: Button {
+        x:parent.width - self.width - Metrics.edit-width - 20px; y:root.top + 10px;
+        tint:root.profile-glass; icon:@image-url("icons/story.svg"); icon-size:26px;
+        accessible-role:button; accessible-label:@tr("profile.gallery.action.add-story" => "Add story");
+        accessible-action-default=>{root.post();}
+        tap=>{root.post();}
+    }
     if root.compact && root.tab==1: Button {x:parent.width - self.width - 12px;y:root.top + 10px;icon:@image-url("icons/contact-sort.svg");tap=>{Vault.panel=6;}}
-    if Vault.panel==3: GlassMenu {
-        top:root.top;bottom:root.bottom;anchor:root.width*0.84;
-        labels:["Изменить обои","Начать секретный чат","Отправить контакт","Отправить подарок","Автоудаление","Запретить копирование","Пожаловаться","Удалить переписку","Заблокировать"];
-        icons:[@image-url("icons/menu-4.svg"),@image-url("icons/menu-5.svg"),@image-url("icons/menu-6.svg"),@image-url("icons/menu-7.svg"),@image-url("icons/menu-8.svg"),@image-url("icons/menu-9.svg"),@image-url("icons/menu-10.svg"),@image-url("icons/menu-11.svg"),@image-url("icons/menu-12.svg")];split:4;danger:8;
-        close=>{Vault.panel=0;}
-        choose(i)=>{root.action=i;Vault.panel=i==4 ? 11 : 10;}
-    }
-    if Vault.panel==7: GlassMenu {
-        top:root.top;bottom:root.bottom;anchor:root.width*0.4;
-        labels:["Выключить на время…",Vault.silent ? "Включить звук" : "Выключить звук","Настроить",Vault.muted ? "Вкл. уведомления" : "Выкл. уведомления"];
-        icons:[@image-url("icons/menu-0.svg"),@image-url("icons/menu-1.svg"),@image-url("icons/menu-2.svg"),@image-url("icons/menu-3.svg")];split:1;danger:Vault.muted ? -1 : 3;
-        close=>{Vault.panel=0;}
-        choose(i)=>{
-            Vault.panel=i==0 ? 8 : i==2 ? 9 : 0;
-            if i==1 {Vault.request("sound",Vault.silent ? "on" : "off");}
-            if i==3 {Vault.request("mute",Vault.muted ? "0" : "2147483647");}
-        }
-    }
-    if Vault.panel==8 || Vault.panel==9 || Vault.panel==11: GlassMenu {
-        top:root.top;bottom:root.bottom;anchor:root.width/2;
-        labels:Vault.panel==8 ? ["На 1 час","На 8 часов","На сутки","На неделю"] : Vault.panel==9 ? [Vault.previews ? "Скрыть текст уведомлений" : "Показывать текст уведомлений","Включить звук","Выключить звук"] : ["Отключить","Через сутки","Через неделю","Через месяц"];
-        close=>{Vault.panel=0;}
-        choose(i)=>{
-            if Vault.panel==8 {Vault.request("mute",["3600","28800","86400","604800"][i]);}
-            else if Vault.panel==9 {Vault.request(i==0 ? "preview" : "sound",i==0 ? (Vault.previews ? "off" : "on") : i==1 ? "on" : "off");}
-            else {Vault.request("ttl",["0","86400","604800","2678400"][i]);}
-            Vault.panel=0;
-        }
-    }
     property <int> action;
-    if Vault.panel==10: GlassMenu {
-        top:root.top;bottom:root.bottom;anchor:root.width/2;
-        labels:root.action==1 || root.action==5 || root.action>=7 ? [["","Начать секретный чат?","","","","Запретить копирование?","","Удалить историю у меня?","Заблокировать контакт?"][root.action],"Отмена"] : ["Пока недоступно","Закрыть"];
-        danger:root.action>=7 ? 0 : -1;
+    property <length> popup-x;
+    property <length> popup-y;
+    property <int> popup-panel;
+    property <int> requested-popup: Vault.panel == 3 || (Vault.panel >= 7 && Vault.panel <= 11) ? Vault.panel : 0;
+    function open-profile-popup(kind:int,x:length,y:length,w:length) {
+        root.popup-x = x - root.absolute-position.x + w/2;
+        root.popup-y = y - root.absolute-position.y;
+        Vault.panel=kind;
+    }
+    changed requested-popup => {
+        if root.requested-popup!=0 { root.popup-panel=root.requested-popup; }
+        else if !Metrics.mobile || Preferences.reduce-navigation { root.popup-panel=0; }
+    }
+    // Submenus replace the rows of the same popover, keeping its captured
+    // button anchor. Only the small card animates; the profile stays still.
+    if root.popup-panel!=0: GlassMenu {
+        mobile-profile:Metrics.mobile;active:root.requested-popup!=0;
+        page-revision:root.popup-panel;
+        top:root.top;bottom:root.bottom;anchor-top:root.popup-y;
+        anchor:Metrics.mobile ? root.popup-x
+            : root.popup-panel==3 ? root.width*0.84 : root.popup-panel==7 ? root.width*0.4 : root.width/2;
+        labels:root.popup-panel==3
+            ? [
+                @tr("profile.gallery.more.wallpaper" => "Change Wallpaper"),
+                @tr("profile.gallery.more.secret-chat" => "Start Secret Chat"),
+                @tr("profile.gallery.more.send-contact" => "Send Contact"),
+                @tr("profile.gallery.more.send-gift" => "Send Gift"),
+                @tr("profile.gallery.more.auto-delete" => "Auto-Delete Messages"),
+                @tr("profile.gallery.more.restrict-copy" => "Restrict Copying"),
+                @tr("profile.gallery.more.report" => "Report"),
+                @tr("profile.gallery.more.clear-history" => "Clear Chat History"),
+                @tr("profile.gallery.more.block" => "Block Contact")
+            ]
+            : root.popup-panel==7
+            ? [
+                @tr("profile.gallery.sound.mute-temporary" => "Mute Temporarily…"),
+                Vault.silent ? @tr("profile.gallery.sound.use-default" => "Use Default Sound") : @tr("profile.gallery.sound.turn-off" => "Turn Off Sound"),
+                @tr("profile.gallery.sound.configure" => "Notification Options"),
+                Vault.muted ? @tr("profile.gallery.sound.unmute-notifications" => "Unmute Notifications") : @tr("profile.gallery.sound.mute-notifications" => "Mute Notifications")
+            ]
+            : root.popup-panel==8 ? [
+                @tr("profile.gallery.sound.mute-for-hour" => "For 1 Hour"),
+                @tr("profile.gallery.sound.mute-for-eight-hours" => "For 8 Hours"),
+                @tr("profile.gallery.sound.mute-for-day" => "For 1 Day"),
+                @tr("profile.gallery.sound.mute-for-week" => "For 1 Week")
+            ]
+            : root.popup-panel==9 ? [
+                Vault.previews ? @tr("profile.gallery.sound.hide-preview" => "Hide Notification Text") : @tr("profile.gallery.sound.show-preview" => "Show Notification Text"),
+                @tr("profile.gallery.sound.use-default" => "Use Default Sound"),
+                @tr("profile.gallery.sound.turn-off" => "Turn Off Sound")
+            ]
+            : root.popup-panel==11 ? [
+                @tr("profile.gallery.auto-delete.off" => "Off"),
+                @tr("profile.gallery.auto-delete.after-day" => "After 1 Day"),
+                @tr("profile.gallery.auto-delete.after-week" => "After 1 Week"),
+                @tr("profile.gallery.auto-delete.after-month" => "After 31 Days")
+            ]
+            : root.action==1 || root.action==5 || root.action>=7
+            ? [[
+                "", @tr("profile.gallery.confirm.secret-chat" => "Start a secret chat?"), "", "", "",
+                @tr("profile.gallery.confirm.restrict-copy" => "Restrict copying?"), "",
+                @tr("profile.gallery.confirm.clear-history" => "Clear this chat history for me?"),
+                @tr("profile.gallery.confirm.block" => "Block this contact?")
+            ][root.action],ChatCopy.cancel]
+            : [@tr("profile.gallery.more.unavailable" => "Not available yet"), CommonActions.close];
+        icons:root.popup-panel==3
+            ? [@image-url("icons/menu-4.svg"),@image-url("icons/menu-5.svg"),@image-url("icons/menu-6.svg"),@image-url("icons/menu-7.svg"),@image-url("icons/menu-8.svg"),@image-url("icons/menu-9.svg"),@image-url("icons/menu-10.svg"),@image-url("icons/menu-11.svg"),@image-url("icons/menu-12.svg")]
+            : root.popup-panel==7
+            ? [@image-url("icons/menu-0.svg"),@image-url("icons/menu-1.svg"),@image-url("icons/menu-2.svg"),@image-url("icons/menu-3.svg")] : [];
+        split:root.popup-panel==3 ? 4 : root.popup-panel==7 ? 1 : -1;
+        danger:root.popup-panel==3 ? 8 : root.popup-panel==7 && !Vault.muted ? 3 : root.popup-panel==10 && root.action>=7 ? 0 : -1;
         close=>{Vault.panel=0;}
-        choose(i)=>{if i==0 {Vault.request("extra","" + root.action);}Vault.panel=0;}
+        closed=>{if root.requested-popup==0 {root.popup-panel=0;}}
+        choose(i)=>{
+            let page = root.requested-popup;
+            if page==3 {root.action=i;Vault.panel=i==4 ? 11 : 10;}
+            else if page==7 {
+                Vault.panel=i==0 ? 8 : i==2 ? 9 : 0;
+                if i==1 {Vault.request("sound",Vault.silent ? "on" : "off");}
+                if i==3 {Vault.request("mute",Vault.muted ? "0" : "2147483647");}
+            } else if page==8 {
+                Vault.request("mute",["3600","28800","86400","604800"][i]); Vault.panel=0;
+            } else if page==9 {
+                Vault.request(i==0 ? "preview" : "sound",i==0 ? (Vault.previews ? "off" : "on") : i==1 ? "on" : "off"); Vault.panel=0;
+            } else if page==11 {
+                Vault.request("ttl",["0","86400","604800","2678400"][i]); Vault.panel=0;
+            } else if page==10 {
+                if i==0 {Vault.request("extra","" + root.action);} Vault.panel=0;
+            }
+        }
     }
     if Vault.panel==1 || Vault.panel==2 || Vault.panel==4 || Vault.panel==6: Rectangle {
         background:#000c;
         TouchArea {clicked=>{Vault.panel=0;}}
         Rectangle {
             width:min(parent.width - 48px,480px);height:min(parent.height - 30px,box.preferred-height + 36px);
-            background:#1d1d20;border-radius:24px;clip:true;
+            border-radius:24px;clip:true;
+            ContinuousFill {radius:24px;fill:#1d1d20;}
             TouchArea {}
             ChatScroll {
                 viewport-width:self.width;viewport-height:box.preferred-height + 36px;
@@ -493,26 +1011,33 @@ export component GalleryPage inherits Rectangle {
                     if Vault.panel==1: Image {height:min(root.height*0.52,box.width);source:root.rows[root.viewing].pic;image-fit:contain;}
                     if Vault.panel==1: Text {text:root.rows[root.viewing].title;color:white;wrap:word-wrap;horizontal-alignment:center;}
 
-                    if Vault.panel==6: Button {width:box.width;label:"Порядок Telegram";tap=>{root.reverse=false;Vault.panel=0;}}
-                    if Vault.panel==6: Button {width:box.width;label:"Сначала старые";tap=>{root.reverse=true;Vault.panel=0;}}
-                    if Vault.panel==2 || Vault.panel==4: Text {text:Vault.panel==2 ? "Поиск по сообщениям" : "Название альбома";color:white;font-weight:600;font-size:18px;}
-                    if Vault.panel==2 || Vault.panel==4: Rectangle {height:44px;background:#ffffff13;border-radius:14px;
+                    if Vault.panel==6: Button {width:box.width;label:@tr("profile.gallery.gifts.sort.telegram" => "Telegram Order");tap=>{root.reverse=false;Vault.panel=0;}}
+                    if Vault.panel==6: Button {width:box.width;label:@tr("profile.gallery.gifts.sort.oldest" => "Oldest First");tap=>{root.reverse=true;Vault.panel=0;}}
+                    if Vault.panel==2 || Vault.panel==4: Text {text:Vault.panel==2 ? @tr("profile.gallery.search.title" => "Search Messages") : @tr("profile.gallery.album.name" => "Album Name");color:white;font-weight:600;font-size:18px;}
+                    if Vault.panel==2 || Vault.panel==4: Rectangle {height:44px;
+                        ContinuousFill {radius:14px; fill:#ffffff13;}
                         TextInput {x:12px;width:parent.width - 24px;text<=>root.draft;single-line:true;color:white;vertical-alignment:center;font-size:17px;}
                     }
-                    if Vault.panel==2 && root.draft!="": Button {width:box.width;label:"Найти";tap=>{Vault.results="Поиск…";Vault.request("search",root.draft);}}
-                    if Vault.panel==2: Text {text:Vault.results;color:white;wrap:word-wrap;}
-                    if Vault.panel==4: Text {text:"Выберите истории из архива";color:Palette.secondary;}
+                    if Vault.panel==2 && root.draft!="": Button {width:box.width;label:@tr("profile.gallery.search.submit" => "Search");tap=>{Vault.search(root.draft);}}
+                    if Vault.panel==2: Text {
+                        text:Vault.search-state==VaultSearchState.pending ? @tr("profile.gallery.search.pending" => "Searching…")
+                            : Vault.search-state==VaultSearchState.empty ? @tr("profile.gallery.search.empty" => "No results found")
+                            : Vault.search-state==VaultSearchState.results ? Vault.results : "";
+                        color:white;wrap:word-wrap;
+                    }
+                    if Vault.panel==4: Text {text:@tr("profile.gallery.album.choose-stories" => "Choose stories from the archive");color:Palette.secondary;}
                     if Vault.panel==4: VerticalLayout {
-                        for row[i] in Vault.archive: Rectangle {height:54px;background:Vault.marked(root.selected,row.sid) ? #3388ff66 : transparent;border-radius:8px;
+                        for row[i] in Vault.archive: Rectangle {height:54px;
+                            if Vault.marked(root.selected,row.sid): ContinuousFill {radius:8px; fill:#3388ff66;}
                             Image {x:0px;width:48px;height:48px;source:row.pic;image-fit:cover;}
-                            Text {x:58px;width:parent.width - 64px;text:row.title=="" ? "История " + (i + 1) : row.title;color:white;overflow:elide;vertical-alignment:center;}
+                            Text {x:58px;width:parent.width - 64px;text:row.title=="" ? @tr("profile.gallery.album.story-number" => "Story {}", i + 1) : row.title;color:white;overflow:elide;vertical-alignment:center;}
                             TouchArea {clicked=>{root.selected=Vault.toggle(root.selected,row.sid);}}
                         }
                     }
-                    if Vault.panel==4 && Vault.more-archive: Button {width:box.width;label:"Показать ещё";tap=>{Vault.request("more","archive");}}
-                    if Vault.panel==4 && root.selected!="" && root.draft!="": Button {matte:true;width:box.width;label:"Создать альбом";tap=>{Vault.request("name",root.draft);Vault.request("album",root.selected);}}
-                    if Vault.error!="": Text {text:Vault.error;color:#ffad86;wrap:word-wrap;}
-                    Button {width:box.width;label:"Закрыть";tap=>{Vault.panel=0;}}
+                    if Vault.panel==4 && Vault.more-archive: Button {width:box.width;label:@tr("profile.gallery.album.show-more" => "Show More");tap=>{Vault.request("more","archive");}}
+                    if Vault.panel==4 && root.selected!="" && root.draft!="": Button {matte:true;width:box.width;label:@tr("profile.gallery.album.create" => "Create Album");tap=>{Vault.request("name",root.draft);Vault.request("album",root.selected);}}
+                    if Vault.notice!=GalleryNoticeKind.none: Text {text:GalleryNoticeCopy.caption(Vault.notice);color:#ffad86;wrap:word-wrap;}
+                    Button {width:box.width;label:CommonActions.close;tap=>{Vault.panel=0;}}
                 }
             }
         }
@@ -531,7 +1056,7 @@ export component GalleryPage inherits Rectangle {
                 width:min(parent.width,max(100px,parent.height - root.top - root.bottom - 180px))*(0.68 + root.viewer*0.32);
                 height:self.width;
                 if root.current-photo.width>0: Image {source:root.current-photo;image-fit:contain;width:100%;height:100%;}
-                if root.current-photo.width==0: Text {text:"Загрузка…";horizontal-alignment:center;color:white;}
+                if root.current-photo.width==0: Text {text:ProfileCopy.loading;horizontal-alignment:center;color:white;}
                 TouchArea { clicked=>{root.move(self.mouse-x<self.width/2 ? -1 : 1);} }
             }
         }
@@ -552,18 +1077,19 @@ export component GalleryPage inherits Rectangle {
             width:min(parent.width - 32px,540px);height:46px;y:parent.height - root.bottom - 119px;
             viewport-height:self.height;viewport-width:max(self.width,Vault.photos.length*38px);
             viewport-x:clamp(self.width/2 - root.index*38px - 19px,self.width - self.viewport-width,0px);
+            animate viewport-x {duration:210ms;easing:cubic-bezier(0.25,0.65,0.24,1);}
             for item[i] in Vault.photos: Rectangle {
                 x:max(0px,(parent.width - Vault.photos.length*38px)/2) + i*38px;
                 width:36px;height:root.index==i ? 44px : 34px;
                 animate height {duration:160ms;easing:ease-out;}
-                background:#242428;border-width:root.index==i ? 2px : 0px;border-color:white;border-radius:5px;
+                ContinuousFill {radius:5px;fill:#242428;stroke:root.index==i ? white : transparent;stroke-width:root.index==i ? 2px : 0px;}
                 Image {width:32px;height:parent.height - 4px;source:item.pic;image-fit:cover;}
                 TouchArea {clicked=>{root.move(i - root.index);}}
             }
         }
         if root.current-photo.width>0: Button {
             width:132px;x:15px;y:parent.height - root.bottom - self.height - 12px;
-            label:Metrics.mobile ? "Поделиться" : "Копировать";
+            label:Metrics.mobile ? ChatCopy.share : @tr("profile.gallery.photo.copy" => "Copy");
             tap=>{Vault.share(root.current-photo);}
         }
     }

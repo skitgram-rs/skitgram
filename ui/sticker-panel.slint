@@ -1,0 +1,948 @@
+import { ChatCopy } from "chat-copy.slint";
+import { ContinuousFill, Glass, GlassSurface, Metrics, Palette, Motion, Preferences } from "theme.slint";
+import { ChatScroll, ColoredTitle } from "chats.slint";
+import { HorizontalRailArea } from "horizontal-rail.slint";
+import { PackDrag } from "picker-pack-drag.slint";
+
+export struct StickerItem { label: string, preview: image, animated: bool }
+export enum StickerTitleKind { raw, favorites, recent, search-results, saved-gifs, emoji-recent, emoji-smileys, emoji-people, emoji-components, emoji-nature, emoji-food, emoji-travel, emoji-activities, emoji-objects, emoji-symbols, emoji-flags }
+export struct StickerPack { key: string, label: string, title-kind: StickerTitleKind, mark: string, preview: image }
+export struct StickerSection { key: string, label: string, title-kind: StickerTitleKind, unavailable: bool, first: int, count: int }
+export struct StickerChip { key: string, label: string, symbol: string }
+export struct StickerBand { first: int, end: int, visible-first: int, visible-end: int }
+export struct EmojiEdit { value: string, cursor: int }
+export struct EmojiChoice { value: string, name: string }
+export enum PickerStatusKind { none, loading, sign-in, searching, search-failed, search-empty, saved-gifs-failed, saved-gifs-empty, partial, stickers-empty, pack-failed, telegram-timeout, load-failed, emoji-empty, recent-emoji-empty }
+
+// File identifiers stay with the Telegram worker. Sections refer to dense
+// positions, never file IDs; an unloaded position has an empty label.
+export global StickerPanel {
+    in-out property <int> tab: -1;
+    in-out property <int> request-id;
+    in-out property <[StickerItem]> items;
+    in-out property <[StickerPack]> packs;
+    in-out property <int> premium-count;
+    in-out property <string> premium-selected;
+    in-out property <[StickerSection]> sections;
+    in-out property <[StickerChip]> chips;
+    in-out property <bool> local-catalog;
+    in-out property <[EmojiChoice]> emoji-items;
+    in-out property <[StickerSection]> emoji-sections;
+    in-out property <[StickerChip]> emoji-categories;
+    in-out property <PickerStatusKind> emoji-status-kind;
+    in-out property <PickerStatusKind> status-kind;
+    in-out property <string> query;
+    in-out property <string> chip;
+    in-out property <string> pack;
+    in-out property <bool> search-focused;
+    in-out property <int> active-tile: -1;
+    in-out property <image> active-frame;
+    callback load(int, int);
+    callback browse(int, int, string, string, string);
+    callback visible-window(int, int, int, int, int);
+    callback rail-window(int, int, int);
+    pure callback catalog-window([StickerSection],int,float,float,float,float) -> StickerBand;
+    pure callback catalog-position([StickerSection],string,int,float,float) -> float;
+    callback send(int, int) -> bool;
+    callback insert(string, string, int, int) -> EmojiEdit;
+    callback emoji-filter(string, string);
+    callback emoji-remember(string);
+    function clear-results() {
+        self.items = [];
+        self.sections = [];
+        self.active-tile = -1;
+        self.active-frame = self.no-image;
+    }
+    property <image> no-image;
+    // Use only for built-in Emoji sections/chips, never for a provider key.
+    public pure function emoji-category-kind(key: string) -> StickerTitleKind {
+        if key == "recent" { return StickerTitleKind.emoji-recent; }
+        if key == "smileys" { return StickerTitleKind.emoji-smileys; }
+        if key == "people" { return StickerTitleKind.emoji-people; }
+        if key == "components" { return StickerTitleKind.emoji-components; }
+        if key == "nature" { return StickerTitleKind.emoji-nature; }
+        if key == "food" { return StickerTitleKind.emoji-food; }
+        if key == "travel" { return StickerTitleKind.emoji-travel; }
+        if key == "activities" { return StickerTitleKind.emoji-activities; }
+        if key == "objects" { return StickerTitleKind.emoji-objects; }
+        if key == "symbols" { return StickerTitleKind.emoji-symbols; }
+        if key == "flags" { return StickerTitleKind.emoji-flags; }
+        return StickerTitleKind.raw;
+    }
+    public pure function chip-title(standard: bool, value: StickerChip) -> string {
+        return standard ? self.title-text(self.emoji-category-kind(value.key), value.label) : value.label;
+    }
+    public pure function title-text(kind: StickerTitleKind, raw: string) -> string {
+        if kind == StickerTitleKind.favorites {
+            return @tr("chat.picker.section.favorites" => "Favorites");
+        }
+        if kind == StickerTitleKind.recent {
+            return @tr("chat.picker.section.recent" => "Recently Used");
+        }
+        if kind == StickerTitleKind.search-results {
+            return @tr("chat.picker.section.search-results" => "Search Results");
+        }
+        if kind == StickerTitleKind.saved-gifs {
+            return @tr("chat.picker.section.saved-gifs" => "Saved GIFs");
+        }
+        if kind == StickerTitleKind.emoji-recent {
+            return @tr("chat.picker.emoji-category.recent" => "Recent");
+        }
+        if kind == StickerTitleKind.emoji-smileys {
+            return @tr("chat.picker.emoji-category.smileys" => "Smileys and Emotions");
+        }
+        if kind == StickerTitleKind.emoji-people {
+            return @tr("chat.picker.emoji-category.people" => "People and Gestures");
+        }
+        if kind == StickerTitleKind.emoji-components {
+            return @tr("chat.picker.emoji-category.components" => "Skin Tones and Components");
+        }
+        if kind == StickerTitleKind.emoji-nature {
+            return @tr("chat.picker.emoji-category.nature" => "Animals and Nature");
+        }
+        if kind == StickerTitleKind.emoji-food {
+            return @tr("chat.picker.emoji-category.food" => "Food and Drink");
+        }
+        if kind == StickerTitleKind.emoji-travel {
+            return @tr("chat.picker.emoji-category.travel" => "Travel and Places");
+        }
+        if kind == StickerTitleKind.emoji-activities {
+            return @tr("chat.picker.emoji-category.activities" => "Activities and Sports");
+        }
+        if kind == StickerTitleKind.emoji-objects {
+            return @tr("chat.picker.emoji-category.objects" => "Objects");
+        }
+        if kind == StickerTitleKind.emoji-symbols {
+            return @tr("chat.picker.emoji-category.symbols" => "Symbols");
+        }
+        if kind == StickerTitleKind.emoji-flags {
+            return @tr("chat.picker.emoji-category.flags" => "Flags");
+        }
+        return raw;
+    }
+    public pure function section-has-title(section: StickerSection) -> bool {
+        return section.title-kind != StickerTitleKind.raw || section.label != "" || section.unavailable;
+    }
+    public pure function section-title(section: StickerSection) -> string {
+        let title = self.title-text(section.title-kind, section.label);
+        return section.unavailable ? @tr("chat.picker.section.unavailable" => "{} · Unavailable", title) : title;
+    }
+    public pure function status-text(value: PickerStatusKind) -> string {
+        if value == PickerStatusKind.loading {
+            return @tr("chat.picker.status.loading" => "Loading…");
+        }
+        if value == PickerStatusKind.sign-in {
+            return @tr("chat.picker.status.sign-in" => "Available after signing in to Telegram");
+        }
+        if value == PickerStatusKind.searching {
+            return @tr("chat.picker.status.searching" => "Searching…");
+        }
+        if value == PickerStatusKind.search-failed {
+            return @tr("chat.picker.status.search-failed" => "Could not complete the search");
+        }
+        if value == PickerStatusKind.search-empty {
+            return @tr("chat.picker.status.search-empty" => "No results found");
+        }
+        if value == PickerStatusKind.saved-gifs-failed {
+            return @tr("chat.picker.status.saved-gifs-failed" => "Could not load saved GIFs");
+        }
+        if value == PickerStatusKind.saved-gifs-empty {
+            return @tr("chat.picker.status.saved-gifs-empty" => "No saved GIFs yet");
+        }
+        if value == PickerStatusKind.partial {
+            return @tr("chat.picker.status.partial" => "Some sections are unavailable. Reopen the panel.");
+        }
+        if value == PickerStatusKind.stickers-empty {
+            return @tr("chat.picker.status.stickers-empty" => "No stickers yet");
+        }
+        if value == PickerStatusKind.pack-failed {
+            return @tr("chat.picker.status.pack-failed" => "Could not load the sticker pack. Reopen the panel.");
+        }
+        if value == PickerStatusKind.telegram-timeout {
+            return @tr("chat.picker.status.telegram-timeout" => "No response from Telegram. Check your connection or reopen the panel.");
+        }
+        if value == PickerStatusKind.load-failed {
+            return @tr("chat.picker.status.load-failed" => "Could not load. Check your connection.");
+        }
+        if value == PickerStatusKind.emoji-empty {
+            return @tr("chat.picker.status.emoji-empty" => "No emoji found");
+        }
+        if value == PickerStatusKind.recent-emoji-empty {
+            return @tr("chat.picker.status.recent-emoji-empty" => "No recent emoji");
+        }
+        return "";
+    }
+    public function show(page: int, live: bool) {
+        self.tab = page;
+        self.clear-results();
+        self.packs = [];
+        self.premium-count = 0;
+        self.premium-selected = "";
+        self.chips = [];
+        self.query = "";
+        self.chip = "";
+        self.pack = "";
+        self.search-focused = false;
+        self.status-kind = live ? PickerStatusKind.loading : PickerStatusKind.sign-in;
+        self.request-id = mod(self.request-id + 1, 1000000000);
+        if page==1 && self.local-catalog {self.emoji-filter("","");}
+        if live { self.load(page, self.request-id); }
+    }
+    public function refresh() {
+        if self.tab < 0 { return; }
+        self.clear-results();
+        self.status-kind = PickerStatusKind.loading;
+        self.request-id = mod(self.request-id + 1, 1000000000);
+        self.browse(self.tab,self.request-id,self.pack,self.query,self.chip);
+    }
+}
+
+// Both rails are siblings of the vertical grid. The finger is owned by a
+// HorizontalRailArea from press to release; dy never pans the picker.
+component PickerRail inherits Flickable {
+    interactive: false;
+    viewport-height: self.height;
+    property <bool> holding;
+    property <length> press-offset;
+    property <length> press-screen;
+    pure function bounded(x:length) -> length {
+        return clamp(x,min(0px,root.width - root.viewport-width),0px);
+    }
+    public function begin(x:length) {
+        root.holding=true;
+        root.press-offset=root.viewport-x;
+        root.press-screen=x + root.viewport-x;
+    }
+    public function slide(x:length) {
+        if root.holding {
+            root.viewport-x=root.bounded(root.press-offset + (x + root.viewport-x - root.press-screen));
+        }
+    }
+    public function end() { root.holding=false; }
+    public function wheel(x:length,y:length) -> bool {
+        if Metrics.mobile { return false; }
+        let next=root.bounded(root.viewport-x + (x != 0px ? x : y));
+        if next == root.viewport-x { return false; }
+        root.viewport-x=next;
+        return true;
+    }
+    public function reset() { root.holding=false; root.viewport-x=0px; }
+    public function settle() {
+        if root.width>0px && !root.holding { root.viewport-x=root.bounded(root.viewport-x); }
+    }
+    public function reveal(left:length, width:length) {
+        if root.width<=0px || root.holding {return;}
+        let visible-left=-root.viewport-x;
+        if left<visible-left {root.viewport-x=root.bounded(-left);}
+        else if left + width + 5px>visible-left + root.width {
+            root.viewport-x=root.bounded(root.width - left - width - 5px);
+        }
+    }
+    HorizontalRailArea {
+        width:root.viewport-width; height:root.height;
+        begin(x)=>{root.begin(x);} slide(x)=>{root.slide(x);} end=>{root.end();}
+        scroll-event(e)=>{if root.wheel(e.delta-x,e.delta-y) {return accept;} return reject;}
+    }
+    @children
+}
+
+component PickerTabs inherits Rectangle {
+    in property <int> page;
+    in property <bool> floating;
+    in property <bool> editing;
+    in property <bool> available: true;
+    callback select(int);
+    property <[string]> titles: ChatCopy.picker-tabs;
+    property <int> position: root.floating ? mod(root.page + 1,3) : root.page;
+    if root.floating: GlassSurface { radius:root.height/2; tint:#29292ff4; }
+    if !root.floating: ContinuousFill { radius:root.height/2; fill:#2a2a2f; }
+    indicator := Rectangle {
+        x:3px + clamp(root.position,0,2)*self.width;
+        width:(parent.width - 6px)/3; height:parent.height - 6px;
+        border-radius:self.height/2; background:root.floating ? #515158 : #49494f;
+        animate x {duration:Preferences.reduce-navigation ? 0ms : 145ms; easing:Motion.glide;}
+    }
+    for slot in 3: target := TouchArea {
+        property <int> mode:root.floating ? mod(slot + 2,3) : slot;
+        x:slot*parent.width/3; width:parent.width/3; height:parent.height;
+        enabled:root.available && (!root.editing || self.mode==1);
+        accessible-role:button; accessible-label:root.titles[self.mode];
+        accessible-action-default => { if self.enabled { root.select(self.mode); } }
+        Text {text:root.titles[target.mode];color:root.page==target.mode ? white : Palette.secondary;
+            font-size:root.floating || root.width < 230px ? 13px : 15px; font-weight:600;
+            horizontal-alignment:center; vertical-alignment:center; overflow:elide;}
+        clicked=>{root.select(self.mode);}
+    }
+}
+
+
+// Snapshot only on a real Windows dual-pane opening. Below 82% fit the grid
+// releases the opening density for this session; the outer edge stays smooth
+// and reaches stock width at 65% fit. Never set the scroll position.
+export component DesktopPickerWidth inherits Rectangle {
+    in property <bool> supported;
+    in property <length> chat;
+    in property <length> sidebar;
+    in property <length> view-height;
+    in property <length> composer;
+    private property <length> chosen;
+    private property <bool> density-released;
+    private property <length> room:max(0px,min(root.chat/2,root.composer));
+    private property <length> stock:min(root.room,round(root.chat/(3*1phx))*1phx);
+    private property <float> fit:clamp((root.room - 0.65*root.chosen)/(0.17*max(1px,root.chosen)),0,1);
+    out property <length> opening-width:root.supported ? root.chosen : 0px;
+    out property <length> reference:!root.density-released && root.room>=0.82*root.opening-width ? root.opening-width : 0px;
+    out property <length> fitted:root.supported && root.chosen>0px
+        ? root.stock + root.fit*root.fit*(3 - 2*root.fit)*(min(root.room,root.chosen) - root.stock) : 0px;
+    width:0px;height:0px;visible:false;
+    changed room => {
+        if root.chosen>0px && root.room<0.82*root.chosen {root.density-released=true;}
+    }
+    changed supported => {if !root.supported {root.clear-open();}}
+    public function clear-open() {root.chosen=0px;root.density-released=false;}
+    public function remember-open() {
+        if !root.supported {root.clear-open();return;}
+        let aspect=(root.chat + root.sidebar)/max(1px,root.view-height);
+        let t=clamp((1.6 - aspect)/0.5,0,1);
+        let fraction=1/3 + t*t*(3 - 2*t)/6;
+        let rounded=t==0 ? round(root.chat/(3*1phx))*1phx : round(root.chat*fraction/1phx)*1phx;
+        let target=min(root.room,rounded);
+        root.chosen=target>=176px ? target : 0px;
+        root.density-released=false;
+    }
+}
+
+export component StickerTray inherits Rectangle {
+    in property <length> desktop-row-reference;
+    in property <length> desktop-open-width;
+    in property <bool> live;
+    in property <bool> editing;
+    in property <bool> wide-desktop;
+    in property <bool> bottom-sheet;
+    in property <bool> keyboard-visible;
+    in property <length> bottom-fill;
+    in property <length> open-height;
+    in property <bool> expanded;
+    callback insert(string);
+    callback choose(int);
+    callback resize-sheet(bool);
+    // Height depends on the real cell size, not the current viewport. The
+    // conversation caps it to available space above the composer.
+    out property <length> desktop-height: 45px + (root.pack-bar ? 44px : 0px)
+        + (root.searching ? 40px : 0px) + 2*root.section-head + 5*root.preferred-step + 6px
+        + (root.windows-premium && root.feature ? 117px : root.feature-height);
+    property <length> content-height: max(0px,root.height - root.bottom-fill);
+    private property <length> safe-grid-height: max(0px,root.content-height - root.head);
+    // Let the same artwork viewport cover a gesture-overlay tail, not its hit targets.
+    private property <length> gesture-paint-tail: Metrics.mobile && Metrics.gesture-bottom-overlay
+        && root.bottom-sheet && !root.keyboard-visible && root.safe-grid-height > 0px ? root.bottom-fill : 0px;
+    property <length> sheet-radius: min(root.width/2,root.content-height/2,24px);
+    background:transparent;
+    if root.bottom-fill > 0px && root.gesture-paint-tail == 0px: Rectangle {
+        x:0px;y:root.content-height;width:root.width;height:root.bottom-fill;background:Palette.canvas;
+    }
+    if root.wide-desktop || root.bottom-sheet: GlassSurface {
+        matte:true;top-only:root.bottom-sheet;
+        radius:root.bottom-sheet ? root.sheet-radius : root.border-radius;
+    }
+    if !root.wide-desktop && !root.bottom-sheet: ContinuousFill { radius:root.border-radius;fill:#17171b; }
+    border-top-left-radius:root.bottom-sheet ? root.sheet-radius : root.border-radius;
+    border-top-right-radius:self.border-top-left-radius;
+    border-bottom-left-radius:root.bottom-sheet ? 0px : root.border-radius;
+    border-bottom-right-radius:self.border-bottom-left-radius;
+    clip:true;
+    property <[string]> symbols: [
+        "😀","😃","😄","😁","😆","😅","😂","🤣","🥲","☺️","😊","😇","🙂","🙃","😉","😌",
+        "😍","🥰","😘","😋","😜","🤪","🤨","🧐","🤓","😎","🥳","🤩","🥺","😢","😭","😤",
+        "😡","🤯","😳","😱","😓","🤗","🤔","🫣","🤭","🫡","🤫","😬","🙄","🤤","😴","😵‍💫",
+        "🤒","🤧","🤠","😈","👻","💀","👽","🤖","😻","🙈","👋","🤚","👌","✌️","🤞","🫶",
+        "👍","👎","👏","🙌","🤝","🙏","💪","👀","❤️","🧡","💛","💚","💙","💜","🖤","🤍",
+        "💔","💕","💯","🔥","✨","⭐","🌙","☀️","🌈","❄️","🌸","🌹","🍀","🐶","🐱","🐻",
+        "🦊","🐣","🐝","🐳","🍎","🍓","🍕","🍰","☕","🥂","⚽","🏆","🎧","🎉","🎁","🚀",
+        "✈️","🚗","🏠","📱","💡","📌","✅","❌","❓","❗","💤","💬","🎵","⚡","🎯","🕊️"
+    ];
+    property <int> page:StickerPanel.tab;
+    property <int> request:StickerPanel.request-id;
+    property <bool> emoji:root.page==1;
+    property <bool> gif:root.page==2;
+    property <bool> standard:root.emoji && StickerPanel.local-catalog;
+    property <bool> local-emoji:root.emoji && !root.standard && StickerPanel.query=="" && StickerPanel.chip=="";
+    property <bool> searching:(root.live || root.standard) && (!root.editing || root.emoji);
+    property <[StickerChip]> search-chips:root.standard ? StickerPanel.emoji-categories : StickerPanel.chips;
+    property <bool> short-sheet:root.bottom-sheet && root.content-height < 205px;
+    property <bool> tight-search:root.short-sheet && StickerPanel.search-focused;
+    property <length> tab-height:root.bottom-sheet ? 0px : 45px;
+    property <int> premium-count:clamp(StickerPanel.premium-count,0,StickerPanel.packs.length);
+    property <int> regular-count:StickerPanel.packs.length - root.premium-count;
+    property <bool> premium-open:StickerPanel.pack!="" && StickerPanel.pack==StickerPanel.premium-selected;
+    property <bool> feature:root.page==0 && !root.editing && StickerPanel.query=="" && StickerPanel.chip==""
+        && StickerPanel.pack=="" && root.premium-count>0;
+    property <bool> mobile-premium:root.bottom-sheet && Metrics.mobile;
+    property <bool> windows-premium:Preferences.windows && !Metrics.mobile;
+    property <bool> icon-premium:root.mobile-premium || root.windows-premium;
+    property <length> pack-row-height:root.short-sheet ? 34px : 44px;
+    // Keep the 76px icon shelf on both sides of the mobile short-sheet breakpoint.
+    // The Windows shell keeps its original reserve; only this grid segment shrinks.
+    property <length> feature-height:root.feature ? (root.icon-premium ? 76px : 117px) : 0px;
+    property <length> return-height:root.premium-open ? 35px : 0px;
+    property <length> premium-offset;
+    property <length> prior-feature;
+    changed feature-height => {
+        // Metadata may arrive after the favorites are already visible.
+        // Shift the content origin, not whichever row the user was reading.
+        if root.view-top>0px && root.feature && root.prior-feature==0px {
+            grid.align(grid.viewport-y - root.feature-height);
+        }
+        root.prior-feature=root.feature-height;
+    }
+    property <bool> pack-bar:!root.editing && root.regular-count>0;
+    property <length> pack-height:!root.tight-search && root.pack-bar && root.content-height >= 140px
+        ? root.pack-row-height : 0px;
+    property <length> query-height:root.searching ? (root.short-sheet ? 36px : 40px) : 0px;
+    // The selector floats above the grid. Only the end of the scrollable
+    // content has bottom clearance; no fixed dock clips the visible rows.
+    property <length> dock:root.bottom-sheet && !root.tight-search
+        ? clamp(root.content-height - root.head - 38px,0px,root.short-sheet ? 40px : 48px) : 0px;
+    property <length> head:root.tab-height+root.pack-height+root.query-height+root.return-height;
+    property <int> max-cols:root.wide-desktop ? (root.emoji ? 12 : root.gif ? 6 : 8) : 96;
+    property <length> row-reference-width:root.desktop-row-reference>0px ? root.desktop-row-reference : root.width;
+    pure function columns-for(tray-width: length) -> int {
+        return clamp(floor((tray-width - 16px)/(root.emoji ? 42px : root.gif ? 110px : 80px)),2,root.max-cols);
+    }
+    property <int> cols:root.columns-for(root.row-reference-width);
+    property <length> cell:max(1px,root.width - 16px)/root.cols;
+    property <length> step:root.emoji ? 46px : root.gif ? 96px : max(1px,root.row-reference-width - 16px)/root.cols;
+    // Normalize only the preferred desktop shell height. The live grid and
+    // its scroll range still use the real row pitch after a density release.
+    property <length> preferred-step:root.desktop-open-width>0px && !root.emoji && !root.gif
+        ? max(1px,root.desktop-open-width - 16px)/root.columns-for(root.desktop-open-width)
+        : root.step;
+    property <length> section-head:28px;
+    property <int> count:root.standard ? StickerPanel.emoji-items.length
+        : root.local-emoji ? root.symbols.length : StickerPanel.items.length;
+    property <[StickerSection]> active-sections:root.standard ? StickerPanel.emoji-sections : StickerPanel.sections;
+    property <[StickerSection]> sections:root.local-emoji || root.active-sections.length==0
+        ? [{key:"",label:"",title-kind:StickerTitleKind.raw,unavailable:false,first:0,count:root.count}] : root.active-sections;
+    property <length> view-top:max(0px,-grid.viewport-y);
+    property <length> results-top:max(0px,root.view-top - root.feature-height);
+    // Network/decoder residency and animation candidates follow the safe viewport,
+    // not the passive pixels drawn under Android's gesture handle.
+    property <length> results-height:max(0px,root.safe-grid-height - max(0px,root.feature-height - root.view-top));
+    property <StickerBand> band:root.live && !root.local-emoji && !root.standard && root.count>0 && root.results-height>0px
+        ? StickerPanel.catalog-window(root.sections,root.cols,root.step/1px,root.section-head/1px,root.results-top/1px,root.results-height/1px)
+        : {first:0,end:0,visible-first:0,visible-end:0};
+    property <{req:int,span:StickerBand}> report:{req:root.request,span:root.band};
+    changed report => {
+        if root.live && !root.local-emoji && !root.standard {
+            let b=root.report.span;
+            StickerPanel.visible-window(root.report.req,b.first,b.end,b.visible-first,b.visible-end);
+        }
+    }
+    property <length> pack-cell:42px;
+    property <int> pack-first:clamp(floor(-packs.viewport-x/root.pack-cell),0,root.regular-count);
+    property <int> pack-end:root.pack-height>0px
+        ? clamp(ceil((packs.width - packs.viewport-x)/root.pack-cell),root.pack-first,root.regular-count) : root.pack-first;
+    property <{req:int,first:int,end:int}> rail-band:{req:root.request,first:root.pack-first,end:root.pack-end};
+    changed rail-band => { if root.live { StickerPanel.rail-window(root.rail-band.req,root.rail-band.first,root.rail-band.end); } }
+
+    property <bool> dock-hidden;
+    property <length> pivot;
+    property <string> selected-pack;
+    property <bool> query-pending;
+    property <bool> scrollable:grid.viewport-height > grid.height && grid.height>0px;
+    changed scrollable => { if !root.scrollable { root.release-dock(); } }
+    property <bool> browse-resize:root.bottom-sheet && !root.keyboard-visible && !StickerPanel.search-focused;
+    private property <bool> plain-sticker-browse:root.live && Metrics.mobile && root.bottom-sheet
+        && root.page==0 && !root.editing && !StickerPanel.search-focused && !search-input.has-focus
+        && !root.query-pending && StickerPanel.query=="" && StickerPanel.chip==""
+        && StickerPanel.pack=="" && root.selected-pack=="";
+    // Only track a genuine touch during the existing IME inset settle window.
+    // 0: discard, 1: normal browsing, 2: temporarily IME-gated.
+    private property <int> resize-phase:root.browse-resize ? 1
+        : root.plain-sticker-browse && root.keyboard-visible && Metrics.keyboard-moving ? 2 : 0;
+    private property <{req:int,page:int,gesture:int,top:length,was-expanded:bool}> held-resize:
+        {req:-1,page:-1,gesture:0,top:0px,was-expanded:false};
+    function clear-held-resize() {root.held-resize={req:-1,page:-1,gesture:0,top:0px,was-expanded:false};}
+    pure function height-intent(y:length) -> bool {
+        // Keep the existing hysteresis in content coordinates. Do not open
+        // short lists that would lose all reverse travel.
+        return (root.expanded && y<=10px) || (!root.expanded && y>=42px
+            && grid.viewport-height > grid.height + max(0px,root.open-height - root.content-height) + 12px);
+    }
+    function resize-at(y:length) {
+        if root.height-intent(y) {root.resize-sheet(!root.expanded);}
+    }
+    changed resize-phase => {
+        if root.resize-phase != 2 && root.held-resize.req>=0 {
+            let held=root.held-resize;
+            root.clear-held-resize();
+            let y=root.view-top;
+            // Do not replay a different result set, focus/pack change, later
+            // gesture, or a stale/out-of-range viewport after the IME resized.
+            if root.resize-phase==1 && root.plain-sticker-browse && root.scrollable && root.count>0
+                && held.req==root.request && held.page==root.page && held.gesture==Metrics.gesture
+                && held.was-expanded==root.expanded && abs(held.top - y)<=1px
+                && y<=max(0px,grid.viewport-height - grid.height) + 0.1px {
+                root.resize-at(y);
+            }
+        }
+    }
+    function release-dock() { root.dock-hidden=false; root.pivot=root.view-top; }
+    function browsed() {
+        if !root.bottom-sheet || root.tight-search {return;}
+        let y=root.view-top;
+        if y<=4px {root.release-dock();}
+        else if root.dock-hidden {
+            root.pivot=max(root.pivot,y);
+            if root.pivot - y > 22px {root.release-dock();}
+        } else {
+            root.pivot=min(root.pivot,y);
+            if y - root.pivot > 25px {root.dock-hidden=true;root.pivot=y;}
+        }
+        if root.resize-phase==1 {
+            if root.held-resize.req>=0 {root.clear-held-resize();}
+            root.resize-at(y);
+        } else if root.resize-phase==2 && Metrics.touching && Metrics.touch-axis==1 {
+            if root.scrollable && root.count>0 && root.height-intent(y) {
+                root.held-resize={req:root.request,page:root.page,gesture:Metrics.gesture,top:y,was-expanded:root.expanded};
+            } else if root.held-resize.req>=0 {root.clear-held-resize();}
+        }
+    }
+    changed request => {
+        grid.rewind();root.release-dock();
+        if root.expanded && root.browse-resize {root.resize-sheet(false);}
+    }
+    changed page => {
+        packs.reset(); categories.reset(); root.selected-pack="";root.premium-offset=0px;
+        if root.expanded && root.browse-resize {root.resize-sheet(false);}
+    }
+    public function exit-search() {
+        if StickerPanel.search-focused {
+            search-input.clear-focus();
+            StickerPanel.search-focused=false;
+            if Metrics.mobile && root.keyboard-visible {Metrics.hide-ime();}
+        }
+    }
+    function mode(page:int) {
+        if page==root.page || (root.editing && page!=1) {return;}
+        root.exit-search();
+        debounce.stop();
+        root.query-pending=false;
+        StickerPanel.show(page,root.live);
+    }
+    function refresh() {
+        debounce.stop();
+        root.query-pending=false;
+        if root.standard {
+            StickerPanel.emoji-filter(StickerPanel.query,StickerPanel.chip);
+            grid.rewind();root.release-dock();
+        } else {StickerPanel.refresh();}
+    }
+    function search-edited() {
+        if !root.searching {return;}
+        StickerPanel.pack="";
+        if !root.standard {StickerPanel.chip="";}
+        root.selected-pack="";
+        root.query-pending=true;
+        debounce.stop();
+        debounce.start();
+    }
+    function pick-chip(key:string) {
+        StickerPanel.chip=StickerPanel.chip==key ? "" : key;
+        if !root.standard {StickerPanel.query="";}
+        StickerPanel.pack="";
+        root.selected-pack="";
+        root.refresh();
+    }
+    function pick-pack(key:string) {
+        root.selected-pack=key;
+        let y=StickerPanel.catalog-position(root.sections,key,root.cols,root.step/1px,root.section-head/1px);
+        if y>=0 && StickerPanel.query=="" && StickerPanel.chip=="" {
+            grid.align(-y*1px - root.feature-height);
+            root.release-dock();
+        } else {
+            StickerPanel.query="";
+            StickerPanel.chip="";
+            StickerPanel.pack=key;
+            root.refresh();
+        }
+    }
+    function open-premium(index:int) {
+        if index<0 || index>=root.premium-count {return;}
+        let key=StickerPanel.packs[root.regular-count+index].key;
+        StickerPanel.premium-selected=key;
+        StickerPanel.pack=key;
+        root.selected-pack="";
+        root.refresh();
+    }
+    function close-premium() {
+        StickerPanel.pack="";
+        StickerPanel.premium-selected="";
+        root.refresh();
+    }
+    function select-item(index:int) {
+        if root.query-pending {return;}
+        if root.standard {
+            let item=StickerPanel.emoji-items[index];
+            if item.value!="" {root.insert(item.value);StickerPanel.emoji-remember(item.value);}
+        }
+        else if root.local-emoji {root.insert(root.symbols[index]);}
+        else {
+            let item=StickerPanel.items[index];
+            if item.label=="" {return;}
+            if root.emoji {root.insert(item.label);} else if !root.editing {root.choose(index);}
+        }
+    }
+    debounce := Timer {interval:260ms;running:false;triggered=>{root.refresh();}}
+
+    // Only the catalog's paint extends; the toolbar and controls still use content-height.
+    Rectangle {
+        x:0px;y:0px;width:root.width;height:root.content-height + root.gesture-paint-tail;
+        clip:root.bottom-fill>0px;
+        TouchArea { x:0px;y:0px;width:parent.width;height:root.content-height; }
+        if !root.bottom-sheet: PickerTabs {
+            y:6px;width:max(1px,min(parent.width - 16px,430px));height:35px;
+            page:root.page;editing:root.editing;select(page)=>{root.mode(page);}
+        }
+        packs := PickerRail {
+            visible:root.pack-height>0px;
+            x:8px;y:root.tab-height;height:root.pack-height;width:max(0px,parent.width - 16px);
+            viewport-width:max(self.width,root.regular-count*root.pack-cell);
+            accessible-role:AccessibleRole.tab-list;accessible-label:ChatCopy.sticker-packs;
+            for offset in (root.pack-end - root.pack-first): card := Rectangle {
+                property <int> index:root.pack-first+offset;
+                property <StickerPack> p:StickerPanel.packs[self.index];
+                x:self.index*root.pack-cell;y:2px;width:root.pack-cell;height:max(0px,packs.height - 4px);
+                ContinuousFill {radius:12px;fill:root.selected-pack==card.p.key || pack-hit.pressed ? #ffffff22 : transparent;}
+                if card.p.key!="recent" && card.p.preview.width>0:Image {width:27px;height:27px;source:card.p.preview;image-fit:contain;}
+                if card.p.key=="recent":Image {width:22px;height:22px;source:@image-url("icons/recent.svg");colorize:Palette.secondary;}
+                if card.p.key!="recent" && card.p.preview.width==0 && card.p.mark!="":ColoredTitle {text:card.p.mark;size:20px;centered:true;}
+                if card.p.key!="recent" && card.p.preview.width==0 && card.p.mark=="":Image {
+                    width:20px;height:20px;source:@image-url("icons/sticker.svg");colorize:Palette.secondary;
+                }
+                pack-hit := HorizontalRailArea {
+                    item-x:card.x;
+                    accessible-role:button;accessible-label:StickerPanel.title-text(card.p.title-kind,card.p.label);
+                    accessible-action-default=>{root.pick-pack(card.p.key);}
+                    begin(x)=>{packs.begin(x);}slide(x)=>{packs.slide(x);}end=>{packs.end();}
+                    scroll-event(e)=>{if packs.wheel(e.delta-x,e.delta-y) {return accept;}return reject;}
+                    tap=>{root.pick-pack(card.p.key);}
+                }
+            }
+        }
+        if Metrics.mobile && root.pack-height>0px: PackDrag {
+            x:packs.x;y:packs.y;width:packs.width;height:packs.height;
+            offset <=> packs.viewport-x;extent:packs.viewport-width;cell:root.pack-cell;count:root.regular-count;
+            select(i)=>{root.pick-pack(StickerPanel.packs[i].key);}
+        }
+        search-box := Rectangle {
+            visible:root.query-height>0px;
+            x:12px;y:root.tab-height+root.pack-height+2px;width:max(0px,parent.width - 24px);
+            height:max(0px,root.query-height - 6px);
+            clip:true;
+            property <color> matte:#29292f;
+            property <string> hint:ChatCopy.picker-search-hint(root.gif, root.emoji);
+            property <bool> has-clear:StickerPanel.query!="";
+            // On narrow layouts typing uses the full width, without adding a row
+            // or moving the result viewport. Otherwise expose a scrollable lane.
+            property <bool> show-categories:root.searching && root.search-chips.length>0 && self.width>=132px
+                && (self.width>=380px || (!StickerPanel.search-focused && !self.has-clear));
+            property <length> field-width:self.show-categories ? clamp(self.width*0.44,78px,190px) : self.width;
+            property <length> clear-width:self.has-clear ? 33px : 0px;
+            property <length> text-width:max(1px,self.field-width - 38px - self.clear-width);
+            ContinuousFill {radius:14px;fill:search-box.matte;}
+            TouchArea {
+                x:2px;width:32px;height:parent.height;
+                clicked=>{search-input.focus();}
+                Image {width:16px;height:16px;source:@image-url("icons/search.svg");colorize:Palette.secondary;}
+            }
+            Text {
+                visible:StickerPanel.query=="" && !search-input.has-focus;
+                x:34px;width:search-box.text-width;
+                text:search-box.show-categories && search-box.text-width<104px ? ChatCopy.search : search-box.hint;
+                font-size:14px;color:Palette.secondary;vertical-alignment:center;overflow:elide;
+            }
+            search-input := TextInput {
+                x:34px;width:search-box.text-width;height:parent.height;
+                text <=> StickerPanel.query;
+                single-line:true;font-size:15px;color:white;vertical-alignment:center;
+                accessible-label:search-box.hint;
+                changed has-focus=>{ StickerPanel.search-focused=self.has-focus && root.searching; }
+                edited=>{root.search-edited();}
+                key-pressed(event)=>{if event.text==Key.Return && root.query-pending {root.refresh();return accept;}return reject;}
+            }
+            if search-box.has-clear: TouchArea {
+                x:search-box.field-width - self.width;width:search-box.clear-width;height:parent.height;
+                accessible-role:button;accessible-label:ChatCopy.clear-search;
+                accessible-action-default=>{StickerPanel.query="";root.refresh();}
+                Text {text:"×";color:Palette.secondary;font-size:18px;vertical-alignment:center;horizontal-alignment:center;}
+                clicked=>{StickerPanel.query="";root.refresh();}
+            }
+            categories := PickerRail {
+                property <length> cell:36px;
+                visible:search-box.show-categories;
+                x:search-box.field-width;
+                width:search-box.show-categories ? max(0px,parent.width - self.x - 4px) : 0px;
+                height:parent.height;
+                viewport-width:max(self.width,root.search-chips.length*self.cell + 6px);
+                changed width=>{self.settle();}
+                changed viewport-width=>{self.settle();}
+                accessible-role:AccessibleRole.tab-list;accessible-label:ChatCopy.categories;
+                for c[index] in root.search-chips: chip := Rectangle {
+                    x:index*categories.cell;y:0px;width:categories.cell;height:categories.height;
+                    property <bool> selected:StickerPanel.chip==c.key;
+                    if root.standard && c.key=="recent": Image {
+                        width:19px;height:19px;source:@image-url("icons/recent.svg");colorize:Palette.secondary;
+                    }
+                    if !root.standard || c.key!="recent": ColoredTitle {
+                        x:3px;width:parent.width - 6px;height:parent.height;
+                        text:c.symbol!="" ? c.symbol : c.label;size:17px;centered:true;
+                        opacity:chip-hit.pressed ? 0.62 : 1;
+                    }
+                    if chip.selected || chip-keys.has-focus: Rectangle {
+                        x:(parent.width - self.width)/2;y:parent.height - 4px;
+                        width:13px;height:2px;border-radius:1px;
+                        background:chip.selected ? Palette.accent : Palette.secondary;
+                    }
+                    chip-keys := FocusScope {
+                        focus-on-click:false;
+                        enabled:search-box.show-categories;
+                        changed has-focus=>{if self.has-focus {reveal-chip.start();}}
+                        key-pressed(event)=>{
+                            if event.text==" " || event.text==Key.Return {
+                                if !event.repeat {root.pick-chip(c.key);}
+                                return accept;
+                            }
+                            return reject;
+                        }
+                    }
+                    reveal-chip := Timer {
+                        interval:1ms;running:false;
+                        triggered=>{self.stop();categories.reveal(chip.x,chip.width);}
+                    }
+                    chip-hit := HorizontalRailArea {
+                        item-x:chip.x;
+                        accessible-role:button;accessible-label:StickerPanel.chip-title(root.standard,c);
+                        accessible-item-selectable:true;accessible-item-selected:chip.selected;
+                        accessible-action-default=>{reveal-chip.start();root.pick-chip(c.key);}
+                        begin(x)=>{categories.begin(x);}slide(x)=>{categories.slide(x);}end=>{categories.end();}
+                        scroll-event(e)=>{if categories.wheel(e.delta-x,e.delta-y) {return accept;}return reject;}
+                        tap=>{root.pick-chip(c.key);}
+                    }
+                }
+            }
+            if search-box.show-categories && categories.viewport-x>categories.width - categories.viewport-width + 1px: Rectangle {
+                x:parent.width - self.width;width:13px;height:parent.height;
+                background:@linear-gradient(90deg,search-box.matte.transparentize(1.0) 0%,search-box.matte 80%);
+            }
+        }
+        grid := ChatScroll {
+            x:8px;y:root.head;width:max(0px,parent.width - 16px);
+            height:max(0px,parent.height - self.y);
+            viewport-width:self.width;
+            // Put the same extra length at the scroll tail: the final row can
+            // still clear system gestures and the floating selector.
+            viewport-height:max(self.height,catalog.preferred-height + 6px + root.dock + root.gesture-paint-tail);
+            interactive:root.scrollable;
+            moved=>{root.browsed();}
+            catalog := VerticalLayout {
+                x:0px;y:0px;width:grid.width;height:self.preferred-height;
+                if root.feature-height>0px: Rectangle {height:root.feature-height;}
+                if (root.count==0 && !root.feature) || (root.editing && !root.emoji): Rectangle {
+                    height:min(64px,root.safe-grid-height);
+                    Text {
+                        text:root.editing && !root.emoji ? ChatCopy.editing-emoji-only
+                            : StickerPanel.status-text(root.standard ? StickerPanel.emoji-status-kind : StickerPanel.status-kind);
+                        wrap:word-wrap;font-size:15px;color:Palette.secondary;horizontal-alignment:center;vertical-alignment:center;
+                    }
+                }
+                for group in (root.editing && !root.emoji ? [] : root.sections): section := Rectangle {
+                    property <length> heading:StickerPanel.section-has-title(group) ? root.section-head : 0px;
+                    height:self.heading + ceil(group.count/root.cols)*root.step;
+                    property <length> local-top:root.view-top - self.y - self.heading;
+                    property <int> first:clamp((floor(self.local-top/root.step) - 1)*root.cols,0,group.count);
+                    // Paint the already instantiated overscan row, never grow remote demand
+                    // or mount a new tile row because the system overlays the last pixels.
+                    property <int> last:clamp((ceil((self.local-top+root.safe-grid-height)/root.step) + 1)*root.cols,self.first,group.count);
+                    if section.heading>0px && section.y < root.view-top + grid.height && section.y + section.heading > root.view-top: Text {
+                        x:3px;y:0px;width:parent.width - 6px;height:section.heading;
+                        text:StickerPanel.section-title(group);font-size:14px;font-weight:600;color:Palette.secondary;vertical-alignment:center;overflow:elide;
+                    }
+                    for offset in (root.safe-grid-height>0px ? section.last - section.first : 0): tile := Rectangle {
+                        property <int> local-index:section.first+offset;
+                        property <int> index:group.first+self.local-index;
+                        property <EmojiChoice> choice:root.standard ? StickerPanel.emoji-items[self.index] : {value:"",name:""};
+                        property <StickerItem> item:root.standard
+                            ? {label:self.choice.value,preview:root.no-image,animated:false} : root.local-emoji
+                            ? {label:root.symbols[self.index],preview:root.no-image,animated:false} : StickerPanel.items[self.index];
+                        x:mod(self.local-index,root.cols)*root.cell + 2px;
+                        y:section.heading + floor(self.local-index/root.cols)*root.step + 2px;
+                        width:max(1px,root.cell - 4px);height:max(1px,root.step - 4px);
+                        border-radius:10px;clip:true;
+                        background:tile.item.label=="" ? #ffffff0b : root.gif ? #2c2c32 : transparent;
+                        property <image> frame:self.index==StickerPanel.active-tile && StickerPanel.active-frame.width>0
+                            ? StickerPanel.active-frame : self.item.preview;
+                        if tile.frame.width>0 && tile.item.label!="":Image {
+                            source:tile.frame;image-fit:root.gif ? cover : contain;width:parent.width;height:parent.height;
+                        }
+                        if tile.frame.width==0 && tile.item.label!="":ColoredTitle {
+                            text:tile.item.label;centered:true;size:root.emoji ? 28px : 23px;
+                        }
+                        // The painted part under Android chrome has no action or accessibility hit box.
+                        property <length> tap-height:root.gesture-paint-tail>0px
+                            ? clamp(root.safe-grid-height - (section.y + self.y + grid.viewport-y),0px,self.height) : self.height;
+                        if tile.item.label!="" && tile.tap-height>0px:TouchArea {
+                            x:0px;y:0px;width:parent.width;height:tile.tap-height;
+                            enabled:!root.query-pending;
+                            accessible-role:button;accessible-label:tile.choice.name!="" ? tile.item.label + " · " + tile.choice.name : tile.item.label;
+                            accessible-action-default=>{root.select-item(tile.index);}
+                            clicked=>{root.select-item(tile.index);}
+                        }
+                    }
+                }
+            }
+        }
+        // A sibling of the vertical input surface prevents a horizontal pack
+        // swipe from becoming a grid drag. Its slot still scrolls with the grid.
+        if root.feature-height>0px && root.view-top<root.feature-height: Rectangle {
+            x:grid.x;y:grid.y;width:grid.width;height:root.safe-grid-height;clip:true;
+            if root.feature: Rectangle {
+                x:0px;y:-root.view-top;width:parent.width;height:root.feature-height;
+                Text {
+                    x:3px;y:0px;width:parent.width - 6px;height:26px;
+                    text:ChatCopy.premium-heading;font-size:14px;font-weight:600;
+                    color:Palette.secondary;vertical-alignment:center;overflow:elide;
+                }
+                premium := PickerRail {
+                    x:0px;y:27px;width:parent.width;height:root.icon-premium ? root.pack-row-height : 85px;
+                    property <length> cell:root.icon-premium ? root.pack-cell : 112px;
+                    viewport-width:max(self.width,self.cell*root.premium-count);
+                    viewport-x <=> root.premium-offset;
+                    changed width=>{self.settle();}
+                    changed viewport-width=>{self.settle();}
+                    accessible-role:AccessibleRole.tab-list;accessible-label:ChatCopy.premium-packs;
+                    property <int> pending-focus-pack: -1;
+                    function reveal-focus(index:int) {
+                        premium.pending-focus-pack=index;
+                        premium-reveal.start();
+                    }
+                    // Defer reading Flickable width until after focus/layout settles.
+                    premium-reveal := Timer {
+                        interval:1ms;running:false;
+                        triggered=>{
+                            self.stop();
+                            if root.windows-premium && premium.pending-focus-pack>=0 && premium.pending-focus-pack<root.premium-count {
+                                premium.reveal(premium.pending-focus-pack*premium.cell,premium.cell);
+                            }
+                        }
+                    }
+                    for i in root.premium-count: feature-pack := Rectangle {
+                        x:i*premium.cell;y:root.icon-premium ? 2px : 0px;width:premium.cell;
+                        height:root.icon-premium ? max(0px,premium.height - 4px) : premium.height;
+                        property <StickerPack> p:StickerPanel.packs[root.regular-count+i];
+                        if root.icon-premium: ContinuousFill {radius:12px;fill:hot.pressed ? #ffffff22 : transparent;}
+                        if root.icon-premium && feature-pack.p.preview.width>0:Image {
+                            width:27px;height:27px;source:feature-pack.p.preview;image-fit:contain;
+                        }
+                        if root.icon-premium && feature-pack.p.preview.width==0 && feature-pack.p.mark!="":ColoredTitle {
+                            text:feature-pack.p.mark;size:20px;centered:true;
+                        }
+                        if root.icon-premium && feature-pack.p.preview.width==0 && feature-pack.p.mark=="":Image {
+                            width:20px;height:20px;source:@image-url("icons/sticker.svg");colorize:Palette.secondary;
+                        }
+                        if !root.icon-premium: ContinuousFill {
+                            x:3px;y:0px;width:parent.width - 6px;height:parent.height;
+                            radius:13px;fill:hot.pressed ? #ffffff22 : #ffffff0b;
+                        }
+                        if !root.icon-premium && feature-pack.p.preview.width>0:Image {
+                            y:5px;width:49px;height:49px;source:feature-pack.p.preview;image-fit:contain;
+                        }
+                        if !root.icon-premium && feature-pack.p.preview.width==0:Image {
+                            y:15px;width:29px;height:29px;source:@image-url("icons/sticker.svg");colorize:Palette.secondary;
+                        }
+                        if !root.icon-premium: Text {
+                            x:6px;y:57px;width:parent.width - 12px;height:22px;text:StickerPanel.title-text(feature-pack.p.title-kind,feature-pack.p.label);
+                            color:Palette.secondary;font-size:12px;horizontal-alignment:center;vertical-alignment:center;overflow:elide;
+                        }
+                        if root.windows-premium: Rectangle {
+                            width:parent.width;height:parent.height;
+                            focus-pack := FocusScope {
+                                focus-on-click:false;
+                                changed has-focus=>{if self.has-focus {premium.reveal-focus(i);}}
+                                key-pressed(event)=>{
+                                    if event.text==" " || event.text==Key.Return {
+                                        if !event.repeat {root.open-premium(i);}
+                                        return accept;
+                                    }
+                                    return reject;
+                                }
+                            }
+                            if focus-pack.has-focus: Rectangle {
+                                x:(parent.width - self.width)/2;y:parent.height - 3px;
+                                width:13px;height:2px;border-radius:1px;background:Palette.accent;
+                            }
+                        }
+                        hot:=HorizontalRailArea {
+                            item-x:parent.x;
+                            accessible-role:button;accessible-label:StickerPanel.title-text(feature-pack.p.title-kind,feature-pack.p.label);
+                            accessible-action-default=>{root.open-premium(i);}
+                            scroll-event(e)=>{if premium.wheel(e.delta-x,e.delta-y){return accept;}return reject;}
+                            tap=>{root.open-premium(i);}
+                        }
+                    }
+                }
+                if Metrics.mobile: PackDrag {
+                    x:premium.x;y:premium.y;width:premium.width;height:premium.height;
+                    offset <=> premium.viewport-x;extent:premium.viewport-width;cell:premium.cell;count:root.premium-count;
+                    select(i)=>{root.open-premium(i);}
+                }
+            }
+        }
+        if root.premium-open: TouchArea {
+            x:10px;y:root.head - root.return-height;width:min(146px,parent.width - 20px);height:root.return-height;
+            accessible-role:button;accessible-label:ChatCopy.all-stickers;
+            accessible-action-default=>{root.close-premium();}
+            clicked=>{root.close-premium();}
+            Image {x:4px;width:16px;height:16px;source:@image-url("icons/back.svg");colorize:Palette.secondary;}
+            Text {
+                x:26px;width:parent.width - 29px;text:ChatCopy.all-stickers;color:Palette.secondary;
+                font-size:14px;vertical-alignment:center;overflow:elide;
+            }
+        }
+        // Retain the old inset treatment for button navigation or unknown mode.
+        // Never fade over the gesture-overlay artwork.
+        if Metrics.mobile && root.bottom-sheet && !root.keyboard-visible
+            && root.bottom-fill>0px && root.gesture-paint-tail==0px && grid.height>0px: Rectangle {
+            x:0px;y:parent.height - self.height;width:parent.width;
+            height:min(8px,grid.height,root.bottom-fill);
+            property <color> floor-matte: Glass.matte-tint.with-alpha(1.0)
+                .mix(Palette.canvas.with-alpha(1.0),Glass.matte-tint.alpha / 255.0);
+            background:@linear-gradient(180deg,self.floor-matte.with-alpha(0.0) 0%,self.floor-matte 85%,self.floor-matte 100%);
+        }
+        if root.dock>0px: PickerTabs {
+            property <bool> visible-pill:!root.dock-hidden || !root.scrollable;
+            // Keep the selector's existing clearance above the safe edge.
+            // Its reveal never moves the catalog or changes gesture hit bounds.
+            property <float> reveal:self.visible-pill ? 1 : 0;
+            animate reveal {
+                duration:Preferences.reduce-navigation ? 0ms : self.visible-pill ? 180ms : 170ms;
+                easing:cubic-bezier(0.3,0.12,0.33,1);
+            }
+            y:root.content-height - root.dock + (root.dock - self.height)/2 + 10px * (1 - self.reveal);
+            width:max(1px,min(223px,parent.width - 24px));height:min(35px,root.dock);
+            // Disable immediately when departing, and don't capture input
+            // before the returning selector is clearly visible.
+            page:root.page;floating:true;editing:root.editing;available:self.visible-pill && self.reveal>=0.85;
+            opacity:self.reveal;
+            visible:self.reveal>0;
+            select(page)=>{root.mode(page);}
+        }
+    }
+    // A bottom swipe still belongs to Android. If Android forwards an ordinary
+    // tap/drag here, do not start a picker flick or pass it to the chat.
+    if root.gesture-paint-tail>0px: TouchArea {
+        x:0px;y:root.content-height;width:root.width;height:root.gesture-paint-tail;
+        scroll-event(event) => {return accept;}
+    }
+    property <image> no-image;
+}

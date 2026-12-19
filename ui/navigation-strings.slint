@@ -1,0 +1,22 @@
+// Localized presentation only. Route IDs remain stable across language switches.
+export global NavStrings {
+    out property <[string]> tabs: [
+        @tr("nav.tab.contacts" => "Contacts"),
+        @tr("nav.tab.calls" => "Calls"),
+        @tr("nav.tab.chats" => "Chats"),
+        @tr("nav.tab.settings" => "Settings")
+    ];
+    out property <[string]> sections: [
+        @tr("settings.appearance.title" => "Appearance"),
+        @tr("settings.folders.title" => "Chat Folders"),
+        @tr("settings.notifications.title" => "Notifications and Sounds"),
+        @tr("settings.privacy.title" => "Privacy"),
+        @tr("settings.data.title" => "Data and Storage"),
+        @tr("settings.devices.title" => "Devices"),
+        @tr("settings.language.title" => "Language"),
+        @tr("settings.premium.title" => "Premium and Gifts")
+    ];
+    public pure function section-title(id: int, fallback: string) -> string {
+        return id >= 0 && id < self.sections.length ? self.sections[id] : fallback;
+    }
+}

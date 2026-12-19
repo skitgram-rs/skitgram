@@ -1,4 +1,11 @@
 //! Single-account client. Only the worker sees TDLib JSON or real IDs.
+#[cfg(feature = "animated-tgs")]
+#[path = "live/builtin_emoji.rs"]
+mod builtin_emoji;
+#[cfg(all(target_os = "android", feature = "animated-tgs"))]
+#[path = "live/builtin_emoji_seam.rs"]
+mod builtin_emoji_seam;
+
 use super::{native::Client, AuthorizationState as State};
 use crate::domain::{ChatId, ChatSummary, MessageView};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -11,13 +18,27 @@ use std::{
 };
 
 mod account;
+mod storage;
+mod devices;
+mod privacy;
 mod attachments;
 mod decoders;
+mod stickers;
 mod dialogs;
 mod downloads;
 mod gallery;
 mod heights;
 mod history;
+pub(crate) mod native_notifications;
+#[cfg(target_os = "android")]
+mod android_notice_model;
+#[cfg(target_os = "android")]
+pub(crate) mod notifications_android;
+#[cfg(windows)]
+pub(crate) mod notifications_windows;
+#[cfg(windows)]
+#[doc(hidden)]
+pub use notifications_windows::handle_cli as windows_notification_cli;
 mod planner;
 mod playback;
 #[doc(hidden)]
@@ -29,28 +50,56 @@ use account::{AccountState, Profile};
 mod sync;
 use crate::domain::Delivery;
 pub use bridge::bind;
+#[cfg(windows)]
+pub(crate) use bridge::desktop_account_dir;
+#[cfg(all(target_os = "android", feature = "animated-tgs"))]
+pub(crate) use bridge::emoji_lifecycle;
 #[cfg(feature = "history-lab")]
 pub use bridge::lab;
 use sync::{Media, Meta};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct GallerySearchTicket {
+    epoch: i32,
+    serial: i32,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum GallerySearchOutcome {
+    Results(String),
+    Failed,
+}
 
 enum Command {
     Unlock(String),
     Submit(State, String),
     Refresh,
-    History(i32, u64),
+    History(i32, u64, Option<i64>),
     Gallery(i32, i32, String, String),
+    GallerySearch(GallerySearchTicket, String),
+    StickerLoad(i32, i32, i32, u64), // request, tab, chat handle, generation
+    StickerBrowse(i32,i32,i32,u64,String,String,String),
+    StickerSend(i32, i32, i32, u64, Option<i64>),
+    Edit(i32, i64, u64, u64, String),
     Fetch(playback::Ticket),
+    #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+    FetchBuiltinTgs(playback::Ticket,i64,bool),
     Listened(playback::Ticket),
     Recorded(i32, PathBuf, bool, i32, bool, Option<i64>),
     Peer(i32),
     Send(i32, String, Option<i64>),
     Manage(i32, Vec<i64>, Option<i32>),
     Message(i32, i64, MessageOp),
+    ReactionMenu(i32, u64, i64, i32),
     Seen(i32, u64, u32, Vec<i64>),
     Retry(u64),
     Jump(i32, u64, u64, i64),
     Reset(u64),
     Settings,
+    RefreshStorage,
+    RefreshDevices,
+    RefreshPrivacy,
+    SystemNotifications(bool),
     Save(Profile),
     Toggle(i32),
     RemoveKey,
@@ -75,13 +124,13 @@ enum Command {
 enum MessageOp {
     Pin,
     Edit(String),
-    React(String),
+    React(String, bool, u64),
 }
 enum Update {
-    Status(i32, String, bool),
+    Status(i32, presence::Subtitle, bool),
     Thumb(u64, attachments::Key, image::RgbaImage, decoders::Permit),
     Evict(u64, Vec<attachments::Key>),
-    Connection(&'static str),
+    Connection(ConnectionPhase),
     Stage(State),
     Legacy(bool),
     Profile(Profile),
@@ -89,21 +138,40 @@ enum Update {
     Alert(i32, bool),
     Folders(Vec<String>),
     Calls(Vec<(i32, String, String, i64, i64, i64, bool, bool)>),
-    Contacts(Vec<(i32, String, String, i64)>),
+    Contacts(Vec<(i32, String, Option<presence::PrivatePresence>, i64)>),
     CallLink(String),
     RemovedCalls(i32, Vec<i64>),
     Open(i32, String),
+    ShelfJump(i32, i32, i32, i64, bool),
     Archive(i32, String),
     ArchiveCount(i32, i32),
     Notice(&'static str),
+    AuthNotice(AuthErrorKind, State),
     Rows(i32, u64, dialogs::Patch),
     Invalidate(i32),
+    StickerRows(i32, Vec<(String, bool)>, stickers::Status),
+    StickerCatalog(i32,stickers::Layout),
+    StickerIssue(i32,Option<stickers::UnavailableSection>,stickers::Status),
+    StickerCells(i32,Vec<(usize,String,bool)>),
+    StickerCategories(i32,Vec<(String,String,String)>),
+    StickerMotion(i32, usize, playback::MediaFile),
+    StickerImage(i32, usize, image::RgbaImage, decoders::Permit),
+    Edited(u64, i64, u64, bool),
+    ReactionMenu(u64, i64, i32, Vec<String>),
+    Reaction(u64, u64, bool), // chat generation, tap token, TDLib result
     Photo(i64, Vec<u8>, Option<i64>, decoders::Permit),
-    Settings(&'static str, String),
+    Privacy(privacy::Snapshot),
+    Storage(storage::Snapshot),
+    Devices(devices::Snapshot),
     Rejected(i32, String),
     Me(String, String, i64, i32),
     Gallery(i32, String, Value),
+    GalleryUser(i32, Value, Option<presence::PrivatePresence>),
+    GallerySearch(GallerySearchTicket, GallerySearchOutcome),
     GalleryImage(i32, i64, image::RgbaImage, decoders::Permit),
+    GalleryShelfImage(i32, u64, i64, image::RgbaImage, decoders::Permit),
+    #[cfg(target_os = "android")]
+    GalleryShelfPending(gallery::ShelfPending),
     Player(
         playback::Ticket,
         playback::MediaFile,
@@ -111,15 +179,17 @@ enum Update {
     ),
     Peer(i32, String),
     History(history::Patch),
+    #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+    StandaloneEmojiSent(u64, i32, i64, String),
     End(&'static str),
 }
 
+const EMBEDDED_APP: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/app.bin"));
+fn app_namespace() -> i32 {
+    i32::from_le_bytes(EMBEDDED_APP[..4].try_into().unwrap())
+}
 fn app_credentials() -> (i32, &'static str) {
-    let app = include_bytes!(concat!(env!("OUT_DIR"), "/app.bin"));
-    (
-        i32::from_le_bytes(app[..4].try_into().unwrap()),
-        std::str::from_utf8(&app[4..]).unwrap(),
-    )
+    (app_namespace(), std::str::from_utf8(&EMBEDDED_APP[4..]).unwrap())
 }
 fn parameters(dir: &Path, phrase: &str) -> Value {
     let (id, hash) = app_credentials();
@@ -183,18 +253,44 @@ fn auth(stage: &State, input: &str) -> Option<Value> {
     v["@extra"] = json!("auth");
     Some(v)
 }
-fn error(v: &Value) -> &'static str {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum AuthErrorKind {
+    RateLimited,
+    InvalidPhone,
+    InvalidConfirmationCode,
+    ExpiredCode,
+    InvalidPassword,
+    AppCredentials,
+    LocalDatabase,
+    RequestFailed,
+}
+
+fn classify_error(v: &Value) -> AuthErrorKind {
     if v["code"] == 429 {
-        return "Слишком много попыток. Попробуйте позже.";
+        return AuthErrorKind::RateLimited;
     }
     match v["message"].as_str().unwrap_or("") {
-        "PHONE_NUMBER_INVALID" => "Проверьте номер и код страны.",
-        "PHONE_CODE_INVALID" | "EMAIL_CODE_INVALID" => "Проверьте код подтверждения.",
-        "PHONE_CODE_EXPIRED" => "Код истёк. Начните вход заново.",
-        "PASSWORD_HASH_INVALID" => "Неверный пароль Telegram.",
-        "API_ID_INVALID" => "Telegram отклонил реквизиты приложения.",
-        _ if v["@extra"] == "parameters" => "База не открылась. Проверьте фразу и доступ к папке.",
-        _ => "Запрос не выполнен. Проверьте соединение и повторите.",
+        "PHONE_NUMBER_INVALID" => AuthErrorKind::InvalidPhone,
+        "PHONE_CODE_INVALID" | "EMAIL_CODE_INVALID" => AuthErrorKind::InvalidConfirmationCode,
+        "PHONE_CODE_EXPIRED" => AuthErrorKind::ExpiredCode,
+        "PASSWORD_HASH_INVALID" => AuthErrorKind::InvalidPassword,
+        "API_ID_INVALID" => AuthErrorKind::AppCredentials,
+        _ if v["@extra"] == "parameters" => AuthErrorKind::LocalDatabase,
+        _ => AuthErrorKind::RequestFailed,
+    }
+}
+
+// Existing non-auth callers still receive exactly the old copy.
+fn legacy_error_text(kind: AuthErrorKind) -> &'static str {
+    match kind {
+        AuthErrorKind::RateLimited => "Слишком много попыток. Попробуйте позже.",
+        AuthErrorKind::InvalidPhone => "Проверьте номер и код страны.",
+        AuthErrorKind::InvalidConfirmationCode => "Проверьте код подтверждения.",
+        AuthErrorKind::ExpiredCode => "Код истёк. Начните вход заново.",
+        AuthErrorKind::InvalidPassword => "Неверный пароль Telegram.",
+        AuthErrorKind::AppCredentials => "Telegram отклонил реквизиты приложения.",
+        AuthErrorKind::LocalDatabase => "База не открылась. Проверьте фразу и доступ к папке.",
+        AuthErrorKind::RequestFailed => "Запрос не выполнен. Проверьте соединение и повторите.",
     }
 }
 
@@ -278,9 +374,14 @@ fn body(m: &Value) -> String {
     }
     .into()
 }
-fn preview(m: &Value) -> String {
-    let c = &m["content"];
-    let mut text = [
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum DialogMediaPreview {
+    VoiceNote(u64),
+    VideoNote,
+}
+
+fn preview_payload(c: &Value) -> Option<&str> {
+    [
         &c["text"]["text"],
         &c["caption"]["text"],
         &c["document"]["file_name"],
@@ -291,7 +392,27 @@ fn preview(m: &Value) -> String {
     .into_iter()
     .filter_map(Value::as_str)
     .find(|s| !s.trim().is_empty())
-    .unwrap_or("")
+}
+
+// Only captions generated by the dialog renderer; real preview payload stays opaque.
+fn dialog_media_preview(m: &Value) -> Option<DialogMediaPreview> {
+    let c = m.get("content")?;
+    if preview_payload(c).is_some() {
+        return None;
+    }
+    match c["@type"].as_str()? {
+        "messageVoiceNote" => Some(DialogMediaPreview::VoiceNote(
+            c["voice_note"]["duration"].as_u64().unwrap_or(0),
+        )),
+        "messageVideoNote" => Some(DialogMediaPreview::VideoNote),
+        _ => None,
+    }
+}
+
+fn preview(m: &Value) -> String {
+    let c = &m["content"];
+    let mut text = preview_payload(c)
+        .unwrap_or("")
     .split_whitespace()
     .collect::<Vec<_>>()
     .join(" ");
@@ -332,6 +453,20 @@ fn summary(c: &Value) -> Option<ChatSummary> {
         is_muted: muted(&c["notification_settings"]),
     })
 }
+fn reaction_counts(info: &Value) -> Vec<(String, i32, bool)> {
+    info["reactions"]["reactions"].as_array().into_iter().flatten().filter_map(|r| {
+        let kind = &r["type"];
+        let label = match kind["@type"].as_str()? {
+            "reactionTypeEmoji" => kind["emoji"].as_str()?,
+            "reactionTypePaid" => "⭐",
+            "reactionTypeCustomEmoji" => "✨",
+            _ => return None,
+        };
+        let count = r["total_count"].as_i64()?.clamp(0, i32::MAX as i64) as i32;
+        (count > 0 && !label.is_empty()).then(|| (label.to_owned(), count, r["is_chosen"] == true))
+    }).collect()
+}
+
 fn message(v: &Value, chat_id: i64, names: &HashMap<i64, String>) -> Option<MessageView> {
     if v["chat_id"] != chat_id {
         return None;
@@ -348,6 +483,11 @@ fn message(v: &Value, chat_id: i64, names: &HashMap<i64, String>) -> Option<Mess
         .then(|| attachments::describe(&v["content"]))
         .flatten();
     Some(MessageView {
+        #[cfg(feature = "animated-tgs")]
+        builtin_emoji: builtin_emoji::candidate(v),
+        #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+        regular_tgs: builtin_emoji::native_tgs(v),
+        reactions: reaction_counts(&v["interaction_info"]),
         thumbnail: attachments::preview_id(&preview),
         preview,
         ephemeral: v["self_destruct_type"].is_object(),
@@ -387,7 +527,7 @@ fn message(v: &Value, chat_id: i64, names: &HashMap<i64, String>) -> Option<Mess
             .as_str()
             .unwrap_or("")
             .into(),
-        sticker: v["content"]["@type"] == "messageSticker",
+        sticker: matches!(v["content"]["@type"].as_str(), Some("messageSticker" | "messageAnimatedEmoji")),
         sender_photo: 0,
         text: message_body(v),
         sent_at_unix: v["date"].as_i64().unwrap_or(0),
@@ -399,6 +539,10 @@ fn message(v: &Value, chat_id: i64, names: &HashMap<i64, String>) -> Option<Mess
             _ => Delivery::Sent,
         },
     })
+}
+
+fn player_file(t: playback::Ticket, inbox: &Inbox, gallery: &gallery::Gallery) -> Option<i64> {
+    if t.shelf.is_some() { gallery.playback_file(t) } else { t.file(inbox) }
 }
 
 #[derive(Default)]
@@ -603,6 +747,17 @@ impl Inbox {
                     self.history_dirty = true;
                 }
             }
+            "updateMessageInteractionInfo"
+                if self.selected.is_some() && v["chat_id"].as_i64() == self.selected =>
+            {
+                if let Some(m) = self.messages.iter_mut().find(|m| v["message_id"] == m.id) {
+                    let counts = reaction_counts(&v["interaction_info"]);
+                    if counts != m.reactions {
+                        m.reactions = counts;
+                        self.history_dirty = true;
+                    }
+                }
+            }
             "updateMessageContentOpened"
                 if self.selected.is_some() && v["chat_id"].as_i64() == self.selected =>
             {
@@ -642,7 +797,11 @@ impl Inbox {
                         .as_str()
                         .unwrap_or("")
                         .into();
-                    m.sticker = v["new_content"]["@type"] == "messageSticker";
+                    m.sticker = matches!(content["@type"].as_str(), Some("messageSticker" | "messageAnimatedEmoji"));
+                    #[cfg(feature = "animated-tgs")]
+                    { m.builtin_emoji = allowed.then(|| builtin_emoji::candidate(&edited)).flatten(); }
+                    #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+                    { m.regular_tgs = allowed && builtin_emoji::native_tgs(&edited); }
                     m.text = message_body(&json!({"content":v["new_content"]}));
                     self.history_dirty = true;
                 }
@@ -791,15 +950,53 @@ fn list_rejects_late_pages_and_reopened_folder() {
     assert!(!list.current(&expanded["@extra"], -1));
 }
 
-fn connection_label(kind: &str) -> &'static str {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ConnectionPhase {
+    Quiet,
+    WaitingForNetwork,
+    ConnectingToProxy,
+    Connecting,
+    Updating,
+    Unknown,
+}
+
+fn connection_phase(kind: &str) -> ConnectionPhase {
     match kind {
-        "connectionStateWaitingForNetwork" => "Поиск сети…",
-        "connectionStateConnectingToProxy" => "Прокси…",
-        "connectionStateConnecting" => "Подключение…",
-        "connectionStateUpdating" => "Обновление…",
-        "connectionStateReady" => "",
-        _ => "Соединение…",
+        "connectionStateWaitingForNetwork" => ConnectionPhase::WaitingForNetwork,
+        "connectionStateConnectingToProxy" => ConnectionPhase::ConnectingToProxy,
+        "connectionStateConnecting" => ConnectionPhase::Connecting,
+        "connectionStateUpdating" => ConnectionPhase::Updating,
+        "connectionStateReady" => ConnectionPhase::Quiet,
+        _ => ConnectionPhase::Unknown,
     }
+}
+
+#[cfg(target_os = "android")]
+fn android_notice_effects(
+    client: &Client,
+    policy: &mut native_notifications::Policy,
+    cards: &mut android_notice_model::ConversationCards,
+    actions: &notifications_android::ActionSession,
+    effects: Vec<android_notice_model::Effect>,
+) {
+    use android_notice_model::Effect;
+    let mut removed = Vec::new();
+    for effect in effects {
+        match effect {
+            Effect::Send(request) => actions.send_if_current(|| client.send(request)),
+            Effect::Remove(id) => {
+                policy.forget_android(id);
+                cards.remove(id);
+                removed.push(id);
+            }
+            Effect::Error { id, uncertain } => {
+                // Keep inert presentation identity until the TD leaf retracts;
+                // the v3 action model has already invalidated its route.
+                actions.failed(id, uncertain);
+            }
+        }
+    }
+    actions.remove(&removed, false);
 }
 
 fn run(
@@ -807,6 +1004,7 @@ fn run(
     rx: Receiver<Command>,
     emit: impl Fn(Update),
     offline: bool,
+    mut want_notices: bool,
     reports: history::Reports,
 ) -> &'static str {
     if std::fs::create_dir_all(&dir).is_err() {
@@ -825,10 +1023,28 @@ fn run(
     let mut downloads = downloads::Pool::default();
     let mut lane = decoders::Lane::new();
     let mut player: Option<playback::Ticket> = None;
-    let mut connection = "";
+    let mut connection = ConnectionPhase::Quiet;
     let mut automatic = true;
     let mut gallery = gallery::Gallery::default();
+    #[cfg(target_os = "android")]
+    let mut shelf_pending = None;
+    let mut picker = stickers::Picker::default();
+    #[cfg(feature = "animated-tgs")]
+    let mut emoji = builtin_emoji::Resolver::default();
     let mut account = AccountState::default();
+    let mut storage = storage::Requests::default();
+    let mut devices = devices::Requests::default();
+    let mut privacy = privacy::Requests::default();
+    let mut notices = native_notifications::Policy::default();
+    #[cfg(target_os = "android")]
+    let mut android_notices = android_notice_model::Model::default();
+    #[cfg(target_os = "android")]
+    let mut android_cards = android_notice_model::ConversationCards::default();
+    #[cfg(target_os = "android")]
+    let android_actions=(!offline).then(||notifications_android::attach_actions(reports.clone()));
+    let mut notice_account = None;
+    let mut configured_notices = None;
+    let mut first_connection_ready = false;
     let mut folder = 0i64;
     let mut users = Handles::default();
     let mut call_keys = std::collections::HashSet::new();
@@ -843,10 +1059,13 @@ fn run(
     let mut last_flush = Instant::now();
     let mut busy = false;
     let mut logged_out = false;
+    let mut logout_pending = false;
     let mut lists = ListRequests::default();
     let mut pages = 0;
     let mut sequence = 0u64;
     let mut submissions = HashMap::<u64, (i32, String)>::new();
+    #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+    let mut emoji_deliveries = builtin_emoji_seam::Deliveries::default();
     let mut limit = 100;
     let mut reorder: Option<Instant> = None;
     // Everything received so far has reached the UI.
@@ -870,12 +1089,46 @@ fn run(
                     emit(Update::Notice("Проверьте формат введённых данных."))
                 }
             }
+            Ok(Command::StickerLoad(req,tab,h,open)) => {
+                if stage==State::Ready && open==inbox.generation && inbox.selected==inbox.handles.resolve(h) {
+                    picker.load(req,tab,inbox.selected,open,|q|client.send(q));
+                }
+            }
+            Ok(Command::StickerBrowse(req,tab,h,open,pack,query,chip)) => {
+                if stage==State::Ready && open==inbox.generation && inbox.selected==inbox.handles.resolve(h) {
+                    picker.browse(req,tab,&pack,&query,&chip);
+                }
+            }
+            Ok(Command::StickerSend(req,index,h,open,reply)) => {
+                let sent=stage==State::Ready && open==inbox.generation && inbox.selected==inbox.handles.resolve(h)
+                    && picker.send_request(req,index,inbox.selected,open,reply).map(|q|client.send(q)).is_some();
+                if !sent { emit(Update::Notice("Не отправлено: панель больше не относится к этому чату.")); }
+            }
+            Ok(Command::Edit(h,id,open,token,text)) => {
+                let result = if stage==State::Ready && open==inbox.generation {
+                    inbox.message_request(h,id,&MessageOp::Edit(text))
+                } else {None};
+                if let Some(mut q)=result {
+                    q["@extra"]=json!({"edited":id,"open":open,"attempt":token}); client.send(q);
+                } else {emit(Update::Edited(open,id,token,false))}
+            }
             Ok(Command::PostPhoto(path)) if stage==State::Ready && account.id>0=>{
                 if !lane.story(account.id,path){emit(Update::Notice("Фото уже обрабатывается."))}
             }
+            Ok(Command::GallerySearch(ticket, query)) if stage == State::Ready => {
+                gallery.search(&client, ticket, &query);
+            }
             Ok(Command::Gallery(e,h,k,arg)) if stage==State::Ready=>{
                 let id=if h==0{account.id}else{inbox.handles.resolve(h).unwrap_or_default()};
-                gallery.command(&client,e,id,h==0,&k,&arg,&emit);
+                if k == "source" {
+                    if let Some((chat, message, own)) = gallery.source_chat(e, &arg) {
+                        if let Some(generation) = arg.split_once(':').and_then(|(g, _)| g.parse::<i32>().ok()) {
+                            emit(Update::ShelfJump(e, generation, inbox.handles.insert(chat), message, own));
+                        }
+                    }
+                } else {
+                    gallery.command(&client,e,id,h==0,&k,&arg,&emit);
+                }
             }
             Ok(Command::Peer(h)) if stage==State::Ready=>{
                 if let Some(id)=inbox.handles.resolve(h){
@@ -942,13 +1195,49 @@ fn run(
                     }
                 }
             }
+            Ok(Command::SystemNotifications(on)) => want_notices = on,
             Ok(Command::Settings) if stage == State::Ready => {
-                account.settings(&client);
-                client.send(json!({"@type":"getActiveSessions","@extra":"devices"}));
-                client.send(json!({"@type":"getAccountTtl","@extra":"ttl"}));
-                client.send(json!({"@type":"getUserPrivacySettingRules","setting":{"@type":"userPrivacySettingShowPhoneNumber"},"@extra":"privacy"}));
+                account.read_alerts(&client);
+            }
+            Ok(Command::RefreshStorage) if stage == State::Ready && !logged_out && !logout_pending => {
+                if let Some(request) = storage.begin(Instant::now()) {
+                    emit(Update::Storage(storage::Snapshot::Loading));
+                    client.send(request);
+                }
+            }
+            Ok(Command::RefreshDevices) if stage == State::Ready && !logged_out && !logout_pending => {
+                if let Some(request) = devices.begin(Instant::now()) {
+                    emit(Update::Devices(devices::Snapshot::Loading));
+                    client.send(request);
+                }
+            }
+            Ok(Command::RefreshPrivacy) if stage == State::Ready && !logged_out && !logout_pending => {
+                if let Some((snapshot, reads)) = privacy.begin(Instant::now()) {
+                    emit(Update::Privacy(snapshot));
+                    for request in reads {
+                        client.send(request);
+                    }
+                }
             }
             Ok(Command::Logout) if stage == State::Ready => {
+                storage.invalidate();
+                devices.invalidate();
+                privacy.invalidate();
+                emit(Update::Storage(storage::Snapshot::Idle));
+                emit(Update::Devices(devices::Snapshot::Idle));
+                emit(Update::Privacy(privacy::Snapshot::default()));
+                // Invalidate queued notices before requesting the account change.
+                #[cfg(not(target_os = "android"))]
+                notices.activate(None, native_notifications::deliver);
+                #[cfg(target_os = "android")]
+                {
+                    notices.activate(None, |_| {});
+                    android_notices.logout();
+                    android_cards.clear();
+                    if let Some(actions) = &android_actions { actions.clear(); }
+                }
+                notice_account = None;
+                logout_pending = true;
                 client.send(json!({"@type":"logOut","@extra":"logout"}));
             }
             Ok(Command::Refresh) if stage == State::Ready => {
@@ -956,17 +1245,39 @@ fn run(
                 client.send(lists.request(limit,folder))
             }
             Ok(Command::Listened(ticket)) if stage==State::Ready=>{
-                if let Some(m)=ticket.item(&inbox).filter(|m|matches!(m.asset.0,3|5)&&!m.outgoing&&!m.listened){
+                if let Some((chat, id)) = gallery.mark_listened(ticket) {
+                    client.send(json!({"@type":"openMessageContent","chat_id":chat,"message_id":id}));
+                } else if let Some(m)=ticket.item(&inbox).filter(|m|matches!(m.asset.0,3|5)&&!m.outgoing&&!m.listened){
                     client.send(json!({"@type":"openMessageContent","chat_id":m.chat_id,"message_id":m.id}));
+                }
+            }
+            #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+            Ok(Command::FetchBuiltinTgs(ticket,asset,refresh))=>{
+                // Speculative typed replay must not displace a positive
+                // foreground owner even if the UI changed across this queue.
+                let allowed = stage==State::Ready
+                    && player.is_none_or(|t|t.preview())
+                    && ticket.preview()
+                    && ticket.item(&inbox).is_some_and(|m|m.regular_tgs && m.asset.1==asset);
+                if !allowed {
+                    emit(Update::Player(ticket,Default::default(),None));
+                }else if let Some(path)=(!refresh).then(||inbox.originals.path(asset)).flatten() {
+                    player=None;
+                    emit(Update::Player(ticket,playback::MediaFile::local(4,path),None));
+                }else if let Some(mut q)=ticket.download(asset){
+                    q["limit"]=json!(64*1024);
+                    player=Some(ticket);
+                    client.send(q);
                 }
             }
             Ok(Command::Fetch(ticket)) if stage==State::Ready=>{
                 player=None;
                 lane.cancel_original();
-                if let Some(path)=ticket.file(&inbox).and_then(|id|inbox.originals.path(id)){
+                let file = player_file(ticket, &inbox, &gallery);
+                if let Some(path)=file.and_then(|id|inbox.originals.path(id)){
                     if ticket.kind==1{player=Some(ticket);lane.request_original(ticket,path)}
                     else{emit(Update::Player(ticket,playback::MediaFile::local(ticket.kind,path),None))}
-                }else if let Some(q)=ticket.fetch(&inbox){player=Some(ticket);client.send(q)}
+                }else if let Some(q)=file.and_then(|id| ticket.download(id)){player=Some(ticket);client.send(q)}
                 else{emit(Update::Player(ticket,Default::default(),None));}
             }
             Ok(Command::Recorded(h,path,video,duration,once,reply)) if stage==State::Ready=>{
@@ -982,6 +1293,24 @@ fn run(
                 if let Some(q)=inbox.manage_request(h,ids,destination) {client.send(q)}
                 else {emit(Update::Notice("Выбор устарел. Выберите сообщения заново."))}
             }
+            Ok(Command::ReactionMenu(h, open, id, serial)) if stage == State::Ready => {
+                if let Some(chat) = inbox.selected.filter(|chat| {
+                    inbox.generation == open && inbox.handles.resolve(h) == Some(*chat) && id > 0
+                    && inbox.messages.binary_search_by_key(&id, |m| m.id).is_ok()
+                }) {
+                    client.send(json!({"@type":"getMessageAvailableReactions","chat_id":chat,
+                        "message_id":id,"row_size":7,"@extra":{"reaction_menu":serial,"row":id,"open":open}}));
+                }
+            }
+            Ok(Command::Message(h, id, op @ MessageOp::React(_, _, token))) => {
+                if let Some(q) = inbox.message_request(h, id, &op).filter(|_| stage == State::Ready) {
+                    client.send(q)
+                } else {
+                    emit(Update::Reaction(inbox.generation, token, false));
+                    inbox.history.retry_row(id);
+                    inbox.history_dirty = true;
+                }
+            }
             Ok(Command::Message(h,id,op)) if stage==State::Ready => {
                 if let Some(q)=inbox.message_request(h,id,&op) {client.send(q)}
                 else {emit(Update::Notice("Сообщение недоступно. Откройте чат заново."))}
@@ -993,6 +1322,13 @@ fn run(
                     }
                     sequence += 1;
                     q["@extra"]["request"] = json!(sequence);
+                    #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+                    if account.id>0 {
+                        if let (Some(chat),Some(symbol))=(inbox.selected,builtin_emoji::local_text(&text)) {
+                            let s=builtin_emoji_seam::Scope {account:account.id,chat,open:inbox.generation};
+                            emoji_deliveries.submit(s,sequence,symbol,Instant::now());
+                        }
+                    }
                     submissions.insert(sequence, (h, text));
                     client.send(q)
                 } else {
@@ -1006,19 +1342,36 @@ fn run(
                     client.send(q)
                 }
             }
-            Ok(Command::History(h,open)) if stage == State::Ready => {
+            Ok(Command::History(h,open,around)) if stage == State::Ready => {
                 if let Some(id) = inbox.handles.resolve(h) {
                     if let Some(old) = inbox.selected {
                         client.send(json!({"@type":"closeChat","chat_id":old}));
                     }
+                    picker=Default::default();
                     inbox.select(Some(id));
+                    if notice_account.is_some() && native_notifications::active_chat(Some(id)).is_some() {
+                        #[cfg(not(target_os = "android"))]
+                        notices.clear_chat(id, native_notifications::deliver);
+                        #[cfg(target_os = "android")]
+                        if let Some(actions) = &android_actions {
+                            let mut removed = Vec::new();
+                            notices.clear_chat(id, |effect| {
+                                if let native_notifications::NoticeAction::Remove(n) = effect {
+                                    android_notices.remove(n);
+                                    android_cards.remove(n);
+                                    removed.push(n);
+                                }
+                            });
+                            actions.remove(&removed, false);
+                        }
+                    }
                     inbox.generation=open;
                     player=None;
                     lane.cancel_original();
                     presence.open(&client,id,h);
                     thumbs=Default::default();
                     client.send(json!({"@type":"openChat","chat_id":id}));
-                    if let Some(q) = inbox.fetch() {
+                    if let Some(q) = if let Some(id) = around { inbox.jump(id) } else { inbox.fetch() } {
                         client.send(q)
                     }
                 }
@@ -1027,7 +1380,7 @@ fn run(
                 if let Some(q)=inbox.schedule(Instant::now(),true){client.send(q)}
             }
             Ok(Command::Jump(h,old,open,id)) if old==inbox.generation && inbox.selected==inbox.handles.resolve(h)=>{
-                player=None;
+                picker=Default::default();player=None;
                 lane.cancel_original();
                 thumbs=Default::default();
                 inbox.generation=open;
@@ -1042,23 +1395,83 @@ fn run(
                     client.send(json!({"@type":"closeChat","chat_id":old}));
                 }
                 presence=Default::default();thumbs=Default::default();player=None;lane.cancel_original();
+                picker=Default::default();
                 inbox.select(None)
             }
             _ => {}
+        }
+        let configure = stage == State::Ready && !offline && !logout_pending && want_notices && native_notifications::SUPPORTED;
+        if stage == State::Ready && !offline && native_notifications::SUPPORTED && Some(configure) != configured_notices {
+            configured_notices = Some(configure);
+            if configure {
+                client.send(json!({"@type":"setOption","name":"notification_group_size_max",
+                    "value":{"@type":"optionValueInteger","value":"3"},"@extra":"native-notification-config"}));
+            }
+            client.send(json!({"@type":"setOption","name":"notification_group_count_max",
+                "value":{"@type":"optionValueInteger","value":if configure {"8"} else {"0"}},
+                "@extra":"native-notification-config"}));
+        }
+        let owner = (configure && first_connection_ready && !logged_out && account.id > 0).then_some(account.id);
+        if owner != notice_account {
+            notice_account = owner;
+            #[cfg(not(target_os = "android"))]
+            notices.activate(owner, native_notifications::deliver);
+            #[cfg(target_os = "android")]
+            {
+                notices.activate(owner, |_| {});
+                android_cards.clear();
+                if let Some(actions) = &android_actions { actions.clear(); }
+            }
+            if owner.is_some() {
+                account.read_alerts(&client);
+            }
+        }
+        #[cfg(target_os = "android")]
+        if let Some(actions)=&android_actions {
+            android_notices.account(owner);
+            let queued=actions.take();
+            let permitted=owner.is_some() && (queued.is_empty() || notifications_android::permission_status()==1);
+            let now=Instant::now();
+            let expired=android_notices.expire(now);
+            android_notice_effects(&client, &mut notices, &mut android_cards, actions, expired);
+            for (id,event) in queued {
+                let request=if permitted && notices.android_target(id).is_some() {
+                    android_notices.begin(id,event,now)
+                } else {None};
+                if let Some(q)=request {
+                    actions.send_if_current(|| client.send(q));
+                } else {
+                    actions.failed(id, false);
+                }
+            }
         }
         if reorder.is_some_and(|t| t.elapsed() >= Duration::from_millis(450)) {
             client.send(lists.request(limit, folder));
             reorder = None;
         }
         let mail = reports.take();
+        if let Some((req, first, end)) = mail.picker_window { picker.window(req, first, end); }
+        if let Some((req, first, end)) = mail.picker_rail {picker.rail_window(req,first,end);}
+        picker.pump(|q|client.send(q),&emit);
+        if let Some((req, index)) = mail.picker_motion { picker.motion(req, index); }
         if player.is_some()
-            && (mail.cancel == player || player.is_some_and(|t| t.file(&inbox).is_none()))
+            && (mail.cancel == player || player.is_some_and(|t| player_file(t, &inbox, &gallery).is_none()))
         {
             player = None;
             lane.cancel_original();
         }
+        #[cfg(feature = "animated-tgs")]
+        emoji.account(if stage == State::Ready && !offline && !logged_out { account.id } else { 0 });
+        #[cfg(feature = "animated-tgs")]
+        let new_emoji_report = mail.view.is_some();
         if let Some(view) = mail.view {
+            #[cfg(feature = "animated-tgs")]
+            emoji.report(&view, Instant::now());
             inbox.report(view);
+        }
+        #[cfg(feature = "animated-tgs")]
+        if let Some(request) = emoji.poll(&mut inbox, Instant::now(), new_emoji_report) {
+            client.send(request);
         }
         if stage == State::Ready {
             for file in mail.portraits {
@@ -1102,7 +1515,7 @@ fn run(
             match result {
                 decoders::Output::Original(t, path, pixels) if player == Some(t) => {
                     player = None;
-                    if t.file(&inbox).is_some() {
+                    if player_file(t, &inbox, &gallery).is_some() {
                         emit(Update::Player(
                             t,
                             playback::MediaFile::local(t.kind, path),
@@ -1116,7 +1529,11 @@ fn run(
                         emit(Update::Thumb(inbox.generation, key, pixels, permit))
                     }
                 }
+                decoders::Output::Sticker(req,index,img) => {
+                    if let Some(img)=img { emit(Update::StickerImage(req,index,img,permit)); }
+                }
                 decoders::Output::Profile(e, id, img) => gallery.finish(e, id, img, permit, &emit),
+                decoders::Output::ShelfThumbnail(e,generation,id,img) => gallery.finish_shelf(e,generation,id,img,permit,&emit),
                 decoders::Output::Story(owner, Some(photo))
                     if stage == State::Ready && owner == account.id && !logged_out =>
                 {
@@ -1128,23 +1545,38 @@ fn run(
                 decoders::Output::Avatar(id, img) => inbox.media.finish(id, img, permit, &emit),
             }
         }
-        let playing = player.and_then(|t| t.file(&inbox));
+        let playing = player.and_then(|t| player_file(t, &inbox, &gallery));
         downloads.expire(Instant::now(), |id| {
             thumbs.completed(id, None);
             inbox.media.completed(id, None);
             gallery.completed(id, None);
+            picker.completed(id, None);
         });
         thumbs.offer(&mut downloads);
         inbox.media.offer(&mut downloads);
         gallery.offer(&mut downloads);
+        picker.offer(&mut downloads);
+        if let Some((req, index, file)) = picker.motion_ready() { emit(Update::StickerMotion(req, index, file)); }
         downloads.submit(playing, |q| client.send(q));
         lane.start(|| {
             thumbs
                 .visible()
+                .or_else(|| picker.next())
                 .or_else(|| gallery.next())
                 .or_else(|| inbox.media.next())
                 .or_else(|| thumbs.near())
         });
+        #[cfg(target_os = "android")]
+        {
+            let current = if stage == State::Ready && !logged_out && !logout_pending {
+                gallery.shelf_pending(&downloads, lane.shelf_flight())
+            } else {
+                None
+            };
+            if let Some(changed) = gallery::ShelfPending::edge(&mut shelf_pending, current) {
+                emit(Update::GalleryShelfPending(changed));
+            }
+        }
         // Nothing is due by time: commands and UI reports wake the reader,
         // network events return at once. Any timer keeps the old polling.
         let quiet = settled
@@ -1182,11 +1614,163 @@ fn run(
             last_flush = Instant::now();
             settled = true;
         }
+        let settings_now = Instant::now();
+        if storage.expire(settings_now) {
+            emit(Update::Storage(storage::Snapshot::Failed));
+        }
+        if devices.expire(settings_now) {
+            emit(Update::Devices(devices::Snapshot::Failed));
+        }
+        if let Some(snapshot) = privacy.expire(settings_now) {
+            emit(Update::Privacy(snapshot));
+        }
         let Some(v) = v else { continue };
         if super::native::is_wake(&v) {
             continue;
         }
         settled = false;
+        if storage::owns(&v) {
+            if let Some(snapshot) = storage.reply(&v, Instant::now()) {
+                emit(Update::Storage(snapshot));
+            }
+            continue;
+        }
+        if devices::owns(&v) {
+            if let Some(snapshot) = devices.reply(&v, settings_now) {
+                emit(Update::Devices(snapshot));
+            }
+            continue;
+        }
+        if privacy::owns(&v) {
+            if let Some(snapshot) = privacy.reply(&v, settings_now) {
+                emit(Update::Privacy(snapshot));
+            }
+            continue;
+        }
+        if v["@extra"] == "native-notification-config" { continue; }
+        if v["@extra"] == "logout" && v["@type"] == "error" { logout_pending = false; }
+        #[cfg(target_os = "android")]
+        if let Some(actions) = &android_actions {
+            // Chat rules can arrive before notification activation. They
+            // belong to this worker only; pending tokens do not cross accounts.
+            let revoked=android_notices.observe(&v,notifications_android::previews());
+            let (purged, mut revoked_members) = android_cards.purge(&revoked);
+            revoked_members.extend(revoked);
+            revoked_members.sort_unstable();
+            revoked_members.dedup();
+            for id in revoked_members {
+                android_notices.remove(id);
+                notices.forget_android(id);
+            }
+            actions.remove(&purged, true);
+            if notice_account.is_some() {
+                let effects=android_notices.result(&v);
+                // Recheck the device permission before a delayed getMessage
+                // response triggers the actual send/mark operation.
+                if effects.iter().any(|e|matches!(e,android_notice_model::Effect::Send(_)))
+                    && notifications_android::permission_status()!=1
+                {
+                    if let Some(id)=v["@extra"]["notice_action"].as_u64().and_then(|i|u32::try_from(i).ok()) {
+                        android_notices.remove(id);
+                        actions.failed(id, false);
+                    }
+                } else {
+                    android_notice_effects(&client, &mut notices, &mut android_cards, actions, effects);
+                }
+            }
+            // Never route our synthetic notification query results into chat
+            // history, or display a raw TDLib error or pending reply.
+            if v["@extra"]["notice_action"].is_number() {continue;}
+        }
+        if notice_account.is_some() {
+            let kind = v["@type"].as_str().unwrap_or_default();
+            if matches!(kind, "updateNewMessage" | "updateNotificationGroup" | "updateNotification"
+                | "updateActiveNotifications" | "updateChatReadInbox" | "chat" | "updateNewChat"
+                | "updateChatNotificationSettings" | "updateScopeNotificationSettings" | "scopeNotificationSettings") {
+                let visible = if matches!(kind, "updateNewMessage" | "updateNotificationGroup") {
+                    native_notifications::active_chat(inbox.selected)
+                } else { None };
+                #[cfg(not(target_os = "android"))]
+                notices.event(&v, visible, Instant::now(), native_notifications::deliver);
+                #[cfg(target_os = "android")]
+                if let Some(actions) = &android_actions {
+                    use native_notifications::NoticeAction;
+                    let now=Instant::now();
+                    let mut effects=Vec::new();
+                    notices.event(&v,visible,now,|effect|effects.push(effect));
+                    let mut removed = Vec::new();
+                    let mut published = Vec::new();
+                    let mut clear = false;
+                    for effect in effects {
+                        match effect {
+                            NoticeAction::Publish(notice) => {
+                                if let Some(target)=notices.android_target(notice.id) {
+                                    let Some(card) = android_cards.publish(notice.id, target.0) else {
+                                        clear = true;
+                                        break;
+                                    };
+                                    let title=inbox.chats.get(&target.0).map(|c|c.title.as_str()).unwrap_or("");
+                                    let preview = notifications_android::preview_state();
+                                    let badge=android_notices.publish(notice.id,target,preview & 1 != 0,
+                                        now,title,|sender|inbox.names.get(&sender).map(String::as_str)
+                                            .or_else(||inbox.chats.get(&sender).map(|c|c.title.as_str())));
+                                    published.push((notice, card, preview, badge));
+                                }
+                            }
+                            NoticeAction::Remove(n) => {
+                                android_notices.remove(n);
+                                android_cards.remove(n);
+                                removed.push(n);
+                            }
+                            NoticeAction::Clear => {
+                                clear = true;
+                                break;
+                            }
+                        }
+                    }
+                    if clear {
+                        android_notices.clear();
+                        android_cards.clear();
+                        actions.clear();
+                    } else {
+                        // Retractions from this TDLib event reach MAIN atomically.
+                        removed.sort_unstable();
+                        removed.dedup();
+                        actions.remove(&removed, false);
+                        for (notice, card, preview, badge) in published {
+                            if !removed.contains(&notice.id) {
+                                actions.publish(notice, card, preview, badge);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        #[cfg(feature = "animated-tgs")]
+        if v["@extra"]["builtin_emoji"].is_number() {
+            emoji.complete(&mut inbox, &v, Instant::now());
+            continue;
+        }
+        if let (Some(serial), Some(id), Some(open)) = (v["@extra"]["reaction_menu"].as_i64(),
+                v["@extra"]["row"].as_i64(), v["@extra"]["open"].as_u64()) {
+            if open == inbox.generation {
+                emit(Update::ReactionMenu(open, id, serial as i32, bridge::available_reactions(&v)));
+            }
+            continue;
+        }
+        // Acknowledge before republishing the row. The interaction update
+        // may have arrived first, or a rejection may leave the data unchanged.
+        if let (Some(id), Some(token)) = (
+            v["@extra"]["reaction"].as_i64(),
+            v["@extra"]["tap"].as_u64(),
+        ) {
+            if v["@extra"]["open"].as_u64() == Some(inbox.generation) {
+                emit(Update::Reaction(inbox.generation, token, v["@type"] == "ok"));
+                inbox.history.retry_row(id);
+                inbox.history_dirty = true;
+            }
+            continue;
+        }
         if v["@type"] == "updateUnreadChatCount" && v["chat_list"]["@type"] == "chatListArchive" {
             emit(Update::ArchiveCount(
                 v["total_count"].as_i64().unwrap_or(0) as i32,
@@ -1235,7 +1819,8 @@ fn run(
             continue;
         }
         if v["@type"] == "updateConnectionState" {
-            let next = connection_label(v["state"]["@type"].as_str().unwrap_or(""));
+            first_connection_ready |= v["state"]["@type"] == "connectionStateReady";
+            let next = connection_phase(v["state"]["@type"].as_str().unwrap_or(""));
             if next != connection {
                 connection = next;
                 if stage == State::Ready {
@@ -1244,6 +1829,15 @@ fn run(
             }
             continue;
         }
+        if picker.accept(&v,inbox.generation,&client) {continue;}
+        if let (Some(id),Some(open),Some(token))=(v["@extra"]["edited"].as_i64(),v["@extra"]["open"].as_u64(),v["@extra"]["attempt"].as_u64()) {
+            let ok=v["@type"]=="message" || v["@type"]=="ok" ||
+                (v["@type"]=="error" && v["message"]=="MESSAGE_NOT_MODIFIED");
+            if open==inbox.generation && v["@type"]=="message" && v["id"]==id {
+                inbox.receive(&json!({"@type":"updateMessageContent","chat_id":v["chat_id"],"message_id":id,"new_content":v["content"]}));
+            }
+            emit(Update::Edited(open,id,token,ok)); continue;
+        }
         presence.event(&client, &v);
         if v["@extra"]["background"].is_number() {
             if let Some((id, ok)) = downloads.complete(&v) {
@@ -1251,6 +1845,7 @@ fn run(
                 thumbs.completed(id, file);
                 inbox.media.completed(id, file);
                 gallery.completed(id, file);
+                picker.completed(id, file);
             }
             continue;
         }
@@ -1263,6 +1858,8 @@ fn run(
         if let Some(seq) = v["@extra"]["request"].as_u64() {
             if let Some((h, s)) = submissions.remove(&seq) {
                 if v["@type"] == "error" {
+                    #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+                    emoji_deliveries.forget(seq);
                     emit(Update::Rejected(h, s));
                     continue;
                 }
@@ -1308,7 +1905,7 @@ fn run(
                 .as_str()
                 .filter(|_| {
                     v["local"]["is_downloading_completed"] == true
-                        && t.file(&inbox).is_some_and(|id| v["id"] == id)
+                        && player_file(t, &inbox, &gallery).is_some_and(|id| v["id"] == id)
                 })
                 .unwrap_or_default();
             if !path.is_empty() {
@@ -1430,7 +2027,17 @@ fn run(
             continue;
         }
         if v["@type"] == "updateAuthorizationState" {
+            let was_ready = stage == State::Ready;
             stage = state(v["authorization_state"]["@type"].as_str().unwrap_or(""));
+            if was_ready && stage != State::Ready {
+                storage.invalidate();
+                devices.invalidate();
+                privacy.invalidate();
+                emit(Update::Storage(storage::Snapshot::Idle));
+                emit(Update::Devices(devices::Snapshot::Idle));
+                emit(Update::Privacy(privacy::Snapshot::default()));
+            }
+            if stage!=State::Ready {picker=Default::default();}
             busy = false;
             if stage == State::Closed {
                 break;
@@ -1462,9 +2069,6 @@ fn run(
                 emit(Update::CallLink(String::new()));
                 continue;
             }
-            if matches!(v["@extra"].as_str(), Some("privacy" | "ttl" | "devices")) {
-                continue;
-            }
             if v["@extra"] == "avatar" {
                 continue;
             }
@@ -1494,10 +2098,10 @@ fn run(
                 continue;
             }
             if v["@extra"] == "parameters" || v["@extra"] == "auth" {
-                busy = false
-            }
-            if !v["@extra"].is_null() {
-                emit(Update::Notice(error(&v)))
+                busy = false;
+                emit(Update::AuthNotice(classify_error(&v), stage.clone()));
+            } else if !v["@extra"].is_null() {
+                emit(Update::Notice(legacy_error_text(classify_error(&v))));
             }
         } else if stage == State::Ready {
             if v["@extra"] == "manage" {
@@ -1588,14 +2192,14 @@ fn run(
                             return None;
                         }
                         let photo = inbox.portraits.get(&id).copied().unwrap_or_default();
-                        let status = presence::user_label(
+                        let status = presence::local_user_presence(
                             inbox.statuses.get(&id).unwrap_or(&Value::Null),
                             chrono::Utc::now().timestamp(),
                         );
                         Some((
                             users.insert(id),
                             inbox.names.get(&id)?.clone(),
-                            status,
+                            Some(status),
                             photo,
                         ))
                     })
@@ -1690,22 +2294,6 @@ fn run(
                 // its serial above. Do not retain arbitrary TDLib file paths.
                 continue;
             }
-            match v["@extra"].as_str() {
-                Some("devices") => {
-                    if let Some(sessions) = v["sessions"].as_array() {
-                        emit(Update::Settings("devices", sessions.len().to_string()));
-                    }
-                }
-                Some("ttl") => {
-                    if let Some(days) = v["days"].as_i64() {
-                        emit(Update::Settings("ttl", format!("{days} дн.")));
-                    }
-                }
-                Some("privacy") => {
-                    emit(Update::Settings("privacy", sync::privacy_label(&v).into()))
-                }
-                _ => {}
-            }
             if v["@type"] == "user" && v["@extra"] == "me" {
                 let name = format!(
                     "{} {}",
@@ -1731,6 +2319,7 @@ fn run(
                 v["@type"].as_str(),
                 Some(
                     "updateDeleteMessages"
+                        | "updateMessageInteractionInfo"
                         | "updateMessageContent"
                         | "updateChatLastMessage"
                         | "updateNewMessage"
@@ -1744,6 +2333,14 @@ fn run(
                 }
             }
             inbox.receive(&v);
+            #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+            if matches!(v["@type"].as_str(),Some("message"|"updateMessageSendSucceeded"|"updateMessageSendFailed")) {
+                let s=inbox.selected.filter(|_|account.id>0 && !logged_out && !logout_pending)
+                    .map(|chat|builtin_emoji_seam::Scope{account:account.id,chat,open:inbox.generation});
+                if let Some((scope,(id,symbol)))=s.zip(emoji_deliveries.observed(s,&v,Instant::now(),builtin_emoji::local_result)){
+                    emit(Update::StandaloneEmojiSent(scope.open,inbox.handles.insert(scope.chat),id,symbol));
+                }
+            }
             if v["@type"] == "chats" {
                 for id in &inbox.order {
                     if !inbox.chats.contains_key(id) {
@@ -1757,6 +2354,10 @@ fn run(
             }
         }
     }
+    #[cfg(not(target_os = "android"))]
+    notices.activate(None, native_notifications::deliver);
+    #[cfg(target_os = "android")]
+    if let Some(actions) = &android_actions { actions.clear(); }
     if !client.close() {
         "Закрытие TDLib не подтверждено."
     } else if logged_out {
@@ -1815,6 +2416,7 @@ pub fn smoke() -> Result<(), &'static str> {
                         let _ = out.send(u);
                     },
                     true,
+                    false,
                     Default::default(),
                 )
             });
@@ -1861,15 +2463,17 @@ mod tests {
     use super::*;
     #[test]
     fn connection_states() {
-        for kind in [
-            "WaitingForNetwork",
-            "ConnectingToProxy",
-            "Connecting",
-            "Updating",
+        for (kind, expected) in [
+            ("connectionStateWaitingForNetwork", ConnectionPhase::WaitingForNetwork),
+            ("connectionStateConnectingToProxy", ConnectionPhase::ConnectingToProxy),
+            ("connectionStateConnecting", ConnectionPhase::Connecting),
+            ("connectionStateUpdating", ConnectionPhase::Updating),
+            ("connectionStateReady", ConnectionPhase::Quiet),
+            ("connectionStateUnrecognized", ConnectionPhase::Unknown),
+            ("", ConnectionPhase::Unknown),
         ] {
-            assert!(!connection_label(&format!("connectionState{kind}")).is_empty());
+            assert_eq!(connection_phase(kind), expected);
         }
-        assert_eq!(connection_label("connectionStateReady"), "");
     }
     #[test]
     fn stable_handles() {
@@ -1929,7 +2533,9 @@ mod tests {
     #[test]
     fn unknown_state_and_errors_hide_input() {
         assert!(matches!(state("unknown"), State::Other(_)));
-        assert!(!error(&json!({"message":"sensitive"})).contains("sensitive"));
+        let kind = classify_error(&json!({"message":"sensitive"}));
+        assert_eq!(kind, AuthErrorKind::RequestFailed);
+        assert!(!legacy_error_text(kind).contains("sensitive"));
     }
     #[test]
     fn switching_list_waits_for_matching_rows() {
@@ -1999,6 +2605,84 @@ mod tests {
             assert!(r.changes[0].2.typing.is_empty());
         });
     }
+    #[test]
+    fn dialog_note_fallback_uses_typed_payload_precedence() {
+        let voice = |duration| json!({"content":{"@type":"messageVoiceNote","voice_note":{"duration":duration}}});
+        for (sec, label) in [(0u64, "🎙 Голосовое 0:00"), (112, "🎙 Голосовое 1:52"), (u64::MAX, "🎙 Голосовое 307445734561825860:15")] {
+            assert_eq!(dialog_media_preview(&voice(sec)), Some(DialogMediaPreview::VoiceNote(sec)));
+            assert_eq!(preview(&voice(sec)), label);
+        }
+        let missing = json!({"content":{"@type":"messageVoiceNote"}});
+        assert_eq!(dialog_media_preview(&missing), Some(DialogMediaPreview::VoiceNote(0)));
+        assert_eq!(preview(&missing), "🎙 Голосовое 0:00");
+        let blank = json!({"content":{"@type":"messageVideoNote","caption":{"text":"  \t\n"}}});
+        assert_eq!(dialog_media_preview(&blank), Some(DialogMediaPreview::VideoNote));
+        assert_eq!(preview(&blank), "Видеосообщение");
+        let ordinary = json!({"content":{"@type":"messageVideo"}});
+        assert_eq!(dialog_media_preview(&ordinary), None);
+        assert_eq!(preview(&ordinary), "Видео");
+        let caption = json!({"content":{"@type":"messageVoiceNote","voice_note":{"duration":112},"caption":{"text":"🎙 Голосовое 1:52"}}});
+        assert_eq!(dialog_media_preview(&caption), None);
+        assert_eq!(preview(&caption), "🎙 Голосовое 1:52");
+        let all = json!({"content":{"@type":"messageVideoNote","text":{"text":" raw\n\"{}\" "},"caption":{"text":"caption"},"document":{"file_name":"name"},"audio":{"title":"artist supplied"},"sticker":{"emoji":"🫢"}}});
+        assert_eq!(dialog_media_preview(&all), None);
+        assert_eq!(preview(&all), "raw \"{}\"");
+        let file = json!({"content":{"@type":"messageVideoNote","document":{"file_name":"user file"},"audio":{"title":"artist supplied"}}});
+        assert_eq!(dialog_media_preview(&file), None);
+        assert_eq!(preview(&file), "user file");
+        let malformed = json!({"content":{"@type":42}});
+        assert_eq!(dialog_media_preview(&malformed), None);
+        assert_eq!(preview(&malformed), "Сообщение");
+        assert_eq!(dialog_media_preview(&Value::Null), None);
+        let once = json!({"self_destruct_type":{"@type":"messageSelfDestructTypeImmediately"},"content":{"@type":"messageVoiceNote","voice_note":{"duration":112}}});
+        assert!(!playback::allowed(&once));
+        assert_eq!(dialog_media_preview(&once), Some(DialogMediaPreview::VoiceNote(112)));
+        assert_eq!(preview(&once), "🎙 Голосовое 1:52");
+    }
+
+    #[test]
+    fn dialog_note_fallback_survives_incremental_updates_and_clears_on_replacement() {
+        let mut i = Inbox::default();
+        let data = json!({"@type":"updateNewChat","chat":{"id":17,"title":"Test","last_message":{"id":128,"content":{"@type":"messageVoiceNote","voice_note":{"duration":112}}}}});
+        i.receive(&data);
+        i.receive(&json!({"@type":"chats","chat_ids":[17]}));
+        let patch = i.dialog_patch().unwrap();
+        assert_eq!(patch.order.as_deref(), Some(&[1][..]));
+        assert_eq!(patch.changes[0].2.dialog_media_preview, Some(DialogMediaPreview::VoiceNote(112)));
+        assert_eq!(patch.changes[0].1.last_message.as_deref(), Some("🎙 Голосовое 1:52"));
+        assert_eq!(patch.changes[0].2.latest, "");
+
+        i.receive(&json!({"@type":"updateChatReadInbox","chat_id":17,"unread_count":7}));
+        let patch = i.dialog_patch().unwrap();
+        assert!(patch.order.is_none());
+        assert_eq!(patch.changes[0].2.dialog_media_preview, Some(DialogMediaPreview::VoiceNote(112)));
+        assert_eq!(patch.changes[0].1.unread_count, 7);
+
+        i.receive(&json!({"@type":"updateChatLastMessage","chat_id":17,"last_message":{"id":129,"content":{"@type":"messageVideoNote","caption":{"text":"Видеосообщение"}}}}));
+        let patch = i.dialog_patch().unwrap();
+        assert!(patch.order.is_none());
+        assert_eq!(patch.changes[0].2.dialog_media_preview, None);
+        assert_eq!(patch.changes[0].1.last_message.as_deref(), Some("Видеосообщение"));
+
+        i.receive(&json!({"@type":"updateChatLastMessage","chat_id":17,"last_message":{"id":130,"content":{"@type":"messageVideoNote"}}}));
+        let patch = i.dialog_patch().unwrap();
+        assert_eq!(patch.changes[0].2.dialog_media_preview, Some(DialogMediaPreview::VideoNote));
+
+        i.receive(&json!({"@type":"updateChatLastMessage","chat_id":17,"last_message":null}));
+        let patch = i.dialog_patch().unwrap();
+        assert!(patch.order.is_none());
+        assert_eq!(patch.changes[0].2.dialog_media_preview, None);
+        assert_eq!(patch.changes[0].1.last_message, None);
+
+        i.receive(&data);
+        assert_eq!(i.dialog_patch().unwrap().changes[0].2.dialog_media_preview, Some(DialogMediaPreview::VoiceNote(112)));
+        i.receive(&json!({"@type":"chat","id":17,"title":"Test"}));
+        let patch = i.dialog_patch().unwrap();
+        assert!(patch.order.is_none());
+        assert_eq!(patch.changes[0].2.dialog_media_preview, None);
+        assert_eq!(patch.changes[0].1.last_message, None);
+    }
+
     #[test]
     fn chat_preview_and_order() {
         let mut i = Inbox::default();

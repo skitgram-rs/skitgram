@@ -33,6 +33,7 @@ rustdoc-args = ["--generate-link-to-definition"]
 [features]
 glass-lab = []
 default = ["softbuffer"]
+prebuilt-skia-only = ["skia-safe/no-compile"]
 kms = ["softbuffer/kms"]
 opengl = []
 unstable-wgpu-27 = [

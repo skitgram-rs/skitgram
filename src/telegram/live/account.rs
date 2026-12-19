@@ -9,7 +9,7 @@ pub(super) struct Profile {
     pub bio: String,
     pub birth: String,
     pub phone: String,
-    pub premium: bool,
+    pub premium: Option<bool>,
 }
 impl Profile {
     fn edits(&self, p: &Self) -> Result<VecDeque<Value>, &'static str> {
@@ -63,7 +63,8 @@ impl Profile {
             jobs.push_back(json!({"@type":"setBirthdate","birthdate":date}));
         }
         if self.bio != p.bio {
-            if p.bio.chars().count() > if self.premium { 140 } else { 70 } {
+            let bio_limit = if self.premium == Some(true) { 140 } else { 70 };
+            if p.bio.chars().count() > bio_limit {
                 return Err("Сократите текст «О себе».");
             }
             jobs.push_back(json!({"@type":"setBio","bio":p.bio}));
@@ -84,6 +85,12 @@ pub(super) struct AccountState {
     pub folders: Vec<i64>,
     pub alerts: HashMap<i32, Value>,
 }
+fn own_premium(v: &Value) -> Option<bool> {
+    if v["@type"] != "user" || !v["id"].as_i64().is_some_and(|id| id > 0) {
+        return None;
+    }
+    v["is_premium"].as_bool()
+}
 fn text(v: &Value) -> String {
     v.as_str().unwrap_or("").into()
 }
@@ -91,11 +98,10 @@ fn scope(i: i32) -> Value {
     json!({"@type":match i{0=>"notificationSettingsScopePrivateChats",1=>"notificationSettingsScopeGroupChats",_=>"notificationSettingsScopeChannelChats"}})
 }
 impl AccountState {
-    pub fn settings(&self, c: &Client) {
+    pub fn read_alerts(&self, c: &Client) {
         for i in 0..3 {
             c.send(json!({"@type":"getScopeNotificationSettings","scope":scope(i),"@extra":{"alerts":i}}));
         }
-        c.send(json!({"@type":"getStorageStatisticsFast","@extra":"storage"}));
     }
     pub fn toggle(&mut self, c: &Client, i: i32) {
         if let Some(mut prefs) = self.alerts.get(&i).cloned() {
@@ -160,7 +166,7 @@ impl AccountState {
             p.first = text(&v["first_name"]);
             p.last = text(&v["last_name"]);
             p.phone = text(&v["phone_number"]);
-            p.premium = v["is_premium"] == true;
+            p.premium = own_premium(v);
             p.username = text(&v["usernames"]["editable_username"]);
             c.send(json!({"@type":"getUserFullInfo","user_id":self.id,"@extra":"my-info"}));
         }
@@ -202,39 +208,6 @@ impl AccountState {
             }
             return true;
         }
-        if extra == "devices" && !failed {
-            let sessions = v["sessions"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|s| {
-                    format!(
-                        "{} · {}{}",
-                        text(&s["application_name"]),
-                        text(&s["device_model"]),
-                        if s["is_current"] == true {
-                            " · этот сеанс"
-                        } else {
-                            ""
-                        }
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n\n");
-            emit(Update::Settings("sessions", sessions))
-        }
-        if extra == "storage" && !failed {
-            let mb = |key: &str| v[key].as_f64().unwrap_or(0.) / 1048576.;
-            emit(Update::Settings(
-                "storage",
-                format!(
-                    "Файлы    {:.1} МБ\n\nБаза данных    {:.1} МБ\n\nФайлов    {}",
-                    mb("files_size"),
-                    mb("database_size"),
-                    v["file_count"].as_i64().unwrap_or(0)
-                ),
-            ))
-        }
         if let Some(i) = extra["alerts"].as_i64() {
             if !failed {
                 let mut prefs = v.clone();
@@ -274,6 +247,32 @@ impl AccountState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn premium_requires_a_real_boolean_on_an_own_user_response() {
+        let mut user = json!({"@type": "user", "id": 42, "is_premium": true});
+        assert_eq!(own_premium(&user), Some(true));
+        user["is_premium"] = json!(false);
+        assert_eq!(own_premium(&user), Some(false));
+        user["is_premium"] = json!("false");
+        assert_eq!(own_premium(&user), None);
+        user.as_object_mut().unwrap().remove("is_premium");
+        assert_eq!(own_premium(&user), None);
+        assert_eq!(own_premium(&json!({"@type": "user", "id": 0, "is_premium": true})), None);
+        assert_eq!(own_premium(&json!({"@type": "error", "id": 42, "is_premium": true})), None);
+    }
+
+    #[test]
+    fn premium_bio_limits_stay_70_or_140_and_unknown_is_not_premium() {
+        for (premium, max) in [(None, 70), (Some(false), 70), (Some(true), 140)] {
+            let profile = Profile { first: "Fixture".into(), premium, ..Default::default() };
+            let mut next = profile.clone();
+            next.bio = "a".repeat(max);
+            assert!(profile.edits(&next).is_ok());
+            next.bio.push('a');
+            assert!(profile.edits(&next).is_err());
+        }
+    }
+
     #[test]
     fn changes_only() {
         let p = Profile {

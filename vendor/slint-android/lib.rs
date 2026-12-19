@@ -11,7 +11,7 @@
 mod androidwindowadapter;
 
 // Observe native timestamps before Slint dispatch, including batched moves.
-pub enum TouchSample { Down, Move, Up, Cancel }
+pub enum TouchSample { Down, History, Move, Up, Cancel }
 type TouchObserver = Box<dyn FnMut(TouchSample, i64, f32, f32)>;
 thread_local! {
     static TOUCH_OBSERVER: RefCell<Option<TouchObserver>> = RefCell::new(None);
@@ -48,6 +48,48 @@ use std::sync::{Arc, Mutex};
 thread_local! {
     static CURRENT_WINDOW: RefCell<Weak<AndroidWindowAdapter>> = RefCell::new(Default::default());
     static FRAME_READY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static BACK_OBSERVER: RefCell<Option<Box<dyn Fn(i32)>>> = RefCell::new(None);
+    static GESTURE_BOTTOM: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+    static GESTURE_BOTTOM_OBSERVER: RefCell<Option<Box<dyn Fn(bool)>>> = RefCell::new(None);
+}
+
+/// Receive the layer captured by Android's committed Back gesture.
+#[doc(hidden)]
+pub fn observe_back(observer: impl Fn(i32) + 'static) {
+    BACK_OBSERVER.with(|slot| slot.replace(Some(Box::new(observer))));
+}
+
+/// Receive changes in whether the existing bottom inset is a gesture overlay.
+#[doc(hidden)]
+pub fn observe_gesture_bottom(observer: impl Fn(bool) + 'static) {
+    GESTURE_BOTTOM_OBSERVER.with(|slot| slot.replace(Some(Box::new(observer))));
+    GESTURE_BOTTOM.with(|last| last.set(None));
+}
+
+fn update_gesture_bottom(overlay: bool) {
+    if GESTURE_BOTTOM.with(|last| last.replace(Some(overlay))) != Some(overlay) {
+        GESTURE_BOTTOM_OBSERVER.with(|slot| {
+            if let Some(observer) = slot.borrow().as_ref() {
+                observer(overlay);
+            }
+        });
+    }
+}
+
+#[doc(hidden)]
+pub fn set_app_back_layer(layer: i32) {
+    if let Some(window) = CURRENT_WINDOW.with_borrow(|slot| slot.upgrade()) {
+        window.java_helper.set_app_back_layer(layer)
+            .unwrap_or_else(|e| javahelper::print_jni_error(&window.app, e));
+    }
+}
+
+#[doc(hidden)]
+pub fn dismiss_soft_keyboard() {
+    if let Some(window) = CURRENT_WINDOW.with_borrow(|slot| slot.upgrade()) {
+        window.java_helper.show_or_hide_soft_input(false)
+            .unwrap_or_else(|e| javahelper::print_jni_error(&window.app, e));
+    }
 }
 
 pub struct AndroidPlatform {
@@ -126,11 +168,18 @@ impl i_slint_core::platform::Platform for AndroidPlatform {
         let mut visible = false;
         let mut resumed = true;
         let mut sample = None::<Instant>;
+        let mut rate_check = None::<Instant>;
+        let mut keep_vote_until = None::<Instant>;
+        let mut motion_rate = 0.;
         let mut watchdog = Duration::from_millis(32);
         let mut last_tick = Instant::now();
         let result = (|| -> Result<(), PlatformError> {
             loop {
                 let mut timeout = i_slint_core::platform::duration_until_next_timer_update();
+                if let Some(deadline) = keep_vote_until {
+                    let wait = deadline.saturating_duration_since(Instant::now());
+                    timeout = Some(timeout.map_or(wait, |t| t.min(wait)));
+                }
                 if playing {
                     // Android may suspend callbacks while changing surfaces.
                     // The timer is a fallback, not the normal animation clock.
@@ -140,8 +189,15 @@ impl i_slint_core::platform::Platform for AndroidPlatform {
                 let mut r = Ok(ControlFlow::Continue(()));
                 self.app.poll_events(timeout, |e| {
                     match &e {
-                        PollEvent::Main(MainEvent::InitWindow { .. }) => visible = true,
-                        PollEvent::Main(MainEvent::TerminateWindow { .. }) => visible = false,
+                        PollEvent::Main(MainEvent::InitWindow { .. }) => {
+                            visible = true;
+                            motion_rate = 0.;
+                            rate_check = None;
+                        }
+                        PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
+                            visible = false;
+                            self.window.last_drag.set(None);
+                        }
                         PollEvent::Main(MainEvent::Resume { .. }) => resumed = true,
                         PollEvent::Main(MainEvent::Pause) => resumed = false,
                         _ => (),
@@ -165,11 +221,35 @@ impl i_slint_core::platform::Platform for AndroidPlatform {
                 if self.window.pending_redraw.take() {
                     self.window.do_render()?;
                 }
-                let active = visible && resumed && self.window.window.has_active_animations();
+                let now = Instant::now();
+                let dragging = self.window.last_drag.get()
+                    .is_some_and(|last| now.duration_since(last) < Duration::from_millis(70));
+                let active = visible && resumed && (dragging || self.window.window.has_active_animations()
+                    || self.window.fixture_motion.get());
                 if active != playing {
                     self.window.java_helper.set_animating(active)
                         .unwrap_or_else(|e| javahelper::print_jni_error(&self.app, e));
                     playing = active;
+                }
+                // Keep the vote across short gaps without keeping the high
+                // mode indefinitely in a static or background window.
+                if active {
+                    keep_vote_until = Some(now + Duration::from_millis(500));
+                    if rate_check.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
+                        let requested = self.window.java_helper.motion_rate().unwrap_or(0.);
+                        if requested != motion_rate {
+                            self.window.set_motion_rate(requested);
+                            motion_rate = requested;
+                        }
+                        rate_check = Some(now);
+                    }
+                } else if !visible || !resumed || keep_vote_until.is_some_and(|t| now >= t) {
+                    if motion_rate != 0. {
+                        self.window.set_motion_rate(0.);
+                        motion_rate = 0.;
+                    }
+                    keep_vote_until = None;
+                    rate_check = None;
                 }
                 if playing && sample.is_none_or(|t| t.elapsed() >= Duration::from_secs(1)) {
                     let hz = self.window.java_helper.display_rate().unwrap_or(60.);
@@ -183,6 +263,9 @@ impl i_slint_core::platform::Platform for AndroidPlatform {
         })();
         if playing {
             let _ = self.window.java_helper.set_animating(false);
+        }
+        if motion_rate != 0. {
+            self.window.set_motion_rate(0.);
         }
         result
     }
@@ -247,6 +330,17 @@ impl i_slint_core::platform::EventLoopProxy for AndroidEventLoopProxy {
         self.event_queue.lock().unwrap().push(Event::Other(event));
         self.waker.wake();
         Ok(())
+    }
+}
+
+/// Run the same VSYNC path for the isolated, synthetic glass benchmark.
+#[doc(hidden)]
+pub fn set_fixture_motion(active: bool) {
+    if let Some(window) = CURRENT_WINDOW.with_borrow(|slot| slot.upgrade()) {
+        window.fixture_motion.set(active);
+        if active {
+            window.pending_redraw.set(true);
+        }
     }
 }
 

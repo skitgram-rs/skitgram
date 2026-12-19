@@ -1,0 +1,23 @@
+// Display copy only; the Rust worker owns the protocol state.
+export enum ConnectionCaptionKind { quiet, waiting-for-network, connecting-to-proxy, connecting, updating, unknown }
+
+export global ConnectionCopy {
+    public pure function caption(kind: ConnectionCaptionKind) -> string {
+        if kind == ConnectionCaptionKind.waiting-for-network {
+            return @tr("network.connection.waiting" => "Waiting for network…");
+        }
+        if kind == ConnectionCaptionKind.connecting-to-proxy {
+            return @tr("network.connection.proxy" => "Connecting to proxy…");
+        }
+        if kind == ConnectionCaptionKind.connecting {
+            return @tr("network.connection.connecting" => "Connecting…");
+        }
+        if kind == ConnectionCaptionKind.updating {
+            return @tr("network.connection.updating" => "Updating…");
+        }
+        if kind == ConnectionCaptionKind.unknown {
+            return @tr("network.connection.unknown" => "Connection…");
+        }
+        return "";
+    }
+}

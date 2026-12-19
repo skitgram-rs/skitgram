@@ -1,4 +1,8 @@
 import { GlassSurface, BackButton, Palette, Metrics } from "theme.slint";
+import { ChatCopy, DialogMediaPreviewKind } from "chat-copy.slint";
+import { ProfileCopy } from "profile-copy.slint";
+import { NavStrings } from "navigation-strings.slint";
+import { CommonActions } from "common-action-strings.slint";
 
 export struct TitlePart { label:string, icon:image }
 export global Emoji { pure callback parts(string)->[TitlePart]; }
@@ -40,6 +44,8 @@ export component ChatScroll inherits Flickable {
     private property <length> sample-y;
     private property <duration> sample-time: -1s;
     callback moved();
+    in property <bool> motion-active: true;
+    interactive: !Metrics.mobile || root.motion-active;
     // Wheel detents accumulate into one short interpolation. Leave small
     // touchpad deltas and direct dragging to the platform.
     private property <length> target;
@@ -48,10 +54,14 @@ export component ChatScroll inherits Flickable {
     private property <bool> gliding;
     private property <int> glide-gesture;
     private property <duration> travel: 145ms;
-    // Release velocity decays exponentially with this time constant, as a
-    // finger flick does on iOS: long, smooth coasting with no hard stop.
-    private property <duration> decay: 420ms;
+    // Mobile coast is measured in logical px with a hardware-time velocity.
+    // The animation-tick clock continues it at the display's own cadence.
+    private property <bool> native-touch: Metrics.mobile && root.motion-active && Metrics.touching;
     private property <bool> kinetic;
+    out property <bool> coasting: root.kinetic && root.gliding;
+    private property <int> press-gesture: -1;
+    private property <length> press-y;
+    private property <int> stop-gesture: -1;
     private property <length> coast;
     private property <float> last-fraction;
     private property <duration> tick: root.gliding ? animation-tick() : 0ms;
@@ -62,24 +72,73 @@ export component ChatScroll inherits Flickable {
     // Slint resets the press origin on a viewport-height change and omits the
     // corresponding flicked() if the resulting position did not move. Follow
     // the captured pointer for this sample too. Never capture taps or swipes.
-    private property <bool> tracking: Metrics.mobile && Metrics.touching && root.aligned-gesture==Metrics.gesture;
+    private property <bool> tracking: root.native-touch && Metrics.touch-axis == 1
+        && root.aligned-gesture == Metrics.gesture;
     private property <length> tracked-touch: root.tracking ? Metrics.touch-y : 0px;
     function follow-touch() {
         let next=clamp(root.aligned-y + (Metrics.touch-y - root.aligned-touch),
             min(0px,root.height - root.viewport-height),0px);
-        if root.viewport-y!=next {
+        if abs(root.viewport-y - next) > 0.001px {
             root.viewport-y=next;
             root.moved();
         }
     }
     changed tracked-touch => { if root.tracking { root.follow-touch(); } }
+    // Flickable normally reports the release too, but may omit it if the
+    // viewport was re-anchored or its calculated final position didn't move.
+    // Only the list that actually captured this drag is allowed to coast.
+    changed native-touch => {
+        if root.native-touch {
+            if root.coasting {
+                root.stop-gesture = Metrics.gesture;
+                root.gliding = false;
+            }
+            if root.press-gesture != Metrics.gesture {
+                root.press-gesture = Metrics.gesture;
+                root.press-y = root.viewport-y;
+            }
+        }
+    }
+    private property <int> finished-gesture: Metrics.release-gesture;
+    changed finished-gesture => {
+        // A single NativeActivity batch may contain both down and up, so
+        // observing the final "touching" boolean would miss this release.
+        if Metrics.mobile && !Metrics.touching && root.finished-gesture == Metrics.gesture {
+            if root.aligned-gesture == root.finished-gesture { root.release-drag(); }
+            root.stop-gesture = -1;
+        }
+    }
+    changed motion-active => { if Metrics.mobile && !root.motion-active { root.stop-motion(); } }
+    public function stop-motion() {
+        root.gliding = false;
+        root.kinetic = false;
+        root.aligned-gesture = -1;
+        root.press-gesture = -1;
+        root.stop-gesture = -1;
+    }
+    function release-drag() {
+        let current = root.viewport-y;
+        root.viewport-y = current; // cancel Flickable's built-in 250 ms coast
+        if !root.motion-active || root.aligned-gesture != Metrics.gesture { return; }
+        // The finger can still move between the last MOVE and UP. Once
+        // touching is false the tracked-touch binding cannot apply that sample.
+        root.follow-touch();
+        root.aligned-gesture = -1;
+        if Metrics.touch-axis != 1 || Metrics.release-ms <= 0 || root.viewport-height <= root.height { return; }
+        root.travel = Metrics.release-ms * 1ms;
+        root.coast = Metrics.release-speed * 1px * (root.travel / 3ms);
+        root.last-fraction = 0;
+        root.kinetic = true;
+        root.glide-gesture = Metrics.gesture;
+        root.started = animation-tick();
+        root.last-tick = root.started;
+        root.gliding = true;
+    }
     // Keep an ongoing drag or fling in the same coordinate system as the
     // anchored row when a history page or a corrected height moves the origin.
     public function rewind() {
-        root.gliding = false;
-        root.kinetic = false;
+        root.stop-motion();
         root.sample-time = -1s;
-        root.aligned-gesture = -1;
         root.sample-y = 0px;
         root.viewport-y = 0px;
     }
@@ -123,32 +182,42 @@ export component ChatScroll inherits Flickable {
         if root.gliding {
             if root.kinetic {
                 // A long frame must not spend the entire remaining fling.
-                // Keep the release velocity but drop time beyond two 60 Hz ticks.
+                // Ignore stalls beyond 33ms, not a frame-rate cap.
                 let gap=root.tick - root.last-tick;
                 root.started+=max(0ms,gap - 33ms);
                 root.last-tick=root.tick;
             }
             let progress=clamp((root.tick - root.started)/root.travel,0,1);
             if root.kinetic {
-                if root.glide-gesture != Metrics.gesture || root.viewport-height <= root.height {
+                if !root.motion-active || root.glide-gesture != Metrics.gesture || root.viewport-height <= root.height {
                     root.gliding = false;
                     return;
                 }
                 // Integrate only this frame's distance. A page may have shifted
                 // the origin since release, or changed the available travel.
-                // Exponential decay, normalised so the glide ends exactly at
-                // the coast distance when the remaining motion is invisible.
-                let k = root.travel / root.decay;
-                let fraction = (1 - pow(2.718281828, -progress * k)) / (1 - pow(2.718281828, -k));
+                // No jump at release: coast * 3 / travel == release speed.
+                // This reaches rest with zero velocity AND acceleration.
+                let left = 1 - progress;
+                let fraction = 1 - left * left * left;
                 let next = root.viewport-y + root.coast * (fraction - root.last-fraction);
+                let low = root.height - root.viewport-height;
                 root.last-fraction = fraction;
-                root.viewport-y = clamp(next,root.height - root.viewport-height,0px);
-                if next != root.viewport-y { root.gliding = false; }
+                let position = clamp(next,low,0px);
+                if abs(position - root.viewport-y) > 0.001px {
+                    root.viewport-y = position;
+                    root.moved();
+                }
+                // Compare coordinates to the physical bounds, not to the
+                // rounded value read back from Flickable. Otherwise a single
+                // fractional frame falsely ends the entire coast.
+                if (root.coast < 0px && next <= low) || (root.coast > 0px && next >= 0px) {
+                    root.gliding = false;
+                }
             } else {
                 let left = 1 - progress;
                 root.viewport-y = root.target + (root.from - root.target) * left * left * left;
+                root.moved();
             }
-            root.moved();
             if progress >= 1 { root.gliding = false; }
         }
     }
@@ -157,42 +226,56 @@ export component ChatScroll inherits Flickable {
         scroll-event(e) => { if root.wheel(e.delta-y) { return accept; } return reject; }
     }
     @children
+    // A native down inside an already-moving viewport stops it but must not
+    // open the row under the finger. Dragging farther still reaches Flickable's
+    // normal capture filter; no interception outside this viewport or at rest.
+    TouchArea {
+        z: 999;
+        x: -root.viewport-x; y: -root.viewport-y;
+        width: root.width; height: root.height;
+        enabled: Metrics.mobile && root.motion-active
+            && (root.coasting || root.stop-gesture == Metrics.gesture);
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.stop-gesture = Metrics.gesture;
+                root.gliding = false;
+            }
+        }
+    }
     flicked => {
-        self.gliding = false;
         if Metrics.mobile {
             // Flickable schedules a second animation just before reporting
             // release. Cancel it even for a slow drag or a cancelled touch.
-            if Metrics.touching {
-                if self.tracking {self.follow-touch();}
-                else {
+            if self.native-touch {
+                self.gliding = false;
+                if self.press-gesture != Metrics.gesture {
+                    // Android may deliver down and the first move in one
+                    // batch, before the queued native-touch change handler.
+                    self.press-gesture = Metrics.gesture;
+                    self.press-y = clamp(self.viewport-y - (Metrics.touch-y - Metrics.touch-start-y),
+                        min(0px,self.height - self.viewport-height),0px);
+                }
+                if Metrics.touch-axis == 2 {
+                    self.viewport-y = self.press-y;
+                    self.aligned-gesture = -1;
+                } else if self.tracking {self.follow-touch();}
+                else if Metrics.touch-axis == 1 {
                     self.aligned-y=self.viewport-y;
                     self.aligned-touch=Metrics.touch-y;
                     self.aligned-gesture=Metrics.gesture;
                 }
             }
             if !Metrics.touching {
-                self.aligned-gesture=-1;
-                let current = self.viewport-y;
-                self.viewport-y = current;
-                let speed = Metrics.release-speed * 1px;
-                if abs(speed) > 0.05px && self.viewport-height > self.height {
-                    // Distance v·τ; run until less than half a pixel is left.
-                    self.coast = speed * (self.decay / 1ms);
-                    self.travel = clamp(self.decay * log(max(abs(self.coast) / 0.5px, 1.01), 2.718281828), 240ms, 2600ms);
-                    self.last-fraction = 0;
-                    self.kinetic = true;
-                    self.glide-gesture = Metrics.gesture;
-                    self.started = animation-tick();
-                    self.last-tick = self.started;
-                    self.gliding = true;
-                }
+                self.release-drag();
             }
         } else if self.viewport-y == self.sample-y {
+            self.gliding = false;
             if animation-tick() - self.sample-time > 115ms {
                 self.viewport-y = self.sample-y;
             }
             self.sample-time = -1s;
         } else {
+            self.gliding = false;
             self.sample-time = animation-tick();
             self.sample-y = self.viewport-y;
         }
@@ -215,6 +298,7 @@ export struct ListItem {
     initials: string,
     title: string,
     preview: string,
+    preview_kind: DialogMediaPreviewKind, preview_duration: string,
     time: string,
     unread_count: string,
     read_status: string,
@@ -252,19 +336,35 @@ component Pill inherits GlassSurface {
     in property <string> label;
     in property <bool> disabled;
     in property <bool> destructive;
+    in property <bool> wrap-label;
     in property <length> type-size: Metrics.phone ? 17px : 19px;
     callback tapped;
     height: Metrics.action-height;
     engaged: hit.pressed;
     finger-x: hit.mouse-x; finger-y: hit.mouse-y;
     delta-x: hit.mouse-x - hit.pressed-x; delta-y: hit.mouse-y - hit.pressed-y;
-    Text {
+    if !root.wrap-label: Text {
         text: root.label;
         font-size: root.type-size; font-weight: 600;
         color: root.disabled ? #929294 : root.destructive ? #ff6159 : white;
         vertical-alignment: center; horizontal-alignment: center;
     }
-    hit := TouchArea { enabled: !root.disabled; clicked => { root.tapped(); } }
+    if root.wrap-label: Text {
+        x: 4px; width: max(0px, parent.width - 8px); height: parent.height;
+        text: root.label; wrap: word-wrap;
+        font-size: root.type-size; font-weight: 600;
+        color: root.disabled ? #929294 : root.destructive ? #ff6159 : white;
+        vertical-alignment: center; horizontal-alignment: center;
+        accessible-role: AccessibleRole.none;
+    }
+    hit := TouchArea {
+        enabled: !root.disabled;
+        accessible-role: button;
+        accessible-label: root.label;
+        accessible-enabled: !root.disabled;
+        accessible-action-default => { if !root.disabled { root.tapped(); } }
+        clicked => { root.tapped(); }
+    }
 }
 
 component RoundButton inherits GlassSurface {
@@ -365,9 +465,10 @@ export component ChatRow inherits Rectangle {
         property <length> start: self.tile-size > 0px ? self.tile-size + 6px : 0px;
         property <length> available: max(0px,self.width - self.start);
         property <string> author: root.folder ? root.unread-titles : root.entry.author;
+        property <string> display-preview: root.folder ? root.entry.preview : ChatCopy.dialog-preview(root.entry.preview_kind, root.entry.preview_duration, root.entry.preview);
         property <PreviewLines> lines: self.typing ? { first: root.entry.typing, second: "" } : self.author != "" ?
-            { first: self.author, second: root.entry.preview } :
-            PreviewLayout.split(root.entry.preview,self.available/1px,self.size/1px);
+            { first: self.author, second: self.display-preview } :
+            PreviewLayout.split(self.display-preview,self.available/1px,self.size/1px);
         line := Text { visible: false; text: "Mg"; font-size: preview.size; }
         if preview.tile-size > 0px: Rectangle {
             x: 0px; y: preview.author == "" ? 0px : line.preferred-height; width: preview.tile-size; height: self.width;
@@ -406,6 +507,7 @@ export component ChatRow inherits Rectangle {
 
 export component ChatsPage inherits Rectangle {
     in property <bool> live;
+    in property <bool> motion-active: true;
     in property <bool> compact;
     in property <string> connection;
     in property <image> my-photo;
@@ -529,6 +631,7 @@ export component ChatsPage inherits Rectangle {
             else if root.distance <= -32px { root.fold-step(); }
         }
         list := ChatScroll {
+            motion-active: root.motion-active;
             width: parent.width; height: parent.height;
             viewport-width: self.width;
             viewport-height: max(self.height + 1px, root.header + root.exposed + root.bottom-inset
@@ -594,7 +697,7 @@ export component ChatsPage inherits Rectangle {
                     }
                     if root.items.length == 0: Text {
                         y: 0px; height: 96px; font-size: 17px; color: Palette.secondary;
-                        text: root.loading ? "Загрузка…" : root.archive ? "Архив пуст" : root.query != "" || root.filter != 0 ? "Ничего не найдено" : "Нет чатов";
+                        text: root.loading ? ChatCopy.list-loading : root.archive ? ChatCopy.list-archive-empty : root.query != "" || root.filter != 0 ? ChatCopy.list-no-results : ChatCopy.list-no-chats;
                         horizontal-alignment: center; vertical-alignment: center;
                     }
                 }
@@ -621,7 +724,7 @@ export component ChatsPage inherits Rectangle {
                                         border-radius: 10px; background: white; border-width: 1.5px; border-color: black;
                                         Text { text: "+"; color: black; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
                                     }
-                                    Text { y: 66px; width: parent.width - 6px; height: 18px; text: root.live ? "Мой профиль" : "Моя история"; font-size: 13px; color: white; horizontal-alignment: center; }
+                                    Text { y: 66px; width: parent.width - 6px; height: 18px; text: root.live ? ProfileCopy.my-profile : "Моя история"; font-size: 13px; color: white; horizontal-alignment: center; }
                                     TouchArea { clicked => { root.story(); } }
                                 }
                                 for item[i] in root.contacts: Rectangle {
@@ -644,7 +747,7 @@ export component ChatsPage inherits Rectangle {
                                     width: 19px; height: 19px; source: @image-url("icons/search.svg"); colorize: Palette.secondary;
                                 }
                                 if !root.searching && root.query == "": Text {
-                                    x: parent.width / 2 - 13px; text: "Поиск"; color: Palette.secondary; font-size: 16px; vertical-alignment: center;
+                                    x: parent.width / 2 - 13px; text: ChatCopy.search; color: Palette.secondary; font-size: 16px; vertical-alignment: center;
                                 }
                                 TouchArea { clicked => { search.focus(); root.searching = true; } }
                                 search := TextInput {
@@ -661,7 +764,7 @@ export component ChatsPage inherits Rectangle {
                             }
                             if root.extra > 160px: HorizontalLayout {
                                 y: 156px; height: 35px; spacing: 8px; alignment: center;
-                                for name[i] in ["Все", "Личные", "Группы"]: Rectangle {
+                                for name[i] in ChatCopy.list-filters: Rectangle {
                                     width: 90px; border-radius: 17px; background: root.filter == i ? #224773 : #242426;
                                     Text { text: name; color: white; font-size: 15px; horizontal-alignment: center; vertical-alignment: center; }
                                     TouchArea { clicked => { root.filter = i; root.filter-changed(i); } }
@@ -671,7 +774,7 @@ export component ChatsPage inherits Rectangle {
                         if root.archive-height > 0px && root.exposed > 0px: ChatRow {
                             y: root.exposed - root.archive-height; width: parent.width;
                             folder: true;
-                            entry: { title: "Архив чатов", preview: root.archive-preview, unread_count: root.archive-badge > 0 ? "" + root.archive-badge : "" };
+                            entry: { title: ChatCopy.list-archive-row, preview: root.archive-preview, unread_count: root.archive-badge > 0 ? "" + root.archive-badge : "" };
                             unread-titles: root.archive-unread;
                             activate => { root.show-archive(true); }
                         }
@@ -692,7 +795,7 @@ export component ChatsPage inherits Rectangle {
                     if !root.archive || root.editing: Pill {
                         x: root.side; y: Metrics.action-top;
                         width: root.editing ? 94px : Metrics.edit-width;
-                        label: root.editing ? "Готово" : "Изм."; marker: root.marker;
+                        label: root.editing ? ChatCopy.list-done : ChatCopy.list-edit; marker: root.marker;
                         tapped => { root.edit(!root.editing); }
                     }
                     if root.archive && !root.editing: BackButton {
@@ -701,7 +804,7 @@ export component ChatsPage inherits Rectangle {
                     }
                     if root.archive && !root.editing: Pill {
                         x: parent.width - self.width - root.side; y: Metrics.action-top; width: Metrics.edit-width;
-                        label: "Изм."; marker: root.marker; tapped => { root.edit(true); }
+                        label: ChatCopy.list-edit; marker: root.marker; tapped => { root.edit(true); }
                     }
                     heading := Rectangle {
                         property <bool> connecting: root.connection != "" && !root.editing && !root.archive;
@@ -709,7 +812,10 @@ export component ChatsPage inherits Rectangle {
                         property <bool> mini: !self.connecting && root.width >= 335px && !root.expanded && !root.archive && root.selected-count == 0;
                         property <length> stack: self.mini ? (root.width < 400px ? 42px : 68px) : 0px;
                         property <length> available: max(0px,parent.width - 2*root.side - Metrics.edit-width - 2*Metrics.action-height - (Metrics.phone ? 16px : 20px));
-                        width: self.spinner ? 44px : self.connecting ? self.available : self.stack + caption.preferred-width;
+                        property <bool> selecting: root.selected-count > 0 && !self.connecting;
+                        property <length> selection-room: max(1px, parent.width - (root.editing ? 112px : root.side) - root.side);
+                        property <bool> wrap-selection: self.selecting && caption.preferred-width > self.selection-room;
+                        width: self.spinner ? 44px : self.connecting ? self.available : self.wrap-selection ? self.selection-room : self.stack + caption.preferred-width;
                         x: self.connecting ? root.side + Metrics.edit-width + 4px + (self.available - self.width)/2 : max(root.editing ? 112px : 0px, (parent.width - self.width) / 2 - (!root.editing && !root.archive && root.width < 400px ? 10px : 0px));
                         y: Metrics.action-top; height: Metrics.action-height;
                         if heading.mini: Rectangle {
@@ -726,11 +832,17 @@ export component ChatsPage inherits Rectangle {
                             transform-rotation: mod(animation-tick() / 1ms,900) * 0.4deg;
                         }
                         caption := Text {
-                            visible: !heading.spinner;
+                            visible: !heading.spinner && !heading.wrap-selection;
                             horizontal-alignment: center;
                             x: heading.stack; width: heading.connecting ? heading.width : self.preferred-width;
-                            text: heading.connecting ? root.connection : root.selected-count > 0 ? "Выбрано " + root.selected-count : root.archive ? "Архив" : root.folder-title != "" ? "Папка" : "Чаты";
+                            text: heading.connecting ? root.connection : root.selected-count > 0 ? ChatCopy.selected-chats(root.selected-count) : root.archive ? ChatCopy.list-archive : root.folder-title != "" ? ChatCopy.list-folder : NavStrings.tabs[2];
                             color: white; font-size: heading.connecting ? clamp(heading.available/9,12px,18px) : 20px; font-weight: 700; vertical-alignment: center;
+                        }
+                        if heading.wrap-selection: Text {
+                            width: heading.width; height: heading.height;
+                            text: caption.text; wrap: word-wrap;
+                            color: white; font-size: 16px; font-weight: 700;
+                            horizontal-alignment: center; vertical-alignment: center;
                         }
                         TouchArea { clicked => { root.expand(!root.expanded); } }
                     }
@@ -780,46 +892,103 @@ export component ChatsPage inherits Rectangle {
         }
     }
 
-    if root.editing: Rectangle {
+    if root.editing: selection-tools := Rectangle {
         x: root.side; width: parent.width - 2 * root.side;
         y: parent.height - Metrics.toolbar-gap - 50px; height: 50px;
+        property <length> legacy-read: root.width < 400px ? 132px : 158px;
+        property <length> legacy-side: root.width < 400px ? 89px : 102px;
+        property <length> legacy-type: root.width < 400px ? 15px : 18px;
+        property <length> fitted-type: root.width < 400px ? 14px : 16px;
+        property <length> gap: 4px;
+        property <length> space: max(0px, self.width - 2 * self.gap);
+        // Reserve stable space for both read and archive variants before toggling
+        // a selection. Short labels keep the old layout when it already fits.
+        property <length> read-natural: max(read-all-measure.preferred-width, read-measure.preferred-width);
+        property <length> archive-natural: max(archive-measure.preferred-width, unarchive-measure.preferred-width);
+        property <length> delete-natural: delete-measure.preferred-width;
+        property <bool> fit-labels: self.width < self.legacy-read + 2 * self.legacy-side
+            || self.read-natural + 8px > self.legacy-read
+            || self.archive-natural + 8px > self.legacy-side
+            || self.delete-natural + 8px > self.legacy-side;
+        property <length> fitted-archive: min(self.space * 0.39, max(72px, self.archive-natural * (self.fitted-type / self.legacy-type) + 10px));
+        property <length> fitted-delete: min(self.space * 0.33, max(72px, self.delete-natural * (self.fitted-type / self.legacy-type) + 10px));
+        property <length> fitted-read: max(0px, self.space - self.fitted-archive - self.fitted-delete);
+        read-all-measure := Text { visible: false; text: ChatCopy.list-read-all; font-size: selection-tools.legacy-type; font-weight: 600; }
+        read-measure := Text { visible: false; text: ChatCopy.list-read; font-size: selection-tools.legacy-type; font-weight: 600; }
+        archive-measure := Text { visible: false; text: ChatCopy.list-archive-action; font-size: selection-tools.legacy-type; font-weight: 600; }
+        unarchive-measure := Text { visible: false; text: ChatCopy.list-unarchive; font-size: selection-tools.legacy-type; font-weight: 600; }
+        delete-measure := Text { visible: false; text: ChatCopy.delete; font-size: selection-tools.legacy-type; font-weight: 600; }
         Pill {
-            x: 0px; width: root.width < 400px ? 132px : 158px;
-            label: root.selected-count == 0 ? "Прочитать все" : "Прочитать";
-            type-size: root.width < 400px ? 15px : 18px;
+            x: 0px; width: selection-tools.fit-labels ? selection-tools.fitted-read : selection-tools.legacy-read;
+            height: selection-tools.fit-labels ? parent.height : Metrics.action-height;
+            label: root.selected-count == 0 ? ChatCopy.list-read-all : ChatCopy.list-read;
+            wrap-label: selection-tools.fit-labels;
+            type-size: selection-tools.fit-labels ? selection-tools.fitted-type : selection-tools.legacy-type;
             marker: root.marker; tapped => { root.finish(ChatAction.read); }
         }
         Pill {
-            x: (parent.width + (root.width < 400px ? 132px : 158px)) / 2 - (root.width < 400px ? 89px : 102px);
-            width: root.width < 400px ? 89px : 102px;
-            label: root.archive ? "Вернуть" : "В архив"; disabled: root.selected-count == 0;
-            type-size: root.width < 400px ? 15px : 18px;
+            x: selection-tools.fit-labels ? selection-tools.fitted-read + selection-tools.gap : (parent.width + selection-tools.legacy-read) / 2 - selection-tools.legacy-side;
+            width: selection-tools.fit-labels ? selection-tools.fitted-archive : selection-tools.legacy-side;
+            height: selection-tools.fit-labels ? parent.height : Metrics.action-height;
+            label: root.archive ? ChatCopy.list-unarchive : ChatCopy.list-archive-action; disabled: root.selected-count == 0;
+            wrap-label: selection-tools.fit-labels;
+            type-size: selection-tools.fit-labels ? selection-tools.fitted-type : selection-tools.legacy-type;
             marker: root.marker; tapped => { root.finish(ChatAction.archive); }
         }
         Pill {
-            x: parent.width - self.width; width: root.width < 400px ? 89px : 102px;
-            label: "Удалить"; disabled: root.selected-count == 0; destructive: true;
-            type-size: root.width < 400px ? 15px : 18px;
+            x: parent.width - self.width; width: selection-tools.fit-labels ? selection-tools.fitted-delete : selection-tools.legacy-side;
+            height: selection-tools.fit-labels ? parent.height : Metrics.action-height;
+            label: ChatCopy.delete; disabled: root.selected-count == 0; destructive: true;
+            wrap-label: selection-tools.fit-labels;
+            type-size: selection-tools.fit-labels ? selection-tools.fitted-type : selection-tools.legacy-type;
             marker: root.marker; tapped => { root.confirming = true; }
         }
     }
     if root.confirming || root.notice != "": Rectangle {
         background: #000000aa;
         TouchArea { clicked => { root.confirming = false; root.notice = ""; } }
-        Rectangle {
-            width: min(parent.width - 36px, 360px); height: 174px; border-radius: 30px; background: #202023;
+        consent-card := Rectangle {
+            width: min(parent.width - 36px, 360px); border-radius: 30px; background: #202023;
+            property <bool> live-warning: root.confirming && root.live;
+            property <string> warning-copy: self.live-warning ? ChatCopy.clear-selected-history + " " + ChatCopy.selected-chats(root.selected-count) : "";
+            property <length> footer-height: Metrics.action-height;
+            // Keep the 44/50px action row outside the scroll view. Only short
+            // live confirmations reduce vertical padding, never horizontal hits.
+            property <length> line-room: 22px;
+            property <length> edge: min(8px, max(0px, (parent.height - self.footer-height - self.line-room) / 2));
+            property <length> desired-height: max(174px, warning-measure.preferred-height + 36px + 12px + self.footer-height);
+            height: self.live-warning ? min(max(0px, parent.height - 2 * self.edge), self.desired-height) : 174px;
+            property <length> content-gap: self.live-warning ? min(12px, max(0px, self.height - self.footer-height - self.line-room)) : 12px;
+            property <length> vertical-pad: self.live-warning ? min(18px, max(0px, (self.height - self.footer-height - self.content-gap - self.line-room) / 2)) : 18px;
+            property <length> body-room: max(0px, self.height - self.footer-height - self.content-gap - 2 * self.vertical-pad);
+            warning-measure := Text {
+                x: 18px; width: max(0px, parent.width - 36px); visible: false; accessible-role: AccessibleRole.none;
+                text: consent-card.warning-copy;
+                wrap: word-wrap; color: white; font-size: 18px; horizontal-alignment: center; vertical-alignment: center;
+            }
             TouchArea {}
             VerticalLayout {
-                padding: 18px; spacing: 12px;
-                Text {
-                    text: root.confirming ? (root.live ? "Удалить историю выбранных чатов у себя в Telegram? Отменить это нельзя. Выбрано " : "Удалить из демосессии? ") + root.selected-count : root.notice;
+                padding: 18px; padding-top: consent-card.vertical-pad; padding-bottom: consent-card.vertical-pad; spacing: consent-card.content-gap;
+                if consent-card.live-warning: warning-scroll := ChatScroll {
+                    height: consent-card.body-room;
+                    viewport-width: self.width; viewport-height: max(self.height, warning-text.preferred-height);
+                    interactive: self.viewport-height > self.height;
+                    warning-text := Text {
+                        x: 0px; y: max(0px, (warning-scroll.height - self.height) / 2);
+                        width: parent.width; height: self.preferred-height;
+                        text: consent-card.warning-copy;
+                        wrap: word-wrap; color: white; font-size: 18px; horizontal-alignment: center; vertical-alignment: center;
+                    }
+                }
+                if !consent-card.live-warning: Text {
+                    text: root.confirming ? (root.live ? ChatCopy.clear-selected-history + " " + ChatCopy.selected-chats(root.selected-count) : "Удалить из демосессии? " + root.selected-count) : root.notice;
                     wrap: word-wrap; color: white; font-size: 18px; horizontal-alignment: center; vertical-alignment: center;
                 }
                 HorizontalLayout {
                     spacing: 10px;
-                    Pill { label: root.confirming ? "Отмена" : "Закрыть"; marker: root.marker; horizontal-stretch: 1;
+                    Pill { label: root.confirming ? ChatCopy.cancel : CommonActions.close; marker: root.marker; horizontal-stretch: 1;
                         tapped => { root.confirming = false; root.notice = ""; } }
-                    if root.confirming: Pill { label: "Удалить"; destructive: true; marker: root.marker; horizontal-stretch: 1;
+                    if root.confirming: Pill { label: ChatCopy.delete; destructive: true; marker: root.marker; horizontal-stretch: 1;
                         tapped => { root.finish(ChatAction.delete); } }
                 }
             }

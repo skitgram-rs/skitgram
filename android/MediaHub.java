@@ -30,12 +30,14 @@ final class MediaHub {
     private boolean video;
     private boolean stopping;
     MediaHub(Activity a){this.a=a;}
-    void toast(String message){ui.post(()->Toast.makeText(a,message,Toast.LENGTH_SHORT).show());}
+    void toast(String key) {
+        ui.post(() -> Toast.makeText(a, NativeNotices.appText(a, key), Toast.LENGTH_SHORT).show());
+    }
     int call(int code,String path){
         if(code>=40 && code<=42){ui.post(()->copyMedia(path,code-39));return 0;}
-        if(code>=31 && code<=38){
+        if(code>=31 && code<=39){
             // A queued prepare/seek for A must never operate on its successor B.
-            boolean replace=code==31 || code==34 || code==35 || code==37 || code==38;
+            boolean replace=code==31 || code==34 || code==35 || code>=37;
             int request=replace ? noteSerial.incrementAndGet() : noteSerial.get();
             if(code==36)seekRequested=request;
             ui.post(()->{
@@ -55,7 +57,8 @@ final class MediaHub {
                     }else if(code==33 && note!=null){
                         pausedNote=false;
                         if(prepared)startNote(note);
-                    }else if(replace)playNote(path,code!=34,code>=37?640:256,request,code==38);
+                    }else if(code==39)playNote(path,true,256,request,true);
+                    else if(replace)playNote(path,code!=34,code>=37?640:256,request,code==38);
                 }catch(Exception e){stopNote(-2);}
                 finally{if(replace)activeSerial=request;}
             });
@@ -84,7 +87,7 @@ final class MediaHub {
                     recorder.resume();started=SystemClock.elapsedRealtime();paused=false;
                 }
             }catch(Exception ex){
-                if(code>=10){finish(false);state=-1;}else{toast("Не удалось открыть файл");}
+                if(code>=10){finish(false);state=-1;}else{toast("app_media_open_failed");}
             }
         });
         return 0;
@@ -95,8 +98,8 @@ final class MediaHub {
         new Thread(()->{
             try(InputStream in=new FileInputStream(file);OutputStream out=a.getContentResolver().openOutputStream(result.getData(),"wt")){
                 byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1)out.write(buf,0,n);
-                toast("Файл сохранён");
-            }catch(Exception ex){toast("Ошибка сохранения");}
+                toast("app_media_saved");
+            }catch(Exception ex){toast("app_media_save_failed");}
         }).start();
     }
     // NativeActivity owns its main surface. TextureView needs an independently
@@ -176,6 +179,8 @@ final class MediaHub {
             prepared=true;
             try{if(!pausedNote)startNote(mp);}
             catch(RuntimeException ex){stopNote(-2);return;}
+            // Preview frames are consumed directly, without a progress bar.
+            if(loop && side==256)return;
             ui.post(new Runnable(){public void run(){
                 if(note!=p || noteSerial.get()!=request)return;
                 try{
@@ -232,8 +237,9 @@ final class MediaHub {
             SkitActivity.SharedPhoto.Grant grant=new SkitActivity.SharedPhoto.Grant(uri,new File(path),kind==1?"image/jpeg":kind==3?"image/gif":"video/mp4");
             SkitActivity.SharedPhoto.current=grant;
             ui.postDelayed(()->{if(SkitActivity.SharedPhoto.current==grant)SkitActivity.SharedPhoto.current=null;},300000);
-            ((ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newUri(a.getContentResolver(),"Медиа",uri));
-        }catch(Exception e){toast("Не удалось скопировать");}
+            String label = NativeNotices.appText(a, "app_media_clipboard_label");
+            ((ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newUri(a.getContentResolver(),label,uri));
+        }catch(Exception e){toast("app_media_copy_failed");}
     }
     long duration(){
         long t=started;

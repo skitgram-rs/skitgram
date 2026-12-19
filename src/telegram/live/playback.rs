@@ -20,11 +20,40 @@ fn attachment(m: &Value) -> Option<(i32, &Value, &'static str)> {
         "messageVideo" => (2, &c["video"], "video"),
         "messageVideoNote" => (3, &c["video_note"], "video"),
         "messageAnimation" => (4, &c["animation"], "animation"),
+        // WebM uses the muted native decoder; feature-gated TGS uses rlottie.
+        // Unsupported or oversized originals stay on the static thumbnail.
+        "messageSticker" | "messageAnimatedEmoji" => {
+            let item = if c["@type"] == "messageSticker" {
+                &c["sticker"]
+            } else {
+                &c["animated_emoji"]["sticker"]
+            };
+            sticker_download_limit(item, &item["sticker"])?;
+            (4, item, "sticker")
+        }
         "messageVoiceNote" => (5, &c["voice_note"], "voice"),
         "messageAudio" => (6, &c["audio"], "audio"),
         "messageDocument" if m["can_be_saved"] != false => (7, &c["document"], "document"),
         _ => return None,
     })
+}
+
+const TGS_MAX_BYTES: u64 = 64 * 1024;
+const WEBM_STICKER_MAX_BYTES: u64 = 256 * 1024;
+
+// TDLib can report 0 for an unknown size. Such an original is eligible,
+// but the sticker picker's own transfer and the decoder retain hard limits.
+pub(super) fn sticker_download_limit(item: &Value, original: &Value) -> Option<u64> {
+    let limit = match item["format"]["@type"].as_str()? {
+        "stickerFormatWebm" => WEBM_STICKER_MAX_BYTES,
+        "stickerFormatTgs" if cfg!(feature = "animated-tgs") => TGS_MAX_BYTES,
+        _ => return None,
+    };
+    let size = original["size"]
+        .as_u64()
+        .unwrap_or(0)
+        .max(original["expected_size"].as_u64().unwrap_or(0));
+    (size <= limit).then_some(limit)
 }
 
 pub fn source(m: &Value) -> (i32, i64, i32) {
@@ -48,16 +77,48 @@ pub fn source(m: &Value) -> (i32, i64, i32) {
 pub(super) struct MediaFile {
     pub path: String,
     pub gif: bool,
+    pub bounded_sticker: bool,
+    #[cfg(feature = "animated-tgs")]
+    pub tgs: bool,
 }
 impl MediaFile {
+    pub fn is_tgs(&self) -> bool {
+        #[cfg(feature = "animated-tgs")]
+        {
+            self.tgs
+        }
+        #[cfg(not(feature = "animated-tgs"))]
+        {
+            false
+        }
+    }
     pub fn local(kind: i32, path: String) -> Self {
         use std::io::Read;
-        let gif = kind == 4
-            && std::fs::File::open(&path).is_ok_and(|mut f| {
-                let mut h = [0; 6];
-                f.read_exact(&mut h).is_ok() && matches!(&h, b"GIF87a" | b"GIF89a")
-            });
-        Self { path, gif }
+        let mut h = [0; 6];
+        let bytes = (kind == 4)
+            .then(|| {
+                let mut f = std::fs::File::open(&path).ok()?;
+                let metadata = f.metadata().ok()?;
+                if !metadata.is_file() {
+                    return None;
+                }
+                f.read_exact(&mut h).ok()?;
+                Some(metadata.len())
+            })
+            .flatten();
+        let gif = bytes.is_some() && matches!(&h, b"GIF87a" | b"GIF89a");
+        let tgs = cfg!(feature = "animated-tgs")
+            && bytes.is_some_and(|len| len <= TGS_MAX_BYTES)
+            && h.starts_with(&[0x1f, 0x8b]);
+        let webm = bytes.is_some_and(|len| len <= WEBM_STICKER_MAX_BYTES)
+            && h.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]);
+        Self {
+            path,
+            gif,
+            bounded_sticker: tgs || webm,
+            #[cfg(feature = "animated-tgs")]
+            tgs,
+        }
     }
 }
 
@@ -98,7 +159,16 @@ impl Originals {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ShelfOrigin {
+    pub epoch: i32,
+    pub generation: i32,
+    pub kind: i32,
+    pub chat: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Ticket {
+    pub shelf: Option<ShelfOrigin>,
     pub chat: i32,
     pub generation: u64,
     pub message: i64,
@@ -107,7 +177,20 @@ pub(super) struct Ticket {
     pub kind: i32,
 }
 impl Ticket {
+    pub fn key(self) -> String {
+        if let Some(shelf) = self.shelf {
+            format!(
+                "shelf:{}:{}:{}",
+                shelf.epoch, shelf.generation, self.message
+            )
+        } else {
+            self.message.to_string()
+        }
+    }
     pub fn item(self, inbox: &Inbox) -> Option<&MessageView> {
+        if self.shelf.is_some() {
+            return None;
+        }
         let chat = inbox.handles.resolve(self.chat)?;
         if inbox.selected != Some(chat) || self.generation != inbox.generation {
             return None;
@@ -126,9 +209,23 @@ impl Ticket {
     pub fn file(self, inbox: &Inbox) -> Option<i64> {
         self.item(inbox).map(|m| m.asset.1)
     }
+    // The normal player owns positive serials. Negative serials identify
+    // interruptible, silent previews on the same single-flight TDLib path.
+    pub fn preview(self) -> bool {
+        self.seq < 0 && matches!(self.kind, 3 | 4)
+    }
+    #[cfg(test)]
     pub fn fetch(self, inbox: &Inbox) -> Option<Value> {
+        self.download(self.file(inbox)?)
+    }
+    pub fn download(self, file_id: i64) -> Option<Value> {
+        if self.preview() {
+            return Some(json!({"@type":"downloadFile","file_id":file_id,
+                "priority":4,"limit":(16 << 20),"synchronous":true,
+                "@extra":{"player":self.seq,"open":self.generation}}));
+        }
         Some(
-            json!({"@type":"downloadFile","file_id":self.file(inbox)?,"priority":32,"synchronous":true,
+            json!({"@type":"downloadFile","file_id":file_id,"priority":32,"synchronous":true,
             "@extra":{"player":self.seq,"open":self.generation}}),
         )
     }
@@ -168,6 +265,31 @@ pub fn capture(
 mod tests {
     use super::*;
     #[test]
+    fn webm_stickers_and_emoji_use_original_without_opening_secret_media() {
+        let asset = json!({"format":{"@type":"stickerFormatWebm"},"sticker":{"id":73},"thumbnail":{"file":{"id":2}}});
+        for content in [
+            json!({"@type":"messageSticker","sticker":asset}),
+            json!({"@type":"messageAnimatedEmoji","animated_emoji":{"sticker":asset}}),
+        ] {
+            let mut message = json!({"content":content});
+            assert_eq!(source(&message), (4, 73, 0));
+            message["content"]["has_spoiler"] = json!(true);
+            assert_eq!(source(&message), (0, 0, 0));
+        }
+        let tgs = json!({"content":{"@type":"messageSticker","sticker":{"format":{"@type":"stickerFormatTgs"},"sticker":{"id":74}}}});
+        assert_eq!(
+            source(&tgs),
+            if cfg!(feature = "animated-tgs") {
+                (4, 74, 0)
+            } else {
+                (0, 0, 0)
+            }
+        );
+        let mut too_big = tgs;
+        too_big["content"]["sticker"]["sticker"]["expected_size"] = json!(64 * 1024 + 1);
+        assert_eq!(source(&too_big), (0, 0, 0));
+    }
+    #[test]
     fn original_not_thumbnail() {
         let mut v = json!({"content":{"@type":"messageVideoNote","video_note":{"duration":8,"video":{"id":74},"thumbnail":{"file":{"id":31}}}}});
         assert_eq!(source(&v), (3, 74, 8));
@@ -175,6 +297,38 @@ mod tests {
         assert_eq!(source(&v), (0, 0, 0));
         let p = json!({"content":{"@type":"messagePhoto","photo":{"sizes":[{"width":1200,"photo":{"id":8}},{"width":64,"photo":{"id":9}}]}}});
         assert_eq!(source(&p), (1, 8, 0));
+    }
+    #[test]
+    fn speculative_files_stay_bounded_and_do_not_change_user_opens() {
+        let mut inbox = Inbox::default();
+        let chat = inbox.handles.insert(7);
+        inbox.select(Some(7));
+        let v = json!({"chat_id":7,"id":2,"content":{
+            "@type":"messageVideoNote","video_note":{"video":{"id":74}}}});
+        inbox.messages.push(message(&v, 7, &inbox.names).unwrap());
+        let background = Ticket {
+            shelf: None,
+            chat,
+            generation: inbox.generation,
+            message: 2,
+            version: 74,
+            kind: 3,
+            seq: -1,
+        };
+        let tapped = Ticket {
+            seq: 5,
+            ..background
+        };
+        let q = background.fetch(&inbox).unwrap();
+        assert_eq!(q["file_id"], 74);
+        assert_eq!(q["limit"], 16 << 20);
+        assert_eq!(q["priority"], 4);
+        assert!(!tapped.preview());
+        let q = tapped.fetch(&inbox).unwrap();
+        assert!(q["limit"].is_null());
+        assert_eq!(q["priority"], 32);
+        inbox.select(None);
+        assert!(background.fetch(&inbox).is_none());
     }
     #[test]
     fn once_stays_once() {

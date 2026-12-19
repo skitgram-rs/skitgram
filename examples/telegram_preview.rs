@@ -1,5 +1,8 @@
 //! Windows rendering smoke test. Uses only synthetic account data.
-use skitgram_core::{ListItem, MainWindow, MessageItem, Telegram};
+use skitgram_core::{
+    ConnectionCaptionKind, ListItem, MainWindow, MessageItem, PresenceSubtitleKind,
+    PresenceSubtitleView, PrivatePresenceKind, Telegram,
+};
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::time::Duration;
 
@@ -16,6 +19,13 @@ fn snapshot(ui: &MainWindow, name: &str) {
         .unwrap()
         .write_image_data(pixels.as_bytes())
         .unwrap();
+}
+fn synthetic_online_presence() -> PresenceSubtitleView {
+    PresenceSubtitleView {
+        kind: PresenceSubtitleKind::PrivateUser,
+        private_kind: PrivatePresenceKind::Online,
+        ..Default::default()
+    }
 }
 fn motion(ui: &MainWindow) {
     for ms in [
@@ -62,7 +72,7 @@ fn motion(ui: &MainWindow) {
                 }
                 2100 => {
                     let v = ui.global::<skitgram_core::Vault>();
-                    v.set_status("в сети".into());
+                    v.set_profile_presence(synthetic_online_presence());
                     v.set_song("Летний день — Пример".into());
                     let gift = skitgram_core::Tile {
                         title: "Подарок".into(),
@@ -250,7 +260,7 @@ fn gallery_test(ui: &MainWindow) {
                         21
                     ])));
                     v.set_gift_count(21);
-                    v.set_status("в сети".into());
+                    v.set_profile_presence(synthetic_online_presence());
                     v.set_song("Summer — Example".into());
                     if std::env::var_os("SKITGRAM_DESKTOP_GALLERY").is_some() {
                         v.set_themed(true);
@@ -274,7 +284,12 @@ fn gallery_test(ui: &MainWindow) {
                         v.set_handle("@example".into());
                         v.set_channel("Канал".into());
                         v.set_last_post("Новая публикация для проверки переноса строки".into());
-                        v.set_members("200 подписчиков".into());
+                        v.set_channel_presence(PresenceSubtitleView {
+                            kind: PresenceSubtitleKind::Channel,
+                            has_members: true,
+                            members: 200,
+                            ..Default::default()
+                        });
                         v.set_post_time("12.12".into());
                         v.set_themed(true);
                         v.set_symbol(v.get_badge());
@@ -506,8 +521,8 @@ fn main() {
                             ..Default::default()
                         });
                         r.set_full(img);
-                        r.set_credit("Контакт · 01.01.2025".into());
-                        r.set_choices(ModelRc::new(VecModel::from(vec!["1".into(), "2".into()])));
+                        r.set_credit_data(skitgram_core::ViewerCreditData { author_kind: skitgram_core::ViewerCreditAuthorKind::Raw, author: "Контакт".into(), sent: "01.01.2025".into() });
+                        r.invoke_use_plain_choices(ModelRc::new(VecModel::from(vec!["1".into(), "2".into()])));
                         r.set_showing(true);
                     }
                     8 => {
@@ -583,12 +598,14 @@ fn main() {
         };
         std::fs::create_dir_all(account_root.join("SkitGram")).unwrap();
         g.set_opened(true);
-        g.set_heading("Номер телефона".into());
-        g.set_hint("+7 …".into());
+        g.set_ready(false);
+        g.set_busy(false);
+        g.set_secret(false);
         g.set_phase("phone".into());
+        g.set_auth_copy_stage(skitgram_core::AuthCopyStage::Phone);
         snapshot(&ui, "login");
         g.set_ready(true);
-        g.set_notice("".into());
+        g.invoke_show_notice("".into());
         g.set_rows(ModelRc::new(VecModel::from(
             (1..12)
                 .map(|id| ListItem {
@@ -610,9 +627,28 @@ fn main() {
         g.set_unread("33".into());
         g.set_my_name("Тестовый профиль".into());
         g.set_username("@example".into());
-        g.set_devices("2".into());
-        g.set_ttl("365 дн.".into());
-        g.set_privacy("Контакты".into());
+        g.set_devices(skitgram_core::DevicesView {
+            status: skitgram_core::DevicesStatus::Ready,
+            rows: ModelRc::new(VecModel::from(vec![
+                skitgram_core::DeviceRow {
+                    device: "Тестовый ПК".into(),
+                    client: "SkitGram".into(),
+                    current: true,
+                    ..Default::default()
+                },
+                skitgram_core::DeviceRow {
+                    device: "Тестовый телефон".into(),
+                    system: "Android".into(),
+                    ..Default::default()
+                },
+            ])),
+        });
+        g.set_privacy_snapshot(skitgram_core::PrivacyView {
+            phone_status: skitgram_core::PrivacyStatus::Ready,
+            phone: skitgram_core::PhoneVisibility::Contacts,
+            inactivity_status: skitgram_core::PrivacyStatus::Ready,
+            inactivity_days: 365,
+        });
         g.set_account(skitgram_core::Account {
             first: "Тест".into(),
             last: "Профиль".into(),
@@ -676,9 +712,9 @@ fn main() {
         assert!(g.get_read_enabled());
         g.set_tab(0);
         snapshot(&ui, "chats");
-        g.set_connection("Подключение…".into());
+        g.set_connection_kind(ConnectionCaptionKind::Connecting);
         snapshot(&ui, "network");
-        g.set_connection("".into());
+        g.set_connection_kind(ConnectionCaptionKind::Quiet);
         g.set_expanded(true);
         g.set_archived(3);
         g.set_archive_badge(2);
@@ -938,13 +974,15 @@ fn main() {
         snapshot(&ui, "single");
         p.invoke_act("reply".into());
         assert_eq!(p.get_reply(), "22");
-        assert_eq!(p.get_reply_author(), "себе");
+        let reply_author = p.get_reply_author();
+        assert_eq!(reply_author.kind, skitgram_core::ReplyAuthorKind::Own);
+        assert!(reply_author.name.is_empty());
         let g = ui.global::<Telegram>();
         snapshot(&ui, "empty-reply");
         g.set_draft("Привет!".into());
         snapshot(&ui, "answer");
         let g = ui.global::<Telegram>();
-        g.set_connection("Поиск сети…".into());
+        g.set_connection_kind(ConnectionCaptionKind::WaitingForNetwork);
         if ui.get_compact() {
             ui.window().set_size(slint::LogicalSize::new(400., 530.));
         }
@@ -981,14 +1019,14 @@ fn main() {
         }
         let g = ui.global::<Telegram>();
         g.set_draft("Один\nДва\nТри".into());
-        g.set_connection("Обновление…".into());
+        g.set_connection_kind(ConnectionCaptionKind::Updating);
     });
     let w = ui.as_weak();
     slint::Timer::single_shot(Duration::from_millis(6000), move || {
         let ui = w.unwrap();
         snapshot(&ui, "multiline");
         let g = ui.global::<Telegram>();
-        g.set_connection("".into());
+        g.set_connection_kind(ConnectionCaptionKind::Quiet);
         g.set_draft("".into());
         if ui.get_compact() {
             ui.window().set_size(slint::LogicalSize::new(400., 900.));

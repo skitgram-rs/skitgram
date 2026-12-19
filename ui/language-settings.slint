@@ -1,0 +1,21 @@
+import { SettingsButton, SettingsCaption } from "preferences.slint";
+import { Preferences, SettingsIndicatorKind } from "theme.slint";
+
+// Choices are catalog-ready locales, not every code recognized by the app.
+export component LanguageSettings inherits VerticalLayout {
+    spacing: 6px;
+    SettingsCaption { text: @tr("settings.language.interface" => "Interface language"); }
+    SettingsButton {
+        control-id: "settings-language-system";
+        label: @tr("settings.language.system" => "System default");
+        value: Preferences.language-tag == "system" ? Preferences.language-active-name : "";
+        indicator: Preferences.language-tag == "system" ? SettingsIndicatorKind.selected : SettingsIndicatorKind.none;
+        activate => { Preferences.change("language", 0, "system"); }
+    }
+    for option in Preferences.language-options: SettingsButton {
+        control-id: "settings-language-" + option.tag;
+        label: option.label;
+        indicator: Preferences.language-tag == option.tag ? SettingsIndicatorKind.selected : SettingsIndicatorKind.none;
+        activate => { Preferences.change("language", 0, option.tag); }
+    }
+}

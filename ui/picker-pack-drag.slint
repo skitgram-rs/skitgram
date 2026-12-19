@@ -1,0 +1,87 @@
+// Stationary touch target: never attach a live drag to a recycled pack card.
+// All distances are logical px. The render clock is only observed while coasting.
+component ClockedRail inherits TouchArea {
+    in-out property <length> offset;
+    in property <length> extent;
+    in property <length> cell;
+    in property <int> count;
+    callback select(int);
+    private property <bool> live-touch;
+    private property <bool> displaced;
+    private property <bool> stop-only;
+    private property <length> start-x;
+    private property <length> start-y;
+    private property <length> start-offset;
+    private property <length> sample-x;
+    private property <duration> sample-at;
+    private property <float> velocity;
+    private property <bool> coasting;
+    private property <duration> launch-at;
+    private property <duration> duration;
+    private property <length> launch-x;
+    private property <length> distance;
+    private property <duration> tick:root.coasting ? animation-tick() : 0ms;
+    pure function bound(x:length) -> length {return clamp(x,min(0px,root.width - root.extent),0px);}
+    function track() {
+        let dx=root.mouse-x - root.start-x;
+        if max(abs(dx),abs(root.mouse-y - root.start-y))>=5px {root.displaced=true;}
+        if !root.displaced {return;}
+        root.offset=root.bound(root.start-offset + dx);
+        let now=animation-tick();
+        let dt=(now - root.sample-at)/1ms;
+        if dt>=3 {
+            let v=clamp((root.mouse-x - root.sample-x)/1px/dt,-4.2,4.2);
+            let weight=clamp(dt/(12 + dt),0,1);
+            root.velocity=dt>90 ? 0 : (v*root.velocity<0 ? v : root.velocity*(1 - weight)+v*weight);
+            root.sample-at=now;
+            root.sample-x=root.mouse-x;
+        }
+    }
+    changed tick => {
+        if root.coasting {
+            let t=clamp((root.tick - root.launch-at)/root.duration,0,1);
+            let left=1 - t;
+            let x=root.launch-x + root.distance*(1 - left*left*left);
+            root.offset=root.bound(x);
+            if t>=1 || x<=min(0px,root.width - root.extent) || x>=0px {root.coasting=false;}
+        }
+    }
+    pointer-event(event) => {
+        if event.kind==PointerEventKind.down && event.button==PointerEventButton.left {
+            root.stop-only=root.coasting;
+            root.coasting=false;
+            root.live-touch=true;
+            root.displaced=false;
+            root.start-offset=root.offset;
+            root.start-x=root.mouse-x;root.start-y=root.mouse-y;
+            root.sample-x=root.mouse-x;root.sample-at=animation-tick();
+            root.velocity=0;
+        } else if event.kind==PointerEventKind.cancel {
+            root.live-touch=false;
+            root.coasting=false;
+        } else if event.kind==PointerEventKind.up && root.live-touch {
+            let time=animation-tick();
+            let gap=time - root.sample-at;
+            // Do not turn a pause at the end of a drag into a fling. An UP
+            // can also carry a final position not present in the last MOVE.
+            root.track();
+            root.live-touch=false;
+            if root.displaced {
+                let v=root.velocity*clamp((85ms - gap)/65ms,0,1);
+                if abs(v)>0.09 && root.extent>root.width {
+                    root.launch-at=time;
+                    root.duration=(430 + min(abs(v)*160,530))*1ms;
+                    root.distance=v*1px*(root.duration/3ms);
+                    root.launch-x=root.offset;
+                    root.coasting=root.bound(root.launch-x+root.distance)!=root.launch-x;
+                }
+            } else if !root.stop-only && root.mouse-y>=0px && root.mouse-y<root.height && root.mouse-x>=0px && root.mouse-x<root.width {
+                let i=floor((root.mouse-x - root.offset)/root.cell);
+                if i>=0 && i<root.count {root.select(i);}
+            }
+        }
+    }
+    moved=>{if root.live-touch {root.track();}}
+    changed extent=>{root.coasting=false;root.offset=root.bound(root.offset);}
+}
+export {ClockedRail as PackDrag}

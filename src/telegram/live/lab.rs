@@ -352,7 +352,7 @@ pub fn lists_regression(ui: &MainWindow, mut frame: impl FnMut()) {
         ui,
         Update::Contacts(
             (1..=300)
-                .map(|id| (id, format!("Контакт {id}"), String::new(), id as i64))
+                .map(|id| (id, format!("Контакт {id}"), None, id as i64))
                 .collect(),
         ),
     );

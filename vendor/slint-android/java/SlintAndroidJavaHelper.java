@@ -442,6 +442,14 @@ public class SlintAndroidJavaHelper {
     Activity mActivity;
     SlintInputView mInputView;
 
+    // Only the bottom gesture overlay is known to be safe here. Mixed/side bars
+    // and tappable navigation chrome retain the existing safe layout.
+    private static boolean isBottomGestureOverlay(int navTop, int navLeft, int navBottom, int navRight,
+            int safeBottom, int tappableBottom, int mandatoryBottom) {
+        return navTop == 0 && navLeft == 0 && navRight == 0 && navBottom > 0
+                && safeBottom == navBottom && tappableBottom == 0 && mandatoryBottom > 0;
+    }
+
     public SlintAndroidJavaHelper(Activity activity) {
         this.mActivity = activity;
         this.mInputView = new SlintInputView(activity);
@@ -464,21 +472,29 @@ public class SlintAndroidJavaHelper {
                 final java.util.HashSet<WindowInsetsAnimation> active = new java.util.HashSet<>();
                 Insets lastIme, lastBars;
                 Rect lastBounds;
+                boolean lastGestureBottom;
                 InsetTracker() { super(DISPATCH_MODE_CONTINUE_ON_SUBTREE); }
 
                 private void publish(WindowInsets insets) {
                     if (insets == null || decor.getWidth() == 0 || decor.getHeight() == 0) return;
                     Insets ime = insets.getInsets(WindowInsets.Type.ime());
                     Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+                    Insets nav = insets.getInsets(WindowInsets.Type.navigationBars());
+                    // Do not infer the mode from bar height or alter Android's gesture region.
+                    boolean gestureBottom = isBottomGestureOverlay(nav.top, nav.left, nav.bottom, nav.right,
+                            bars.bottom, insets.getInsets(WindowInsets.Type.tappableElement()).bottom,
+                            insets.getInsets(WindowInsets.Type.mandatorySystemGestures()).bottom);
                     // No WindowManager call for every animation frame.
                     Rect r = new Rect(0, 0, decor.getWidth(), decor.getHeight());
-                    if (ime.equals(lastIme) && bars.equals(lastBars) && r.equals(lastBounds)) return;
+                    if (ime.equals(lastIme) && bars.equals(lastBars) && r.equals(lastBounds)
+                            && gestureBottom == lastGestureBottom) return;
                     lastIme = ime;
                     lastBars = bars;
                     lastBounds = r;
+                    lastGestureBottom = gestureBottom;
                     SlintAndroidJavaHelper.setInsets(r.top, r.left, r.bottom, r.right,
                             bars.top, bars.left, bars.bottom, bars.right,
-                            ime.top, ime.left, ime.bottom, ime.right);
+                            ime.top, ime.left, ime.bottom, ime.right, gestureBottom);
                 }
                 @Override public void onGlobalLayout() {
                     if (active.isEmpty()) publish(decor.getRootWindowInsets());
@@ -547,7 +563,7 @@ public class SlintAndroidJavaHelper {
                                             safeAreaRect.top, safeAreaRect.left,
                                             safeAreaRect.bottom, safeAreaRect.right,
                                             keyboardTop, keyboardLeft,
-                                            keyboardBottom, keyboardRight);
+                                            keyboardBottom, keyboardRight, false);
                                 }
                             });
                         }
@@ -579,8 +595,93 @@ public class SlintAndroidJavaHelper {
         });
     }
 
+    // Choose a supported mode at the current resolution, favoring 120 Hz
+    // without forcing the panel into its maximum/another resolution.
+    public float motionRate() {
+        android.os.PowerManager power = (android.os.PowerManager)
+                mActivity.getSystemService(Context.POWER_SERVICE);
+        if (power != null && power.isPowerSaveMode()) return 0f;
+        android.view.Display display = mActivity.getWindowManager().getDefaultDisplay();
+        android.view.Display.Mode current = display.getMode();
+        float best = 0f;
+        float high = Float.MAX_VALUE;
+        for (android.view.Display.Mode mode : display.getSupportedModes()) {
+            if (mode.getPhysicalWidth() != current.getPhysicalWidth()
+                    || mode.getPhysicalHeight() != current.getPhysicalHeight()) continue;
+            float hz = mode.getRefreshRate();
+            if (hz >= 119.5f) high = Math.min(high, hz);
+            else best = Math.max(best, hz);
+        }
+        // Never vote for 60 Hz on a display without a matching faster mode.
+        return high < Float.MAX_VALUE ? high : best > 60.5f ? best : 0f;
+    }
+
     public float displayRate() {
         return mActivity.getWindowManager().getDefaultDisplay().getRefreshRate();
+    }
+
+    private int appBackLayer;
+    private int gestureBackLayer = -1;
+    private android.window.OnBackInvokedCallback appBackCallback;
+    private boolean appBackRegistered;
+
+    private int snapshotBackLayer() {
+        WindowInsets insets = mActivity.getWindow().getDecorView().getRootWindowInsets();
+        return insets != null && insets.isVisible(WindowInsets.Type.ime()) ? 1 : appBackLayer;
+    }
+
+    private static native void androidBack(int layer);
+
+    private void commitAndroidBack() {
+        // Android 13 reports only the invocation. Android 14+ retains the
+        // layer from gesture start, even if an inset or sheet moved meanwhile.
+        int layer = gestureBackLayer < 0 ? snapshotBackLayer() : gestureBackLayer;
+        gestureBackLayer = -1;
+        updateBackRegistration();
+        if (layer != 0) androidBack(layer);
+    }
+
+    private static final class PredictiveBackApi34 {
+        static android.window.OnBackInvokedCallback create(SlintAndroidJavaHelper helper) {
+            return new android.window.OnBackAnimationCallback() {
+                @Override public void onBackStarted(android.window.BackEvent event) {
+                    helper.gestureBackLayer = helper.snapshotBackLayer();
+                }
+
+                @Override public void onBackCancelled() {
+                    helper.gestureBackLayer = -1;
+                    helper.updateBackRegistration();
+                }
+
+                @Override public void onBackInvoked() { helper.commitAndroidBack(); }
+            };
+        }
+    }
+
+    private void updateBackRegistration() {
+        if (Build.VERSION.SDK_INT < 33 || mActivity.isDestroyed()) return;
+        // Don't seize back-to-home, and let the platform's IME handler take
+        // precedence rather than registering at overlay priority.
+        if (appBackLayer != 0 && !appBackRegistered) {
+            if (appBackCallback == null) {
+                appBackCallback = Build.VERSION.SDK_INT >= 34
+                    ? PredictiveBackApi34.create(this) : () -> commitAndroidBack();
+            }
+            mActivity.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, appBackCallback);
+            appBackRegistered = true;
+        } else if (appBackLayer == 0 && appBackRegistered && gestureBackLayer < 0) {
+            mActivity.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(appBackCallback);
+            appBackRegistered = false;
+        }
+    }
+
+    public void setAppBackLayer(final int layer) {
+        if (Build.VERSION.SDK_INT < 33) return;
+        mActivity.runOnUiThread(() -> {
+            appBackLayer = layer;
+            updateBackRegistration();
+        });
     }
 
     private int keyboardRequest;
@@ -615,7 +716,11 @@ public class SlintAndroidJavaHelper {
                 final int request=++keyboardRequest;
                 mInputView.postDelayed(()->{
                     if(request!=keyboardRequest || !mInputView.isAttachedToWindow())return;
-                    imm.hideSoftInputFromWindow(mInputView.getWindowToken(), 0);
+                    if (Build.VERSION.SDK_INT >= 30 && mInputView.getWindowInsetsController() != null) {
+                        mInputView.getWindowInsetsController().hide(WindowInsets.Type.ime());
+                    } else {
+                        imm.hideSoftInputFromWindow(mInputView.getWindowToken(), 0);
+                    }
                     mInputView.clearFocus();
                     mInputView.setCursorPos(0, 0, 0, 0, 0, 0);
                 },45);
@@ -634,7 +739,8 @@ public class SlintAndroidJavaHelper {
 
     static public native void setInsets(int window_top, int window_left, int window_bottom, int window_right,
             int safe_area_top, int safe_area_left, int safe_area_bottom, int safe_area_right,
-            int keyboard_top, int keyboard_left, int keyboard_bottom, int keyboard_right);
+            int keyboard_top, int keyboard_left, int keyboard_bottom, int keyboard_right,
+            boolean gesture_bottom);
 
     public void set_imm_data(String text, int cursor_position, int anchor_position, int preedit_start, int preedit_end,
             int cur_x, int cur_y, int anchor_x, int anchor_y, int cursor_height, int input_type,

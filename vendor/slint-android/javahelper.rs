@@ -99,6 +99,11 @@ fn load_java_helper(app: &AndroidApp) -> Result<jni::objects::GlobalRef, jni::er
             fn_ptr: frame_ready as *mut _,
         },
         jni::NativeMethod {
+            name: "androidBack".into(),
+            sig: "(I)V".into(),
+            fn_ptr: android_back as *mut _,
+        },
+        jni::NativeMethod {
             name: "updateText".into(),
             sig: "(Ljava/lang/String;IIII)V".into(),
             fn_ptr: Java_SlintAndroidJavaHelper_updateText as *mut _,
@@ -120,7 +125,7 @@ fn load_java_helper(app: &AndroidApp) -> Result<jni::objects::GlobalRef, jni::er
         },
         jni::NativeMethod {
             name: "setInsets".into(),
-            sig: "(IIIIIIIIIIII)V".into(),
+            sig: "(IIIIIIIIIIIIZ)V".into(),
             fn_ptr: Java_SlintAndroidJavaHelper_setInsets as *mut _,
         },
     ];
@@ -296,6 +301,17 @@ impl JavaHelper {
             env.call_method(helper, "setAnimating", "(Z)V", &[JValue::Bool(active as jboolean)])?;
             Ok(())
         })
+    }
+
+    pub fn set_app_back_layer(&self, layer: jint) -> Result<(), jni::errors::Error> {
+        self.with_jni_env(|env, helper| {
+            env.call_method(helper, "setAppBackLayer", "(I)V", &[JValue::Int(layer)])?;
+            Ok(())
+        })
+    }
+
+    pub fn motion_rate(&self) -> Result<f32, jni::errors::Error> {
+        self.with_jni_env(|env, helper| env.call_method(helper, "motionRate", "()F", &[])?.f())
     }
 
     pub fn display_rate(&self) -> Result<f32, jni::errors::Error> {
@@ -547,6 +563,18 @@ extern "system" fn Java_SlintAndroidJavaHelper_popupMenuAction(
     .unwrap()
 }
 
+extern "system" fn android_back(_env: JNIEnv, _class: JClass, layer: jint) {
+    // The JNI callback is on the Activity UI thread; Slint is on the
+    // NativeActivity application's looper.
+    let _ = i_slint_core::api::invoke_from_event_loop(move || {
+        BACK_OBSERVER.with(|slot| {
+            if let Some(callback) = slot.borrow().as_ref() {
+                callback(layer);
+            }
+        });
+    });
+}
+
 // A slow renderer must never build up a queue of obsolete display ticks.
 extern "system" fn frame_ready(_env: JNIEnv, _class: JClass) {
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -578,24 +606,24 @@ extern "system" fn Java_SlintAndroidJavaHelper_setInsets(
     keyboard_left: jint,
     keyboard_bottom: jint,
     keyboard_right: jint,
+    gesture_bottom: jboolean,
 ) {
-    // The render thread can be slower than Android's insets animation.
-    // Keep at most one queued callback, always with the latest geometry.
-    static NEXT: Mutex<Option<[jint; 12]>> = Mutex::new(None);
-    let sample = [
+    // Coalesce the mode and its geometry together, never as separate events.
+    static NEXT: Mutex<Option<([jint; 12], bool)>> = Mutex::new(None);
+    let sample = ([
         window_top, window_left, window_bottom, window_right,
         safe_area_top, safe_area_left, safe_area_bottom, safe_area_right,
         keyboard_top, keyboard_left, keyboard_bottom, keyboard_right,
-    ];
+    ], gesture_bottom != 0);
     if NEXT.lock().unwrap().replace(sample).is_some() {
         return;
     }
     if i_slint_core::api::invoke_from_event_loop(|| {
-        let Some([
+        let Some(([
             window_top, window_left, window_bottom, window_right,
             safe_area_top, safe_area_left, safe_area_bottom, safe_area_right,
             keyboard_top, keyboard_left, keyboard_bottom, keyboard_right,
-        ]) = NEXT.lock().unwrap().take() else { return };
+        ], gesture_bottom)) = NEXT.lock().unwrap().take() else { return };
         if let Some(w) = CURRENT_WINDOW.with_borrow(|x| x.upgrade()) {
             w.update_window_insets(
                 PhysicalPosition::new(window_left as _, window_top as _),
@@ -616,6 +644,7 @@ extern "system" fn Java_SlintAndroidJavaHelper_setInsets(
                     keyboard_right as _,
                 ),
             );
+            update_gesture_bottom(gesture_bottom);
         }
     }).is_err() {
         NEXT.lock().unwrap().take();

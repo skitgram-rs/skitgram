@@ -9,6 +9,8 @@ pub(super) struct Subscriptions {
     contacts: Index,
     calls: Index,
     gifts: Index,
+    gift_tiles: HashMap<String, Vec<usize>>,
+    gift_dates: std::collections::BTreeSet<(i32, i32)>,
 }
 fn index(rows: impl Iterator<Item = ListItem>) -> Index {
     let mut index = Index::new();
@@ -80,16 +82,43 @@ pub(super) fn calls(g: &Telegram) {
     let current = index(g.get_calls().iter());
     CACHE.with_borrow_mut(|c| c.pictures.calls = current)
 }
-pub(super) fn gifts(v: &crate::Vault) {
-    let mut current = Index::new();
-    for (i, entry) in v.get_gifts().iter().enumerate() {
-        if let Ok(key) = entry.sender.parse::<i64>() {
-            if key > 0 {
-                current.entry(key).or_default().push(i)
+pub(super) fn reset_gifts() {
+    CACHE.with_borrow_mut(|c| {
+        c.pictures.gifts.clear();
+        c.pictures.gift_tiles.clear();
+        c.pictures.gift_dates.clear();
+    });
+}
+pub(super) fn append_gifts(start: usize, page: &[crate::Tile]) {
+    CACHE.with_borrow_mut(|c| {
+        for (i, entry) in page.iter().enumerate() {
+            if let Ok(index) = i32::try_from(start + i) {
+                c.pictures.gift_dates.insert((entry.date, index));
+            }
+            if !entry.key.is_empty() && entry.key != "0" {
+                c.pictures.gift_tiles.entry(entry.key.to_string()).or_default().push(start+i);
+            }
+            if let Ok(key) = entry.sender.parse::<i64>() {
+                if key > 0 { c.pictures.gifts.entry(key).or_default().push(start+i); }
             }
         }
-    }
-    CACHE.with_borrow_mut(|c| c.pictures.gifts = current)
+    });
+}
+/// A lightweight, stable order of row indices rather than cloned pictures.
+pub(super) fn gift_order() -> Vec<i32> {
+    CACHE.with_borrow(|c| c.pictures.gift_dates.iter().map(|&(_, i)| i).collect())
+}
+pub(super) fn gift_tiles(key: &str) -> Vec<usize> {
+    CACHE.with_borrow(|c| c.pictures.gift_tiles.get(key).cloned().unwrap_or_default())
+}
+pub(super) fn retarget_gift_art(old: &str, new: &str) -> Vec<usize> {
+    CACHE.with_borrow_mut(|c| {
+        let slots = c.pictures.gift_tiles.remove(old).unwrap_or_default();
+        if !slots.is_empty() && new != "0" {
+            c.pictures.gift_tiles.entry(new.to_owned()).or_default().extend(&slots);
+        }
+        slots
+    })
 }
 pub(super) fn switch(c: &mut Cache, list: i32) {
     if matches!(c.list_index, 0 | -1) {

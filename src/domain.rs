@@ -35,6 +35,8 @@ pub struct Preview {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessageView {
+    // Emoji, total count and whether this account reacted.
+    pub reactions: Vec<(String, i32, bool)>,
     // Shared within the worker. Never copied into Slint or the recent cache.
     pub preview: Option<std::sync::Arc<Preview>>,
     pub ephemeral: bool,
@@ -57,6 +59,10 @@ pub struct MessageView {
     pub media_ratio: i32,
     pub caption: String,
     pub sticker: bool,
+    #[cfg(feature = "animated-tgs")]
+    pub builtin_emoji: Option<String>,
+    #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+    pub regular_tgs: bool,
     pub sender_photo: i64,
     pub text: String,
     /// Unix time in seconds; UI formatting and locale belong to the presentation layer.

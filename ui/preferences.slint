@@ -1,0 +1,657 @@
+import { CommonActions } from "common-action-strings.slint";
+import { Palette, Preferences, Graphics, GroupCard, ContinuousFill, Metrics, SelectionPill, SettingsIndicator, SettingsIndicatorKind, PreferencesFeedback } from "theme.slint";
+
+export component SettingsCaption inherits Text {
+    x: 14px;
+    color: Palette.secondary;
+    font-size: 13px;
+    wrap: word-wrap;
+}
+
+component SettingsHeading inherits Text {
+    color: Palette.secondary;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+export component SettingsButton inherits Rectangle {
+    in property <string> control-id;
+    in property <string> label;
+    in property <string> value;
+    in property <SettingsIndicatorKind> indicator;
+    in property <bool> accent;
+    in property <bool> enabled: true;
+    callback activate;
+    height: 48px;
+    min-width: 0px;
+    border-radius: 14px;
+    background: tap.pressed ? Palette.divider : Palette.group;
+    border-color: keys.has-focus ? Palette.accent : transparent;
+    border-width: 1px;
+    accessible-role: AccessibleRole.button;
+    accessible-id: root.control-id;
+    accessible-label: root.label;
+    accessible-description: root.indicator == SettingsIndicatorKind.selected ? @tr("settings.common.selected" => "Selected") : root.value;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.activate(); } }
+    row := HorizontalLayout {
+        padding-left: 14px; padding-right: 14px; spacing: 8px;
+        Text { text: root.label; color: root.accent ? Palette.accent : white; font-size: 15px;
+            horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+        if root.value != "": Text {
+            text: root.value; color: Palette.secondary; font-size: 13px;
+            max-width: root.width * 0.52; min-width: 0px;
+            vertical-alignment: center; overflow: elide;
+        }
+        if root.indicator != SettingsIndicatorKind.none: Rectangle {
+            width: 16px;
+            SettingsIndicator { y: (parent.height - self.height) / 2; kind: root.indicator; }
+        }
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                root.activate(); return accept;
+            }
+            return reject;
+        }
+    }
+    tap := TouchArea { enabled: root.enabled; clicked => { root.activate(); } }
+}
+
+export component SettingsSwitch inherits Rectangle {
+    in property <string> control-id;
+    in property <string> label;
+    in property <string> detail;
+    in property <bool> value;
+    in property <bool> enabled: true;
+    in property <bool> fit-copy: false;
+    callback activate;
+    private property <length> nominal-height: root.detail == "" ? 51px : 63px;
+    // The text column wraps at its computed width; the track keeps its own geometry.
+    height: root.fit-copy ? max(root.nominal-height, copy-column.preferred-height + 8px) : root.nominal-height;
+    border-radius: 14px;
+    background: tap.pressed ? Palette.divider : Palette.group;
+    border-width: 1px;
+    border-color: keys.has-focus ? Palette.accent : transparent;
+    accessible-role: AccessibleRole.switch;
+    accessible-id: root.control-id;
+    accessible-label: root.label;
+    accessible-description: root.detail;
+    accessible-enabled: root.enabled;
+    accessible-checkable: true;
+    accessible-checked: root.value;
+    accessible-action-default => { if root.enabled { root.activate(); } }
+    opacity: root.enabled ? 1 : 0.6;
+
+    // Fixed hit geometry in row coordinates; the lens cannot stretch or
+    // capture the text column. Changes to value still go through activate().
+    private property <length> track-width: 74px;
+    private property <length> track-height: 34px;
+    private property <length> thumb-width: 42px;
+    private property <length> thumb-height: 28px;
+    private property <length> first-center: 3px + thumb-width / 2;
+    private property <length> last-center: track-width - first-center;
+    private property <length> home: root.value ? root.last-center : root.first-center;
+    private property <length> track-left: row.x + track-box.x + track.x;
+    private property <length> track-top: row.y + track-box.y + track.y;
+    private property <length> cursor: clamp(tap.mouse-x - track-left - tap.grab-offset, first-center, last-center);
+    private property <bool> lifted: root.enabled && tap.pressed && tap.on-track && tap.axis >= 0;
+    private property <length> lens-center: root.lifted ? root.cursor : root.home;
+    animate lens-center { duration: root.lifted || Preferences.reduce-navigation ? 0ms : 145ms; easing: ease-out; }
+
+    row := HorizontalLayout {
+        padding-left: 14px; padding-right: 14px; spacing: 13px;
+        copy-column := VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center; spacing: 3px;
+            Text { text: root.label; color: white; font-size: 15px; wrap: word-wrap; overflow: elide; }
+            if root.detail != "": Text { text: root.detail; color: Palette.secondary; font-size: 12px; wrap: word-wrap; }
+        }
+        track-box := Rectangle {
+            width: root.track-width;
+            track := Rectangle {
+                height: root.track-height; width: root.track-width;
+                border-radius: self.height / 2;
+                background: (tap.axis == 1 && root.lifted ? root.cursor >= root.track-width / 2 : root.value)
+                    ? #30d158 : #48484c;
+                animate background { duration: Preferences.reduce-navigation ? 0ms : 100ms; easing: ease-out; }
+                SelectionPill {
+                    // 58 x 44 while held: visibly wider than the thumb and
+                    // taller than the track, but still inside the shortest row.
+                    width: root.lifted ? root.thumb-width + 16px : root.thumb-width;
+                    height: root.lifted ? root.thumb-height + 16px : root.thumb-height;
+                    x: root.lens-center - self.width / 2; y: (parent.height - self.height) / 2;
+                    lifted: root.lifted; switch-thumb: true;
+                    animate width, height {
+                        duration: Preferences.reduce-navigation ? 0ms : root.lifted ? 100ms : 145ms;
+                        easing: ease-out;
+                    }
+                }
+            }
+        }
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                if !event.repeat { root.activate(); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+    tap := TouchArea {
+        enabled: root.enabled;
+        property <bool> on-track;
+        property <int> axis: -1; // 0 undetermined, 1 horizontal drag, -1 idle/cancelled
+        property <length> grab-offset;
+        property <length> start-x;
+        property <length> start-y;
+        property <length> drift: Metrics.mobile ? 6px : 4px;
+        pure function x-drift() -> length { return abs(self.mouse-x - self.start-x); }
+        pure function y-drift() -> length { return abs(self.mouse-y - self.start-y); }
+        function classify-release-or-motion() {
+            if self.axis != 0 { return; }
+            if self.y-drift() >= self.drift && self.y-drift() >= self.x-drift() {
+                self.axis = -1; // scrolling retains the gesture
+            } else if self.x-drift() >= self.drift {
+                self.axis = self.on-track ? 1 : -1;
+                if self.axis == 1 { Preferences.switch-dragging = true; }
+            }
+        }
+        function reset-gesture() {
+            if self.axis == 1 { Preferences.switch-dragging = false; }
+            self.axis = -1;
+            self.on-track = false;
+        }
+        moved => { if self.pressed { self.classify-release-or-motion(); } }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.cancel {
+                self.reset-gesture();
+            } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                self.axis = 0;
+                self.start-x = self.pressed-x;
+                self.start-y = self.pressed-y;
+                let x = self.start-x - root.track-left;
+                let y = self.start-y - root.track-top;
+                self.on-track = x >= -6px && x <= root.track-width + 6px
+                    && y >= -6px && y <= root.track-height + 6px;
+                self.grab-offset = abs(x - root.home) <= root.thumb-width / 2 ? x - root.home : 0px;
+            } else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                // A short touch may reach the settings scroller as a delayed
+                // down/up pair. Classify from the final position, even if a
+                // coalesced move callback never ran.
+                self.classify-release-or-motion();
+                let inside-row = self.mouse-x >= 0px && self.mouse-x <= root.width
+                    && self.mouse-y >= 0px && self.mouse-y <= root.height;
+                let tap-toggle = self.axis == 0 && inside-row;
+                let drag-toggle = self.axis == 1 && self.y-drift() < max(14px, self.x-drift())
+                    && (root.cursor >= root.track-width / 2) != root.value;
+                let controlled = self.axis == 1 || tap-toggle;
+                self.reset-gesture();
+                // Do not leave an unrelated editor focused after handling
+                // this control; Android can now end the touch capture too.
+                if controlled { Preferences.dismiss-input(); }
+                if root.enabled && (tap-toggle || drag-toggle) {
+                    if !Metrics.mobile { keys.focus(); }
+                    root.activate();
+                }
+            }
+        }
+    }
+}
+
+component SettingsDropdown inherits VerticalLayout {
+    in property <string> label;
+    in property <[string]> choices;
+    in property <int> selected;
+    property <bool> opened;
+    callback choose(int);
+    spacing: 3px;
+    SettingsButton {
+        label: root.label;
+        value: root.selected >= 0 && root.selected < root.choices.length ?
+            root.choices[root.selected] : "";
+        indicator: root.opened ? SettingsIndicatorKind.collapse : SettingsIndicatorKind.expand;
+        activate => { root.opened = !root.opened; }
+    }
+    if root.opened: VerticalLayout {
+        padding-left: 12px;
+        spacing: 2px;
+        for title[i] in root.choices: SettingsButton {
+            label: title;
+            indicator: i == root.selected ? SettingsIndicatorKind.selected : SettingsIndicatorKind.none;
+            accent: i == root.selected;
+            activate => { root.opened = false; root.choose(i); }
+        }
+    }
+}
+
+component AppearanceGroup inherits VerticalLayout {
+    in property <string> title;
+    spacing: 6px;
+    SettingsHeading { x: 8px; text: root.title; }
+    GroupCard {
+        height: content.preferred-height;
+        content := VerticalLayout {
+            width: parent.width; height: self.preferred-height;
+            padding: 8px; spacing: 4px;
+            @children
+        }
+    }
+}
+
+component AppearanceSwatch inherits Rectangle {
+    in property <color> tone;
+    width: 18px; height: 18px;
+    border-radius: 9px;
+    border-width: 1px; border-color: Palette.secondary;
+    background: root.tone;
+}
+
+// Selections have the full 44px touch target and a non-colour selected
+// affordance. A keyboard/mouse click goes through the same callback.
+component AppearanceChoice inherits Rectangle {
+    in property <string> control-id;
+    in property <string> label;
+    in property <bool> selected;
+    in property <bool> swatch;
+    in property <color> tone;
+    callback activate();
+    height: 44px; min-width: 0px; horizontal-stretch: 1;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: keys.has-focus || root.selected ? Palette.accent : Palette.divider;
+    background: tap.pressed ? Palette.divider
+        : root.selected ? Palette.accent.transparentize(0.86) : Palette.group;
+    accessible-role: AccessibleRole.button;
+    accessible-id: root.control-id;
+    accessible-label: root.label;
+    accessible-description: root.selected ? @tr("settings.common.selected" => "Selected") : "";
+    accessible-action-default => { root.activate(); }
+    HorizontalLayout {
+        padding-left: 7px; padding-right: 7px; spacing: 5px;
+        if root.swatch: AppearanceSwatch { tone: root.tone; }
+        Text {
+            text: root.label; font-size: 13px;
+            font-weight: root.selected ? 650 : 500;
+            color: root.selected ? Palette.accent : white;
+            horizontal-alignment: center; vertical-alignment: center;
+            min-width: 0px; overflow: elide; horizontal-stretch: 1;
+        }
+        if root.selected: Rectangle {
+            width: 16px;
+            SettingsIndicator { kind: SettingsIndicatorKind.selected; y: (parent.height - self.height) / 2; }
+        }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                root.activate(); return accept;
+            }
+            return reject;
+        }
+    }
+    tap := TouchArea { clicked => { root.activate(); } }
+}
+
+component AppearancePreview inherits Rectangle {
+    in property <length> text-size;
+    height: 118px; min-width: 0px; clip: true;
+    accessible-role: AccessibleRole.groupbox;
+    accessible-id: "settings-preview";
+    accessible-label: @tr("settings.appearance.preview.title" => "Chat preview");
+    ContinuousFill { radius: 16px; fill: Palette.canvas; }
+    Text {
+        x: 12px; y: 7px; width: max(0px, parent.width - 24px); height: 18px;
+        text: @tr("settings.appearance.preview.title" => "Chat preview"); font-size: 12px; font-weight: 600;
+        color: Palette.accent; vertical-alignment: center; overflow: elide;
+    }
+    Rectangle {
+        x: 10px; y: 29px; width: min(parent.width - 20px, max(86px, incoming.preferred-width + 24px)); height: 36px;
+        ContinuousFill { radius: 15px; fill: Palette.group; }
+        incoming := Text {
+            x: 12px; width: max(0px, parent.width - 24px); height: parent.height;
+            text: @tr("settings.appearance.preview.greeting" => "Hi!"); color: white; font-size: root.text-size;
+            vertical-alignment: center; overflow: elide;
+        }
+    }
+    Rectangle {
+        width: min(parent.width - 20px, max(86px, outgoing.preferred-width + 24px));
+        x: parent.width - self.width - 10px; y: 70px; height: 36px;
+        ContinuousFill { radius: 15px; fill: Palette.outgoing; }
+        outgoing := Text {
+            x: 12px; width: max(0px, parent.width - 24px); height: parent.height;
+            text: @tr("settings.appearance.preview.sample" => "Here’s what a chat looks like"); color: white; font-size: root.text-size;
+            accessible-id: "settings-preview-outgoing";
+            vertical-alignment: center; overflow: elide;
+        }
+    }
+}
+
+component ColorField inherits Rectangle {
+    in property <string> control-id;
+    in property <string> label;
+    in property <color> applied;
+    in-out property <string> value;
+    height: 48px; min-width: 0px;
+    HorizontalLayout {
+        padding-left: 6px; padding-right: 8px; spacing: 8px;
+        AppearanceSwatch { tone: root.applied; }
+        Text {
+            text: root.label; color: white; font-size: 15px;
+            min-width: 0px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide;
+        }
+        TextInput {
+            width: 101px; single-line: true; text <=> root.value;
+            font-size: 16px; color: Palette.accent; vertical-alignment: center; horizontal-alignment: right;
+            accessible-label: root.label;
+            accessible-id: root.control-id;
+        }
+    }
+}
+
+export component AppearanceSettings inherits VerticalLayout {
+    in property <bool> live;
+    in property <int> text-offset;
+    callback resize-text(int);
+    property <bool> edit-colors;
+    property <string> accent-input;
+    property <string> canvas-input;
+    property <PreferencesFeedback> color-feedback;
+    property <PreferencesFeedback> theme-feedback;
+    property <PreferencesFeedback> motion-feedback;
+    property <PreferencesFeedback> media-feedback;
+    property <[string]> theme-names: [@tr("settings.appearance.theme.classic" => "Classic"), @tr("settings.appearance.theme.twilight" => "Twilight"), @tr("settings.appearance.theme.ocean" => "Ocean"), @tr("settings.appearance.theme.custom" => "Custom")];
+    property <[string]> text-names: [@tr("settings.appearance.text-size.smaller" => "Smaller"), @tr("settings.appearance.text-size.normal" => "Normal"), @tr("settings.appearance.text-size.larger" => "Larger")];
+    property <int> size-choice: root.text-offset < 0 ? 0 : root.text-offset > 0 ? 2 : 1;
+    property <length> sample-text: (17 + root.text-offset) * 1px;
+    spacing: 14px;
+
+    function close-colors() {
+        // Move focus before removing the TextInputs, not after.
+        Preferences.dismiss-input();
+        root.edit-colors = false;
+        root.color-feedback = PreferencesFeedback.none;
+    }
+    function choose-theme(preset: int) {
+        if preset == Preferences.preset { return; }
+        Preferences.dismiss-input();
+        Preferences.change("preset", preset, "");
+        root.theme-feedback = Preferences.feedback;
+    }
+    function apply-colors() {
+        Preferences.dismiss-input();
+        Preferences.change("custom", 0, root.accent-input + "/" + root.canvas-input);
+        root.color-feedback = Preferences.feedback;
+        root.theme-feedback = PreferencesFeedback.none;
+    }
+    changed accent-input => { root.color-feedback = PreferencesFeedback.none; }
+    changed canvas-input => { root.color-feedback = PreferencesFeedback.none; }
+
+    AppearanceGroup {
+        title: @tr("settings.appearance.theme.heading" => "THEME");
+        AppearancePreview { text-size: root.sample-text; }
+        SettingsCaption { text: @tr("settings.appearance.theme.label" => "Color theme"); }
+        for r in 2: HorizontalLayout {
+            spacing: 4px;
+            for c in 2: AppearanceChoice {
+                property <int> preset-id: 2 * r + c;
+                control-id: "settings-theme-" + self.preset-id;
+                label: root.theme-names[self.preset-id];
+                selected: self.preset-id == Preferences.preset;
+                swatch: self.preset-id < 3 || self.selected;
+                tone: [#409cff, #c3a3ff, #6ddbc2, Palette.accent][self.preset-id];
+                activate => { root.choose-theme(self.preset-id); }
+            }
+        }
+        SettingsButton {
+            control-id: "settings-custom-colors";
+            label: root.edit-colors ? @tr("settings.appearance.colors.editor" => "Color Editor") : @tr("settings.appearance.colors.open" => "Edit Background and Accent");
+            indicator: root.edit-colors ? SettingsIndicatorKind.collapse : SettingsIndicatorKind.expand;
+            activate => {
+                if root.edit-colors { root.close-colors(); }
+                else {
+                    root.theme-feedback = PreferencesFeedback.none;
+                    root.accent-input = Preferences.custom-accent;
+                    root.canvas-input = Preferences.custom-canvas;
+                    root.edit-colors = true;
+                }
+            }
+        }
+        if root.edit-colors: VerticalLayout {
+            spacing: 2px;
+            SettingsCaption { text: @tr("settings.appearance.colors.help" => "Enter colors in #RRGGBB format. The samples on the left show the applied colors."); }
+            ColorField {
+                control-id: "settings-accent-input"; label: @tr("settings.appearance.colors.accent" => "Light accent");
+                applied: Palette.accent; value <=> root.accent-input;
+            }
+            ColorField {
+                control-id: "settings-canvas-input"; label: @tr("settings.appearance.colors.background" => "Dark background");
+                applied: Palette.canvas; value <=> root.canvas-input;
+            }
+            if root.color-feedback != PreferencesFeedback.none: SettingsCaption {
+                text: Preferences.feedback-text(root.color-feedback); accessible-id: "settings-colors-feedback";
+            }
+            Rectangle {
+                height: 48px;
+                SettingsButton {
+                    x: 0px; width: (parent.width - 4px) / 2;
+                    control-id: "settings-colors-cancel"; label: CommonActions.close;
+                    activate => { root.close-colors(); }
+                }
+                SettingsButton {
+                    width: (parent.width - 4px) / 2; x: parent.width - self.width;
+                    control-id: "settings-colors-apply"; label: CommonActions.apply; accent: true;
+                    activate => { root.apply-colors(); }
+                }
+            }
+        }
+        SettingsButton {
+            control-id: "settings-theme-reset"; label: @tr("settings.appearance.theme.reset" => "Reset Theme");
+            activate => {
+                Preferences.dismiss-input();
+                Preferences.change("reset-theme", 0, "");
+                root.accent-input = Preferences.custom-accent;
+                root.canvas-input = Preferences.custom-canvas;
+                root.color-feedback = PreferencesFeedback.none;
+                root.theme-feedback = Preferences.feedback;
+            }
+        }
+        if root.theme-feedback != PreferencesFeedback.none: SettingsCaption { text: Preferences.feedback-text(root.theme-feedback); }
+    }
+
+    if root.live: AppearanceGroup {
+        title: @tr("settings.appearance.chat.heading" => "CHAT");
+        SettingsCaption { text: @tr("settings.appearance.text-size.current" => "Chat text size: {}", root.text-names[root.size-choice]); }
+        HorizontalLayout {
+            spacing: 4px;
+            for title[i] in root.text-names: AppearanceChoice {
+                control-id: "settings-size-" + i;
+                label: title; selected: i == root.size-choice;
+                activate => {
+                    if i != root.size-choice {
+                        Preferences.dismiss-input();
+                        root.resize-text((i - 1) * 2);
+                    }
+                }
+            }
+        }
+    }
+
+    AppearanceGroup {
+        title: @tr("settings.appearance.graphics.heading" => "GRAPHICS");
+        SettingsDropdown {
+            label: @tr("settings.appearance.graphics.quality" => "Glass quality");
+            choices: [@tr("settings.appearance.graphics.mode.auto" => "Auto"), @tr("settings.appearance.graphics.mode.basic" => "Basic"), @tr("settings.appearance.graphics.mode.glass" => "Glass"), @tr("settings.appearance.graphics.mode.liquid" => "Liquid Glass")];
+            selected: Graphics.choice + 1;
+            choose(i) => { Graphics.choose(i - 1); }
+        }
+        SettingsCaption {
+            text: [
+                @tr("settings.appearance.graphics.auto.basic" => "Auto: basic. Basic graphics use fewer resources."),
+                @tr("settings.appearance.graphics.auto.glass" => "Auto: glass. Basic graphics use fewer resources."),
+                @tr("settings.appearance.graphics.auto.liquid" => "Auto: liquid glass. Basic graphics use fewer resources.")
+            ][Graphics.auto-level];
+        }
+        if Graphics.lit && !Graphics.frost: SettingsCaption {
+            text: @tr("settings.appearance.graphics.blur-unavailable" => "Blur is unavailable with this renderer. You may need to restart after changing graphics settings.");
+        }
+        if root.live: SettingsSwitch {
+            control-id: "settings-reduce-navigation";
+            fit-copy: true;
+            label: @tr("settings.appearance.graphics.motion.label" => "Disable transition animations"); detail: @tr("settings.appearance.graphics.motion.help" => "When switching tabs and opening screens");
+            value: Preferences.reduce-navigation;
+            activate => {
+                Preferences.change("reduce-navigation", self.value ? 0 : 1, "");
+                root.motion-feedback = Preferences.feedback;
+            }
+        }
+        if root.motion-feedback != PreferencesFeedback.none: SettingsCaption { text: Preferences.feedback-text(root.motion-feedback); }
+    }
+    if root.live && Metrics.mobile: AppearanceGroup {
+        title: @tr("settings.appearance.other.heading" => "OTHER");
+        SettingsSwitch {
+            control-id: "settings-tap-media-edges";
+            fit-copy: true;
+            label: @tr("settings.appearance.media.tap-edges.label" => "Tap to Browse Media");
+            detail: @tr("settings.appearance.media.tap-edges.help" => "Tap or click near either edge while viewing media to open the adjacent item.");
+            value: Preferences.tap-media-edges;
+            activate => {
+                Preferences.change("tap-media-edges", self.value ? 0 : 1, "");
+                root.media-feedback = Preferences.feedback;
+            }
+        }
+        if root.media-feedback != PreferencesFeedback.none: SettingsCaption { text: Preferences.feedback-text(root.media-feedback); }
+    }
+}
+
+export enum StorageStatus { idle, loading, ready, failed }
+
+export struct StorageMetricValue {
+    known: bool,
+    display: string,
+}
+
+export struct StorageView {
+    status: StorageStatus,
+    files: StorageMetricValue,
+    database: StorageMetricValue,
+    file-count: StorageMetricValue,
+}
+
+component StorageMetric inherits HorizontalLayout {
+    in property <string> control-id;
+    in property <string> label;
+    in property <StorageMetricValue> value;
+    min-height: 34px;
+    padding-left: 8px; padding-right: 8px; spacing: 10px;
+    Text {
+        text: root.label; min-width: 0px; horizontal-stretch: 1;
+        wrap: word-wrap; vertical-alignment: center;
+        color: white; font-size: 15px;
+    }
+    Text {
+        accessible-id: root.control-id;
+        text: root.value.known ? root.value.display : @tr("settings.data.usage.no-data" => "No data");
+        min-width: 0px; max-width: root.width * 0.48;
+        wrap: word-wrap; vertical-alignment: center;
+        color: Palette.secondary; font-size: 14px;
+    }
+}
+
+export component DataSettings inherits VerticalLayout {
+    in property <StorageView> storage;
+    callback refresh;
+    spacing: 14px;
+
+    AppearanceGroup {
+        title: @tr("settings.data.usage.heading" => "SPACE ON DEVICE");
+        if root.storage.status == StorageStatus.ready: VerticalLayout {
+            spacing: 1px;
+            StorageMetric {
+                control-id: "settings-storage-files";
+                label: @tr("settings.data.usage.files" => "Files"); value: root.storage.files;
+            }
+            StorageMetric {
+                control-id: "settings-storage-database";
+                label: @tr("settings.data.usage.database" => "Database"); value: root.storage.database;
+            }
+            StorageMetric {
+                control-id: "settings-storage-file-count";
+                label: @tr("settings.data.usage.count" => "File count"); value: root.storage.file-count;
+            }
+        }
+        if root.storage.status == StorageStatus.loading: SettingsCaption {
+            accessible-id: "settings-storage-loading";
+            text: @tr("settings.data.usage.loading" => "Getting storage information…");
+        }
+        if root.storage.status == StorageStatus.failed: SettingsCaption {
+            accessible-id: "settings-storage-failed";
+            text: @tr("settings.data.usage.failed" => "Could not get storage information. Try again.");
+        }
+        SettingsCaption {
+            text: @tr("settings.data.usage.estimate" => "These TDLib estimates do not show the total size of the app or how much space you could free.");
+        }
+        SettingsButton {
+            control-id: "settings-storage-refresh";
+            label: root.storage.status == StorageStatus.failed ? CommonActions.retry : CommonActions.refresh;
+            accent: true;
+            enabled: root.storage.status != StorageStatus.loading;
+            activate => { root.refresh(); }
+        }
+    }
+
+    AppearanceGroup {
+        title: @tr("settings.data.autoplay.heading" => "AUTOPLAY IN CHATS");
+        SettingsSwitch {
+            control-id: "settings-autoplay-gif";
+            label: "GIF"; detail: @tr("settings.data.autoplay.gif.help" => "Play visible GIFs automatically");
+            value: Preferences.gifs;
+            activate => { Preferences.change("gifs", self.value ? 0 : 1, ""); }
+        }
+        SettingsSwitch {
+            control-id: "settings-autoplay-circles";
+            label: @tr("settings.data.autoplay.video.label" => "Video notes"); detail: @tr("settings.data.autoplay.video.help" => "Play visible video notes without sound");
+            value: Preferences.circles;
+            activate => { Preferences.change("circles", self.value ? 0 : 1, ""); }
+        }
+        SettingsSwitch {
+            control-id: "settings-prefetch-circles";
+            label: @tr("settings.data.autoplay.preload.label" => "Preload video notes"); detail: @tr("settings.data.autoplay.preload.help" => "Load nearby video notes in advance");
+            value: Preferences.prefetch; enabled: Preferences.circles;
+            activate => { Preferences.change("prefetch", self.value ? 0 : 1, ""); }
+        }
+        SettingsCaption { text: @tr("settings.data.autoplay.manual" => "You can still open GIFs and video notes manually."); }
+    }
+
+    GroupCard {
+        height: picker-previews.height + 16px;
+        picker-previews := SettingsSwitch {
+            x: 8px; y: 8px; width: max(0px, parent.width - 16px);
+            fit-copy: true;
+            control-id: "settings-picker-previews";
+            label: @tr("settings.data.picker.previews.label" => "Animate picker previews");
+            detail: @tr("settings.data.picker.previews.help" => "Only in the sticker and GIF picker. Chat and media playback stay the same.");
+            value: Preferences.animate-picker-previews;
+            activate => { Preferences.change("animate-picker-previews", self.value ? 0 : 1, ""); }
+        }
+    }
+
+    if Preferences.windows: AppearanceGroup {
+        title: @tr("settings.data.save.heading" => "SAVING FILES");
+        SettingsDropdown {
+            label: @tr("settings.data.save.destination" => "Where to save files");
+            choices: [@tr("settings.data.save.ask" => "Ask"), @tr("settings.data.save.downloads" => "Downloads")];
+            selected: Preferences.save-to-downloads ? 1 : 0;
+            choose(i) => { Preferences.change("save-to-downloads", i, ""); }
+        }
+        SettingsCaption {
+            text: @tr("settings.data.save.help" => "Only when you click Save. Existing files in Downloads won’t be replaced.");
+        }
+    }
+    if Preferences.feedback != PreferencesFeedback.none: SettingsCaption { text: Preferences.feedback-text(Preferences.feedback); }
+}
+

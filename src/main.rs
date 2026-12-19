@@ -1,4 +1,8 @@
 fn main() -> Result<(), slint::PlatformError> {
+    #[cfg(all(windows, feature = "private-client"))]
+    if let Some(code) = skitgram_core::telegram::live::windows_notification_cli() {
+        std::process::exit(code);
+    }
     #[cfg(feature = "private-client")]
     if std::env::args_os().any(|arg| arg == "--session-check") {
         if let Err(e) = skitgram_core::telegram::live::smoke() {

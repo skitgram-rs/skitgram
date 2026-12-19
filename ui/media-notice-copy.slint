@@ -1,0 +1,20 @@
+// Copy-only resolver; media producers select a typed outcome and pass no paths, errors or credentials.
+export enum MediaNoticeKind { none, copy-start-failed, playback-failed, file-load-failed, open-failed, photo-unavailable, saved-to-downloads, downloads-save-failed, save-picker-failed, recording-storage-unavailable, recording-android-service-unavailable, recording-not-sent, recording-capture-failed }
+
+export global MediaNoticeCopy {
+    public pure function notice-for(value: MediaNoticeKind) -> string {
+        if value == MediaNoticeKind.copy-start-failed { return @tr("media.notice.copy-start-failed" => "Could not start copying this media."); }
+        if value == MediaNoticeKind.playback-failed { return @tr("media.notice.playback-failed" => "Could not play the message."); }
+        if value == MediaNoticeKind.file-load-failed { return @tr("media.notice.file-load-failed" => "Could not load the file."); }
+        if value == MediaNoticeKind.open-failed { return @tr("media.notice.open-failed" => "Could not open the media."); }
+        if value == MediaNoticeKind.photo-unavailable { return @tr("media.notice.photo-unavailable" => "Photo unavailable."); }
+        if value == MediaNoticeKind.saved-to-downloads { return @tr("media.notice.saved-to-downloads" => "Saved to Downloads."); }
+        if value == MediaNoticeKind.downloads-save-failed { return @tr("media.notice.downloads-save-failed" => "Could not save to Downloads."); }
+        if value == MediaNoticeKind.save-picker-failed { return @tr("media.notice.save-picker-failed" => "Could not complete the save."); }
+        if value == MediaNoticeKind.recording-storage-unavailable { return @tr("media.recording.notice.storage-unavailable" => "Could not prepare the recording folder."); }
+        if value == MediaNoticeKind.recording-android-service-unavailable { return @tr("media.recording.notice.android-service-unavailable" => "Could not start recording on Android."); }
+        if value == MediaNoticeKind.recording-not-sent { return @tr("media.recording.notice.not-sent" => "Recording was not sent."); }
+        if value == MediaNoticeKind.recording-capture-failed { return @tr("media.recording.notice.capture-failed" => "Could not record. Check microphone access, and camera access for video."); }
+        return "";
+    }
+}

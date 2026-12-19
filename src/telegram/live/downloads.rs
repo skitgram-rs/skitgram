@@ -3,7 +3,7 @@
 //! "synchronous" only defers TDLib's JSON reply, never blocks this worker.
 use super::*;
 
-const CAPACITY: usize = 6;
+pub(super) const CAPACITY: usize = 6;
 const TIMEOUT: Duration = Duration::from_secs(20);
 pub(super) const SMALL: u64 = 1 << 20;
 pub(super) const PROFILE: u64 = 4_000_000;
@@ -42,6 +42,12 @@ impl Pool {
                 limit,
             });
         }
+    }
+
+    // A display observer. Neither offered/queued needs nor the original player count.
+    #[cfg(target_os = "android")]
+    pub fn active_ids(&self) -> impl Iterator<Item = i64> + '_ {
+        self.active.iter().map(|transfer| transfer.id)
     }
 
     pub fn busy(&self) -> bool {

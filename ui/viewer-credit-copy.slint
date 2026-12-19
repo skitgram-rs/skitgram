@@ -1,0 +1,12 @@
+// Viewer credit only: app-generated labels are typed; sender names and time are raw data.
+export enum ViewerCreditAuthorKind { none, raw, outgoing, saved-messages }
+export struct ViewerCreditData { author-kind: ViewerCreditAuthorKind, author: string, sent: string }
+
+export global ViewerCreditCopy {
+    public pure function caption(value: ViewerCreditData) -> string {
+        if value.author-kind == ViewerCreditAuthorKind.none { return ""; }
+        let author = value.author-kind == ViewerCreditAuthorKind.outgoing ? @tr("media.viewer.credit.you" => "You")
+            : value.author-kind == ViewerCreditAuthorKind.saved-messages ? @tr("settings.menu.saved" => "Saved Messages") : value.author;
+        return @tr("media.viewer.credit.line" => "{} · {}", author, value.sent);
+    }
+}

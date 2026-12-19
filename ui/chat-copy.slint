@@ -1,0 +1,101 @@
+// Chat display strings only. Menu actions, icon lookup and picker modes are defined by their components.
+export enum DialogMediaPreviewKind { raw, voice-note, video-note }
+export enum ReplyAuthorKind { unknown, own, named }
+export struct ReplyAuthor { kind: ReplyAuthorKind, name: string }
+
+export global ChatCopy {
+    out property <string> reply: @tr("chat.message-action.reply" => "Reply");
+    out property <string> copy: @tr("chat.message-action.copy" => "Copy");
+    out property <string> pin: @tr("chat.message-action.pin" => "Pin");
+    out property <string> forward: @tr("chat.message-action.forward" => "Forward");
+    out property <string> edit: @tr("chat.message-action.edit" => "Edit");
+    out property <string> delete: @tr("chat.message-action.delete" => "Delete");
+    out property <string> message-placeholder: @tr("chat.composer.placeholder" => "Message...");
+    out property <string> saving-edit: @tr("chat.composer.saving-edit" => "Saving…");
+    out property <string> editing: @tr("chat.composer.editing" => "Editing Message");
+    out property <string> open-picker: @tr("chat.composer.open-picker" => "Stickers, emoji, and GIFs");
+    out property <string> open-keyboard: @tr("chat.composer.open-keyboard" => "Keyboard");
+    out property <string> cancel: @tr("action.common.cancel" => "Cancel");
+    out property <string> search: @tr("chat.picker.search.short" => "Search");
+    out property <string> clear-search: @tr("chat.picker.search.clear" => "Clear search");
+    out property <string> categories: @tr("chat.picker.search.categories" => "Categories");
+    out property <string> sticker-packs: @tr("chat.picker.sticker-packs" => "Sticker packs");
+    out property <string> editing-emoji-only: @tr("chat.picker.editing-emoji-only" => "Only emoji are available while editing.");
+    out property <string> premium-heading: @tr("chat.picker.premium.heading" => "Popular Premium packs");
+    out property <string> premium-packs: @tr("chat.picker.premium.list" => "Premium packs");
+    out property <string> all-stickers: @tr("chat.picker.all-stickers" => "All Stickers");
+
+    // This order is the picker's stable mode order: stickers, emoji, GIF.
+    out property <[string]> picker-tabs: [@tr("chat.picker.tab.stickers" => "Stickers"), @tr("chat.picker.tab.emoji" => "Emoji"), @tr("chat.picker.tab.gifs" => "GIFs")];
+
+    public pure function picker-search-hint(gif: bool, emoji: bool) -> string {
+        return gif ? @tr("chat.picker.search.gifs" => "Search saved GIFs") : emoji ? @tr("chat.picker.search.emoji" => "Search emoji") : @tr("chat.picker.search.stickers" => "Search stickers");
+    }
+
+    // The filter array matches the existing action indices: 0 All, 1 Personal, 2 Groups.
+    out property <[string]> list-filters: [@tr("chat.list.filter.all" => "All"), @tr("chat.list.filter.personal" => "Personal"), @tr("chat.list.filter.groups" => "Groups")];
+    public pure function dialog-preview(kind: DialogMediaPreviewKind, duration: string, raw: string) -> string {
+        if kind == DialogMediaPreviewKind.voice-note {
+            return @tr("chat.list.preview.voice-note" => "🎙 Voice message {}", duration);
+        }
+        if kind == DialogMediaPreviewKind.video-note {
+            return @tr("chat.list.preview.video-note" => "Video note");
+        }
+        return raw;
+    }
+
+    out property <string> list-archive-row: @tr("chat.list.archive-row" => "Archived Chats");
+    out property <string> share-unavailable: @tr("chat.selection.share-unavailable" => "Sharing isn’t available yet");
+    out property <string> choose-chat: @tr("chat.list.choose-chat" => "Choose a chat");
+    out property <string> saved-subtitle: @tr("chat.conversation.saved-subtitle" => "personal notes");
+    out property <string> downloading: @tr("media.file.downloading" => "Downloading…");
+    out property <string> check-text: @tr("chat.composer.check-text" => "Check the text · up to 4096 characters");
+    out property <string> attachments-unavailable: @tr("chat.composer.attachments-unavailable" => "Attachments aren’t available yet");
+
+    out property <string> list-loading: @tr("chat.list.empty.loading" => "Loading…");
+    out property <string> list-archive-empty: @tr("chat.list.empty.archive" => "The archive is empty");
+    out property <string> list-no-results: @tr("chat.list.empty.search" => "No results found");
+    out property <string> list-no-chats: @tr("chat.list.empty.chats" => "No chats");
+    out property <string> list-edit: @tr("chat.list.action.edit" => "Edit");
+    out property <string> list-done: @tr("chat.list.action.done" => "Done");
+    out property <string> list-archive: @tr("chat.list.heading.archive" => "Archive");
+    out property <string> list-folder: @tr("chat.list.heading.folder" => "Folder");
+    out property <string> list-read-all: @tr("chat.list.action.read-all" => "Mark All Read");
+    out property <string> list-read: @tr("chat.list.action.read" => "Mark Read");
+    out property <string> list-unarchive: @tr("chat.list.action.unarchive" => "Unarchive");
+    out property <string> list-archive-action: @tr("chat.list.action.archive" => "Archive");
+    out property <string> saved-empty: @tr("chat.conversation.empty.saved" => "Save messages and notes here");
+    out property <string> messages-empty: @tr("chat.conversation.empty.messages" => "No messages yet");
+    out property <string> retry-load: @tr("chat.conversation.retry-load" => "Try Loading Again");
+    out property <string> share: @tr("chat.selection.share" => "Share");
+
+    out property <string> forward-choose-chat: @tr("chat.selection.forward.choose-chat" => "Forward to a chat");
+    out property <string> delete-for-me: @tr("chat.selection.delete.for-me" => "Delete for me");
+    out property <string> clear-selected-history: @tr("chat.list.confirm.clear-selected-history" => "Clear history and remove these chats from your list? Only for you. Can’t be undone.");
+
+    public pure function delete-for-me-confirmation(count: int) -> string {
+        return @tr("chat.selection.delete.confirm-for-me" => "Delete {n} message for me?" | "Delete {n} messages for me?" % count);
+    }
+
+    public pure function forward-destination(destination: string) -> string {
+        return @tr("chat.selection.forward.confirm-to" => "Forward to “{}”?", destination);
+    }
+
+    public pure function selected-chats(count: int) -> string {
+        return @tr("chat.list.selected-chats" => "Selected {n} chat" | "Selected {n} chats" % count);
+    }
+
+    public pure function selected-messages(count: int) -> string {
+        return @tr("chat.selection.selected-messages" => "Selected {}", count);
+    }
+
+    public pure function reply-to(author: ReplyAuthor) -> string {
+        if author.kind == ReplyAuthorKind.own {
+            return @tr("chat.composer.reply-to-own-message" => "Replying to your own message");
+        }
+        if author.kind == ReplyAuthorKind.named {
+            return @tr("chat.composer.reply-to" => "Replying to {}", author.name);
+        }
+        return @tr("chat.composer.reply-to-unknown-message" => "Replying to a message");
+    }
+}

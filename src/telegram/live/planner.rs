@@ -82,6 +82,60 @@ pub(super) struct Viewport {
     pub side: u32,
     pub pinned: bool,
     pub locked: bool,
+    #[cfg(feature = "animated-tgs")]
+    pub emoji_scope: bool,
+}
+impl Viewport {
+    /// UI layout still tracks every pixel. The worker needs exact row/media
+    /// windows and planner thresholds, not a td_send wake for every frame.
+    /// Always compare to the last *published* sample so slow drags accumulate.
+    pub fn needs_worker_after(&self, last: &Self) -> bool {
+        if self.open != last.open
+            || self.handle != last.handle
+            || self.revision != last.revision
+            || self.visible != last.visible
+            || self.near != last.near
+            || self.keep != last.keep
+            || self.side != last.side
+            || self.pinned != last.pinned
+            || self.locked != last.locked
+        {
+            return true;
+        }
+        let (now, old) = (self.cover, last.cover);
+        if now.valid() != old.valid() {
+            return true;
+        }
+        if !now.valid() {
+            return false;
+        }
+        let (h, old_h) = (now.height(), old.height());
+        if (h - old_h).abs() > 0.5
+            || (now.movement != 0 && now.movement != old.movement)
+            || (now.top < 0.) != (old.top < 0.)
+            || (now.bottom > now.extent) != (old.bottom > old.extent)
+        {
+            return true;
+        }
+        // Tall individual messages may cover many screens without a single
+        // row boundary crossing. Preserve exact refill, target and trim edges
+        // and bound the age of geometry used for retry/batch decisions.
+        let band = |r: f32, h: f32| {
+            if r <= 2. * h {
+                0
+            } else if r < 4. * h {
+                1
+            } else if r <= 6. * h {
+                2
+            } else {
+                3
+            }
+        };
+        now.reserves()
+            .into_iter()
+            .zip(old.reserves())
+            .any(|(a, b)| band(a, h) != band(b, old_h) || (a - b).abs() >= (h * 0.25).max(1.))
+    }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Request {
@@ -137,14 +191,12 @@ pub(super) struct Planner {
     serial: u64,
     window: u64,
     last_height: f32,
-    last_movement: i8,
 }
 impl Planner {
     pub fn reset(&mut self, tail: bool) {
         self.window = self.window.wrapping_add(1);
         self.edge = Default::default();
         self.last_height = 0.;
-        self.last_movement = 0;
         if tail {
             self.edge[1].phase = Phase::Exhausted
         }
@@ -179,11 +231,10 @@ impl Planner {
             return None;
         }
         let h = c.height();
-        let refresh = (self.last_height - h).abs() > 1. || c.movement * self.last_movement < 0;
+        // A reversal can prioritize an already depleted edge, but must not
+        // re-arm the network for a one-pixel wobble between two and four screens.
+        let refresh = (self.last_height - h).abs() > 1.;
         self.last_height = h;
-        if c.movement != 0 {
-            self.last_movement = c.movement
-        }
         let reserves = c.reserves();
         let mut candidate = None;
         for d in [Older, Newer] {
@@ -333,6 +384,87 @@ mod tests {
             .is_some());
         assert_eq!(cover(4801., 0.).cut().start, 1601.);
         assert_eq!(cover(4800., 0.).cut().start, 0.);
+    }
+    #[test]
+    fn small_reversals_do_not_reload_healthy_history() {
+        let mut p = Planner::default();
+        p.reset(false);
+        assert!(p.choose(cover(3200., 3200.)).is_none());
+        for (x, movement) in [(3198., -1), (3199., 1), (3198., -1)] {
+            assert!(p
+                .choose(Coverage {
+                    movement,
+                    ..cover(x, 6400. - x)
+                })
+                .is_none());
+        }
+        assert_eq!(p.choose(cover(1600., 4800.)), Some((Older, 21)));
+    }
+    #[test]
+    fn worker_samples_skip_pixel_motion_but_preserve_decision_edges() {
+        let sample = |top: f32, movement: i8| Viewport {
+            open: 7,
+            revision: 3,
+            visible: 2..3,
+            near: 2..3,
+            keep: 0..5,
+            cover: Coverage {
+                movement,
+                ..cover(top, 12000. - top)
+            },
+            ..Default::default()
+        };
+        // One very tall row: stable visible indices alone cannot drive prefetch.
+        let mut last = sample(2200., -1);
+        let mut reports = 0;
+        for top in (1600..2200).rev() {
+            let v = sample(top as f32, -1);
+            if v.needs_worker_after(&last) {
+                last = v;
+                reports += 1;
+            }
+        }
+        assert_eq!(reports, 3);
+        assert_eq!(last.cover.top, 1600.);
+        for (a, b) in [(1601., 1600.), (3199., 3200.), (4800., 4801.)] {
+            assert!(sample(b, -1).needs_worker_after(&sample(a, -1)));
+        }
+        let v = sample(2400., -1);
+        assert!(sample(2401., 1).needs_worker_after(&v));
+        assert!(!sample(2400., 0).needs_worker_after(&v));
+        assert!(Viewport {
+            locked: true,
+            ..v.clone()
+        }
+        .needs_worker_after(&v));
+        assert!(Viewport {
+            pinned: true,
+            ..v.clone()
+        }
+        .needs_worker_after(&v));
+        assert!(Viewport {
+            open: 8,
+            ..v.clone()
+        }
+        .needs_worker_after(&v));
+        assert!(Viewport {
+            revision: 4,
+            ..v.clone()
+        }
+        .needs_worker_after(&v));
+        assert!(Viewport {
+            near: 1..4,
+            ..v.clone()
+        }
+        .needs_worker_after(&v));
+        let resized = Viewport {
+            cover: Coverage {
+                bottom: v.cover.bottom + 5.,
+                ..v.cover
+            },
+            ..v.clone()
+        };
+        assert!(resized.needs_worker_after(&v));
     }
     #[test]
     fn independent_and_identity() {

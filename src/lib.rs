@@ -1,5 +1,7 @@
 slint::include_modules!();
 mod presentation;
+mod preferences;
+mod i18n;
 
 #[cfg(not(feature = "private-client"))]
 mod chat_list;
@@ -569,30 +571,71 @@ mod preview {
 }
 #[cfg(target_os = "windows")]
 pub mod desktop_frame;
+#[cfg(target_os = "windows")]
+mod desktop_tray;
+#[cfg(all(windows, feature = "private-client"))]
+mod desktop_instance;
 
 #[cfg(not(target_os = "android"))]
 pub fn run_desktop() -> Result<(), slint::PlatformError> {
-    let app_dir =
-        std::env::var_os("LOCALAPPDATA").map(|p| std::path::PathBuf::from(p).join("SkitGram"));
+    let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
+    #[cfg(all(windows, feature = "private-client"))]
+    let local = local.map(std::path::absolute).transpose().map_err(|_| desktop_tray::interactive_problem(
+        "Не удалось определить локальную папку SkitGram."))?;
+    // Drop this after the worker's Session has stopped and joined, even when
+    // the outer executable is renamed or Slint's visible window is hidden.
+    #[cfg(all(windows, feature = "private-client"))]
+    let mut instance = match local.as_deref() {
+        Some(base) => match desktop_instance::claim(&telegram::live::desktop_account_dir(base)) {
+            Ok(desktop_instance::Launch::Primary(lease)) => Some(lease),
+            Ok(desktop_instance::Launch::Restored) => return Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return Err(
+                desktop_tray::interactive_problem("SkitGram уже запущен, но открыть его окно не удалось. Попробуйте открыть его из системного трея.")),
+            Err(_) => return Err(desktop_tray::interactive_problem(
+                "Не удалось безопасно открыть локальную папку SkitGram. База не открыта.")),
+        },
+        None => None, // existing offline route: no base means no TDLib worker
+    };
+    #[cfg(all(windows, feature = "private-client"))]
+    telegram::live::notifications_windows::bind_process_identity();
+    let app_dir = local.as_ref().map(|p| p.join("SkitGram"));
     let frost = graphics::select_renderer(app_dir.as_deref());
     let ui = MainWindow::new()?;
     presentation::bind(&ui);
+    preferences::bind(&ui, app_dir.clone());
     graphics::bind(&ui, app_dir, frost);
     graphics::watch_fallback(&ui);
     #[cfg(not(feature = "private-client"))]
     bind_ui(&ui);
     #[cfg(feature = "private-client")]
-    let _session = telegram::live::bind(
-        &ui,
-        std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from),
-    );
-    #[cfg(feature = "private-client")]
+    let _session = telegram::live::bind(&ui, local);
+    #[cfg(all(not(windows), feature = "private-client"))]
     ui.global::<Telegram>().invoke_start();
-    #[cfg(target_os = "windows")]
+    #[cfg(windows)]
     {
         ui.show()?;
         desktop_frame::schedule(&ui);
+        let tray = desktop_tray::Tray::install(&ui);
+        #[cfg(feature = "private-client")]
+        let _activation = if let Some(lease) = instance.as_mut() {
+            let weak = ui.as_weak();
+            Some(lease.listen(move |request| {
+                let weak = weak.clone();
+                slint::invoke_from_event_loop(move || {
+                    request.complete(|| weak.upgrade().is_some_and(|ui| desktop_tray::restore_running(&ui)));
+                }).is_ok()
+            }).map_err(|_| desktop_tray::interactive_problem(
+                "Не удалось запустить восстановление окна SkitGram. База не открыта."))?)
+        } else { None };
+        #[cfg(feature = "private-client")]
+        ui.global::<Telegram>().invoke_start();
+        if tray.is_some() {
+            // The listener stops before the tray disappears; the lease survives Session drop.
+            return slint::run_event_loop_until_quit();
+        }
+        ui.run()
     }
+    #[cfg(not(windows))]
     ui.run()
 }
 
@@ -602,13 +645,42 @@ fn android_main(app: slint::android::AndroidApp) {
     // android-activity 0.6 stores the Application in ndk_context. JNI UI calls need the Activity.
     ACTIVITY.set(app.activity_as_ptr().cast());
     #[cfg(feature = "private-client")]
+    telegram::live::notifications_android::init(&app);
+    #[cfg(feature = "private-client")]
     let private_dir = app.internal_data_path();
     let app_dir = app.internal_data_path();
+    #[cfg(not(feature = "animated-tgs"))]
     slint::android::init(app).expect("failed to initialize Slint Android backend");
+    #[cfg(feature = "animated-tgs")]
+    slint::platform::set_platform(Box::new(i_slint_backend_android_activity::AndroidPlatform::new_with_event_listener(
+        app,telegram::live::emoji_lifecycle
+    ))).expect("failed to initialize Slint Android backend");
     let ui = MainWindow::new().expect("failed to create main window");
+    {
+        use i_slint_backend_android_activity::{
+            dismiss_soft_keyboard, observe_back, observe_gesture_bottom, set_app_back_layer,
+        };
+        let weak = ui.as_weak();
+        observe_back(move |layer| {
+            if let Some(ui) = weak.upgrade() {
+                ui.invoke_commit_back(layer);
+            }
+        });
+        let weak = ui.as_weak();
+        observe_gesture_bottom(move |overlay| {
+            if let Some(ui) = weak.upgrade() {
+                ui.global::<Metrics>().set_gesture_bottom_overlay(overlay);
+            }
+        });
+        ui.on_publish_back_layer(set_app_back_layer);
+        set_app_back_layer(ui.get_app_back_layer());
+        ui.global::<Metrics>().on_hide_ime(dismiss_soft_keyboard);
+    }
     presentation::bind(&ui);
     // The Android backend always draws with Skia.
-    graphics::bind(&ui, app_dir.map(|p| p.join("SkitGram")), true);
+    let app_dir = app_dir.map(|p| p.join("SkitGram"));
+    preferences::bind(&ui, app_dir.clone());
+    graphics::bind(&ui, app_dir, true);
     #[cfg(not(feature = "private-client"))]
     bind_ui(&ui);
     #[cfg(feature = "private-client")]
@@ -624,28 +696,43 @@ fn android_main(app: slint::android::AndroidApp) {
         observe_touch(move |phase, time, x, y| {
             let Some(window) = weak.upgrade() else { return };
             let metrics = window.global::<Metrics>();
+            if let TouchSample::History = phase {
+                speed.moved(time, x, y);
+                return;
+            }
             // Same logical units and origin as Flickable's local pointer delta.
             // Read only from gesture handlers; no per-sample layout binding.
-            metrics.set_touch_y(y);
+            // Cancel has no meaningful last position. Preserve the last
+            // rendered sample rather than jumping the captured list to y=0.
+            if !matches!(phase, TouchSample::Cancel) {
+                metrics.set_touch_y(y);
+            }
             if let TouchSample::Move = phase {
                 speed.moved(time, x, y);
+                metrics.set_touch_axis(speed.axis());
                 return;
             }
             match phase {
                 TouchSample::Down => {
                     speed.down(time, x, y);
+                    metrics.set_touch_start_y(y);
+                    metrics.set_touch_axis(0);
                     metrics.set_gesture(metrics.get_gesture().wrapping_add(1));
                     metrics.set_touching(true);
                 }
                 TouchSample::Up | TouchSample::Cancel => {
-                    metrics.set_release_speed(if matches!(phase, TouchSample::Up) {
-                        speed.release(time)
+                    let v = if matches!(phase, TouchSample::Up) {
+                        speed.finish(time, x, y)
                     } else {
                         0.
-                    });
+                    };
+                    metrics.set_touch_axis(speed.axis());
+                    metrics.set_release_speed(v);
+                    metrics.set_release_ms(touch_speed::coast_ms(v));
                     metrics.set_touching(false);
+                    metrics.set_release_gesture(metrics.get_gesture());
                 }
-                TouchSample::Move => unreachable!(),
+                TouchSample::Move | TouchSample::History => unreachable!(),
             }
         });
     }
@@ -654,7 +741,7 @@ fn android_main(app: slint::android::AndroidApp) {
     #[cfg(feature = "private-client")]
     let _session = telegram::live::bind(&ui, private_dir);
     #[cfg(feature = "glass-lab")]
-    let _probe = glass_lab::run(&ui, lab_dir);
+    glass_lab::run(&ui, lab_dir);
     #[cfg(all(feature = "private-client", not(feature = "glass-lab")))]
     ui.global::<Telegram>().invoke_start();
     ui.run().expect("Slint UI failed");
@@ -668,3 +755,6 @@ mod touch_speed;
 
 #[cfg(all(target_os = "android", feature = "glass-lab"))]
 mod glass_lab;
+
+#[cfg(all(test, not(target_os = "android"), feature = "private-client"))]
+mod android_back_test;

@@ -2,6 +2,7 @@
 glass-lab = ["history-lab", "i-slint-renderer-skia/glass-lab"]
 history-lab = ["private-client"]
 classic-history = []
+animated-tgs = ["private-client", "dep:flate2"]
 public-client = ["private-client"]
 private-client = ["tdlib", "dep:base64", "dep:chrono","dep:image","dep:i-slint-core"]
 tdlib = ["dep:libloading", "dep:serde_json"]
@@ -10,8 +11,10 @@ tdlib = ["dep:libloading", "dep:serde_json"]
 unicode-segmentation = "1.14"
 unicode-properties = "0.1.5"
 ttf-parser = "0.25"
+sys-locale = "=0.3.2"
 i-slint-core = { version = "=1.15.1", default-features = false, optional = true }
 image = { version = "=0.25.5", default-features = false, features = ["jpeg","webp","png","gif"], optional = true }
+flate2 = { version = "=1.1.11", optional = true }
 base64 = {version = "=0.22.1", optional = true}
 chrono = {version = "=0.4.46", optional = true, default-features = false, features = ["clock"]}
 libloading = {version = "=0.8.9", optional = true}
@@ -20,7 +23,7 @@ serde_json = {version = "=1.0.157", optional = true}
 [package]
 publish = false
 name = "telegram-rust-desktop"
-version = "0.8.4"
+version = "0.9.1"
 edition = "2021"
 rust-version = "1.90"
 description = "An unofficial cross-platform Telegram client with an adaptive iOS-style interface"
@@ -56,7 +59,7 @@ codegen-units = 1
 strip = true
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62.2", features = ["Media_Playback","Media_Core","Graphics_DirectX_Direct3D11","Win32_Graphics_Direct3D11","Win32_Graphics_Dxgi_Common","Win32_System_WinRT_Direct3D11","Win32_Graphics_Direct3D","Media_Capture","Media_Capture_Frames","Graphics_Imaging","Media_Devices", "Media_MediaProperties", "Storage_Streams", "Win32_System_WinRT"] }
+windows = { version = "0.62.2", features = ["Media_Playback","Media_Core","Graphics_DirectX_Direct3D11","Win32_Graphics_Direct3D11","Win32_Graphics_Dxgi_Common","Win32_System_WinRT_Direct3D11","Win32_Graphics_Direct3D","Media_Capture","Media_Capture_Frames","Graphics_Imaging","Media_Devices", "Media_MediaProperties", "Storage_Streams", "Win32_System_WinRT", "Data_Xml_Dom", "UI_Notifications", "Win32_Storage_FileSystem", "Win32_System_Com_StructuredStorage", "Win32_System_Variant", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging"] }
 
 [dev-dependencies]
 png = "=0.17.16"

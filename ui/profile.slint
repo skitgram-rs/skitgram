@@ -1,6 +1,8 @@
 import { GalleryPage, Vault } from "gallery.slint";
 import { Avatar, ChatScroll } from "chats.slint";
 import { SettingsMenu } from "settings-menu.slint";
+import { ChatCopy } from "chat-copy.slint";
+import { ProfileCopy } from "profile-copy.slint";
 import { GlassSurface, BackButton, Palette, GroupCard, ContinuousFill, Metrics, Segments } from "theme.slint";
 
 export struct Account {
@@ -11,7 +13,7 @@ component Action inherits GlassSurface {
     in property <string> label;
     in property <bool> save;
     callback tapped;
-    width: root.label == "Изм." ? Metrics.edit-width : Metrics.action-height;
+    width: root.label == "" ? Metrics.action-height : Metrics.edit-width;
     height: Metrics.action-height;
     tint: root.save ? #3388ff : Palette.glass;
     engaged: hit.pressed;
@@ -24,9 +26,9 @@ component Action inherits GlassSurface {
     if root.label == "": Path {
         width: 24px; height: 24px;
         x: (parent.width - self.width)/2; y: (parent.height - self.height)/2;
-        viewbox-width: 24; viewbox-height: 24;
-        commands: root.save ? "M3 12 L9 19 L21 5" : "M5 5 L19 19 M19 5 L5 19";
-        fill: transparent; stroke: white; stroke-width: 2.2px;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: 24; viewbox-height: 24;
+        commands: root.save ? "M3 12 L10 19 L21 5" : "M4 4 L20 20 M20 4 L4 20";
+        fill: transparent; stroke: white; stroke-width: 2px;
         stroke-line-cap: round; stroke-line-join: round;
     }
     hit := TouchArea { clicked => { root.tapped(); } }
@@ -83,6 +85,7 @@ export component ProfilePage inherits Rectangle {
     in property <image> photo;
     in property <string> phone;
     callback commit(Account);
+    callback cancel-edit;
     callback choose-photo;
     callback sign-out;
     in property <string> engine-label;
@@ -155,12 +158,18 @@ export component ProfilePage inherits Rectangle {
         root.editing = false;
         root.colors = false;
         scroll.viewport-y = 0px;
+        if !save && root.live { root.cancel-edit(); }
     }
-    if root.live && !root.overview && !root.editing: GalleryPage {
+    // Opening before getMe completes would request Saved Messages with id 0.
+    if root.live && !root.overview && !root.editing && !root.loaded: Rectangle {
+        if root.show-back: BackButton { x: 12px; y: 10px; tapped => { root.back(); } }
+        Text { text: ProfileCopy.loading; color: Palette.secondary; horizontal-alignment: center; vertical-alignment: center; }
+    }
+    if root.live && !root.overview && !root.editing && root.loaded: GalleryPage {
         y:-root.top;height:parent.height + root.top + root.bottom;top:root.top;bottom:root.bottom;
         title:root.account.first + (root.account.last=="" ? "" : " " + root.account.last);
         initials:root.initials;photo:root.photo;phone:root.phone;handle:root.account.handle;
-        birthday:root.account.birthday;bio:root.account.bio;
+        birthday:root.account.birthday;bio:root.account.bio;show-back:root.show-back;
         back=>{root.back();}edit=>{root.edit();}
         post=>{Vault.posting=true;root.choose-photo();}
     }
@@ -173,7 +182,7 @@ export component ProfilePage inherits Rectangle {
             width: min(parent.width - 32px, 510px);
             x: (parent.width - self.width) / 2;
             y: 0px;
-            padding-top: Metrics.phone ? 8px : 16px; padding-bottom: max(30px, root.bottom-inset);
+            padding-top: Metrics.action-top; padding-bottom: max(30px, root.bottom-inset);
             spacing: 0px;
             Rectangle {
                 height: root.overview || root.editing ? (Metrics.phone ? 114px : 136px) : (Metrics.phone ? 132px : 158px);
@@ -186,17 +195,11 @@ export component ProfilePage inherits Rectangle {
                     TouchArea { clicked => { if root.overview && !root.editing { root.select(3); } else if root.live { Vault.posting=false; root.choose-photo(); } else { root.colors = !root.colors; } } }
                 }
                 if root.show-back && !root.editing && !root.overview: BackButton { x: 0px; y: 0px; tapped => { root.back(); } }
-                if root.editing: Action {
-                    marker: root.marker;
-                    x: 0px; y: 0px;
-                    tapped => { if root.editing { root.finish(false); } else { root.back(); } }
-                }
-                if root.loaded && !root.saving: Action {
+                if !root.editing && root.loaded && !root.saving: Action {
                     marker: root.marker;
                     x: parent.width - self.width; y: 0px;
-                    label: root.editing ? "" : "Изм.";
-                    save: root.editing;
-                    tapped => { if root.editing { root.finish(true); } else { root.edit(); } }
+                    label: ChatCopy.list-edit;
+                    tapped => { root.edit(); }
                 }
             }
             if !root.editing: VerticalLayout {
@@ -205,15 +208,20 @@ export component ProfilePage inherits Rectangle {
                 Text { text: root.overview || root.live ? root.account.handle : "в сети"; color: Palette.secondary; font-size: Metrics.phone ? 17px : 20px; horizontal-alignment: center; overflow: elide; }
                 Rectangle { height: Metrics.phone ? 32px : root.overview ? 49px : 64px; }
             }
-            if root.overview || root.editing: Rectangle {
-                height: root.editing ? 42px : Metrics.menu-row;
-                if !root.editing: ContinuousFill { fill: Palette.group; }
-                if !root.editing: Image {
+            if root.overview && !root.editing: GroupCard {
+                height: Metrics.menu-row;
+                if photo-hit.pressed: ContinuousFill { fill: #ffffff12; }
+                Image {
                     x: 18px; width: 30px; height: 30px;
                     source: @image-url("icons/camera.svg"); colorize: Palette.accent;
                 }
-                Text { x: root.editing ? 0px : 69px; width: parent.width - self.x; text: "Изменить фотографию"; color: Palette.accent; font-size: Metrics.phone ? 17px : 20px; vertical-alignment: center; horizontal-alignment: root.editing ? center : left; }
-                TouchArea { clicked => { if root.live { Vault.posting=false; root.choose-photo(); } else { if !root.editing { root.edit(); } root.colors = !root.colors; } } }
+                Text { x: 69px; width: parent.width - self.x - 12px; text: ProfileCopy.change-photo; color: Palette.accent; font-size: Metrics.phone ? 17px : 20px; vertical-alignment: center; overflow: elide; }
+                photo-hit := TouchArea { clicked => { root.change-photo(); } }
+            }
+            if root.editing: Rectangle {
+                height: 42px;
+                Text { text: ProfileCopy.change-photo; color: Palette.accent; font-size: Metrics.phone ? 17px : 20px; vertical-alignment: center; horizontal-alignment: center; }
+                TouchArea { clicked => { root.change-photo(); } }
             }
             if root.colors: HorizontalLayout {
                 height: 48px; alignment: center; spacing: 16px;
@@ -228,21 +236,21 @@ export component ProfilePage inherits Rectangle {
                 GroupCard {
                     height: 100px;
                     VerticalLayout {
-                        Field { value <=> root.draft-first; hint: "Имя"; }
-                        Field { value <=> root.draft-last; hint: "Фамилия"; divider: true; }
+                        Field { value <=> root.draft-first; hint: ProfileCopy.first; }
+                        Field { value <=> root.draft-last; hint: ProfileCopy.last; divider: true; }
                     }
                 }
-                Note { text: root.draft-first == "" ? "    Укажите имя" : "    Укажите имя и, если хотите, добавьте фотографию."; }
+                Note { text: "    " + (root.draft-first == "" ? ProfileCopy.first-required : ProfileCopy.photo-help); }
                 Rectangle { height: 12px; }
-                GroupCard { height: 56px; Field { value <=> root.draft-bio; hint: "О себе"; } }
-                Note { text: "    О себе"; }
+                GroupCard { height: 56px; Field { value <=> root.draft-bio; hint: ProfileCopy.bio; } }
+                Note { text: "    " + ProfileCopy.bio; }
                 Rectangle { height: 12px; }
-                GroupCard { height: 56px; Field { value <=> root.draft-birthday; hint: "День рождения"; } }
-                Note { text: "    ДД.ММ или ДД.ММ.ГГГГ"; }
+                GroupCard { height: 56px; Field { value <=> root.draft-birthday; hint: ProfileCopy.birthday; } }
+                Note { text: "    " + ProfileCopy.birthday-format; }
                 Rectangle { height: 12px; }
                 GroupCard { height: 56px; Field { value <=> root.draft-handle; hint: "@username"; } }
-                Note { text: "    Имя пользователя"; }
-                Note { text: root.live ? (root.saving ? "    Сохранение…" : "    Галочка сохранит изменения в Telegram") : "    Демо · изменения сохраняются до выхода"; }
+                Note { text: "    " + ProfileCopy.username; }
+                Note { text: root.live ? ("    " + (root.saving ? ProfileCopy.saving : ProfileCopy.save-help)) : "    Демо · изменения сохраняются до выхода"; }
             }
             if root.overview && !root.editing: SettingsMenu {
                 padding-top: Metrics.group-gap;
@@ -253,7 +261,7 @@ export component ProfilePage inherits Rectangle {
             if root.overview && root.live && !root.editing: VerticalLayout {
                 padding-top: Metrics.group-gap;
                 GroupCard { height: Metrics.menu-row;
-                    Text { text: "Выйти из аккаунта"; color: #ff453a; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: ProfileCopy.sign-out; color: #ff453a; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
                     TouchArea { clicked => { root.sign-out(); } }
                 }
             }
@@ -290,5 +298,26 @@ export component ProfilePage inherits Rectangle {
                 if !root.live: Text { text: root.gifts ? "Подарков пока нет" : "Публикаций пока нет"; color: Palette.secondary; font-size: 15px; horizontal-alignment: center; }
             }
         }
+    }
+    // Keep both editor controls reachable while scrolling the form or typing.
+    if root.editing: Rectangle {
+        x: content.x; width: content.width; y: Metrics.action-top; height: Metrics.action-height;
+        Action {
+            x: 0px; y: 0px; marker: root.marker;
+            accessible-role: button; accessible-label: ProfileCopy.cancel-a11y;
+            accessible-action-default => { root.finish(false); }
+            tapped => { root.finish(false); }
+        }
+        Action {
+            x: parent.width - self.width; y: 0px; marker: root.marker; save: true;
+            accessible-role: button; accessible-label: ProfileCopy.save-a11y;
+            accessible-action-default => { root.finish(true); }
+            opacity: root.draft-first == "" || root.saving ? 0.5 : 1;
+            tapped => { root.finish(true); }
+        }
+    }
+    function change-photo() {
+        if root.live { Vault.posting=false; root.choose-photo(); }
+        else { if !root.editing { root.edit(); } root.colors = !root.colors; }
     }
 }

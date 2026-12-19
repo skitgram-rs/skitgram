@@ -1,0 +1,15 @@
+// Viewer album only; dates and message previews are passed through as data.
+export enum ViewerAlbumKind { empty, photo, gif, video }
+export struct ViewerAlbumRow { kind: ViewerAlbumKind, from-chat: bool, preview: string }
+export struct ViewerAlbumData { typed: bool, dates: [string], rows: [ViewerAlbumRow] }
+
+export global ViewerAlbumCopy {
+    public pure function row(value: ViewerAlbumRow, date: string) -> string {
+        if value.kind == ViewerAlbumKind.empty { return ""; }
+        let media = value.kind == ViewerAlbumKind.photo ? @tr("media.viewer.album.type.photo" => "Photo")
+            : value.kind == ViewerAlbumKind.gif ? "GIF" : @tr("media.viewer.album.type.video" => "Video");
+        return value.from-chat
+            ? @tr("media.viewer.album.row.chat" => "{} · {}  {}", media, date, value.preview)
+            : @tr("media.viewer.album.row.shelf" => "{} · {}", media, date);
+    }
+}

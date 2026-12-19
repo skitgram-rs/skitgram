@@ -180,7 +180,11 @@ impl Thumbs {
                 continue;
             }
             let largest = source.variants.last().map_or(128, |v| v.side.max(128));
-            let mut side = target.clamp(160, MAX_SIDE).min(largest);
+            // Do not resample a visible Telegram sticker below its native
+            // 512px source just because the chat viewport reported a 320px
+            // thumbnail bucket. The same bounded byte budget still applies.
+            let requested = if m.sticker && visible.contains(&i) { target.max(512) } else { target };
+            let mut side = requested.clamp(160, MAX_SIDE).min(largest);
             if side as usize * side as usize * 4 > budget {
                 side = side.min(160)
             }
@@ -465,6 +469,124 @@ mod tests {
             false
         }
     }
+    #[test]
+    fn completed_local_thumbnail_survives_reopen_without_a_background_download() {
+        const FILE: i64 = 41;
+        const PATH: &str = "synthetic-tdlib-local";
+        const SIDE: u32 = 120;
+
+        // Only a single eligible 120 px source per open: photo()'s larger
+        // alternative is over the existing thumbnail file-size limit.
+        let mut available = photo(FILE);
+        let remote = &mut available["content"]["photo"]["sizes"][0]["photo"];
+        remote["size"] = json!(4096);
+        remote["local"] = json!({"path": PATH, "is_downloading_completed": true});
+        let mut incomplete = available.clone();
+        incomplete["content"]["photo"]["sizes"][0]["photo"]["local"] =
+            json!({"path": "synthetic-incomplete", "is_downloading_completed": false});
+
+        let mut inbox = Inbox::default();
+        assert_eq!(inbox.handles.insert(1), 1);
+        inbox.handles.insert(2);
+        let mut thumbs = Thumbs::default();
+        let mut pool = downloads::Pool::default();
+
+        fn open(inbox: &mut Inbox, raw: &Value) {
+            inbox.select(Some(1));
+            inbox.revision += 1;
+            inbox.messages.push(message(raw, 1, &inbox.names).unwrap());
+            focus(inbox, 1);
+        }
+        fn local_job(t: &mut Thumbs, generation: u64) -> Task {
+            let Some(decoders::Job::Preview(job)) = t.visible() else {
+                panic!("expected exactly one schedulable local thumbnail");
+            };
+            assert_eq!(job.generation, generation);
+            assert_eq!(job.quality, SIDE);
+            assert!(matches!(&job.input, Input::File(id, path) if *id == FILE && path == PATH));
+            job
+        }
+        let completed = |extra: &Value| {
+            json!({"@type": "file", "id": FILE, "@extra": extra, "size": 4096,
+                "local": {"path": PATH, "is_downloading_completed": true}})
+        };
+
+        // A nonempty path alone is insufficient: one bounded transfer, no
+        // second transfer or fake local decode while it is outstanding.
+        open(&mut inbox, &incomplete);
+        thumbs.update(&inbox);
+        let requests = plan(&thumbs, &mut pool);
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0]["file_id"], FILE);
+        assert_eq!(requests[0]["limit"], MAX_FILE);
+        assert_eq!(requests[0]["priority"], 14);
+        assert!(pool.busy());
+        assert!(thumbs.next().is_none());
+        assert!(plan(&thumbs, &mut pool).is_empty());
+        let retired = requests[0]["@extra"].clone();
+
+        // A with fresh complete metadata needs no transfer; retire the
+        // previous subscription without waiting for its TDLib reply.
+        open(&mut inbox, &available);
+        let earlier_open = inbox.generation;
+        thumbs.update(&inbox);
+        let mut commands = Vec::new();
+        thumbs.offer(&mut pool);
+        pool.submit(None, |request| commands.push(request));
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0]["@type"], "cancelDownloadFile");
+        assert_eq!(commands[0]["file_id"], FILE);
+        assert_eq!(commands[0]["only_if_pending"], true);
+        assert!(!pool.busy());
+        let stale_local = local_job(&mut thumbs, earlier_open);
+
+        // Visit B (zero thumbnails), then reopen A with the same file/key
+        // but a different Inbox generation. A delayed decode must not paint.
+        inbox.select(Some(2));
+        thumbs.update(&inbox);
+        assert!(thumbs.local.is_empty());
+        assert!(thumbs.next().is_none());
+        assert!(plan(&thumbs, &mut pool).is_empty());
+        assert!(!pool.busy());
+
+        open(&mut inbox, &available);
+        assert_ne!(inbox.generation, earlier_open);
+        thumbs.update(&inbox);
+        assert!(plan(&thumbs, &mut pool).is_empty());
+        assert!(!pool.busy());
+        assert!(thumbs.apply(stale_local, Some(RgbaImage::new(SIDE, SIDE))).is_none());
+        assert!(thumbs.status.values().all(|s| s.quality == 0 && s.bytes == 0));
+        let current = local_job(&mut thumbs, inbox.generation);
+        assert!(thumbs.apply(current, Some(RgbaImage::new(SIDE, SIDE))).is_some());
+        assert_eq!(thumbs.status.values().map(|s| s.bytes).sum::<usize>(), SIDE as usize * SIDE as usize * 4);
+        for _ in 0..3 {
+            thumbs.update(&inbox);
+            assert!(thumbs.next().is_none());
+            assert!(plan(&thumbs, &mut pool).is_empty());
+            assert!(!pool.busy());
+        }
+
+        // If a later snapshot really is incomplete again, an old reply for
+        // this exact file id cannot drop the permit of its new transfer.
+        open(&mut inbox, &incomplete);
+        thumbs.update(&inbox);
+        let now = plan(&thumbs, &mut pool);
+        assert_eq!(now.len(), 1);
+        assert_eq!(now[0]["file_id"], FILE);
+        assert_ne!(now[0]["@extra"], retired);
+        assert!(!response(&mut thumbs, &mut pool, completed(&retired)));
+        assert!(pool.busy());
+        assert!(thumbs.next().is_none());
+        assert!(plan(&thumbs, &mut pool).is_empty());
+        assert!(response(&mut thumbs, &mut pool, completed(&now[0]["@extra"])));
+        assert!(!pool.busy());
+        let decoded = local_job(&mut thumbs, inbox.generation);
+        assert!(thumbs.apply(decoded, Some(RgbaImage::new(SIDE, SIDE))).is_some());
+        assert!(thumbs.next().is_none());
+        assert!(plan(&thumbs, &mut pool).is_empty());
+        assert!(!pool.busy());
+    }
+
     #[test]
     fn three_hundred_distinct_and_reverse() {
         let mut inbox = setup();

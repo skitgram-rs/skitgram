@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_share_chooser_title">Share</string>
+    <string name="app_record_permission_granted">Permission granted. Hold the button to record.</string>
+    <string name="app_record_permission_required">Microphone access is needed to record. Video also needs camera access.</string>
+    <string name="app_media_open_failed">Could not open the file.</string>
+    <string name="app_media_saved">File saved.</string>
+    <string name="app_media_save_failed">Could not save the file.</string>
+    <string name="app_media_clipboard_label">Media</string>
+    <string name="app_media_copy_failed">Could not copy the media.</string>
+</resources>

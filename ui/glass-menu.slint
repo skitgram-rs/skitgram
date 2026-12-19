@@ -1,47 +1,90 @@
 import { ChatScroll } from "chats.slint";
-import { GlassSurface, Graphics, Motion } from "theme.slint";
+import { GlassSurface, Graphics, Motion, Preferences } from "theme.slint";
+import { PopupMotion } from "popup-motion.slint";
 export component GlassMenu inherits Rectangle {
     in property <[string]> labels;
+    in property <bool> resolve-row-captions;
+    pure callback resolve-row-caption(int,string) -> string;
     in property <[image]> icons;
     in property <int> danger:-1;
     in property <int> split:-1;
     in property <length> anchor;
+    in property <length> anchor-top;
+    in property <bool> mobile-profile;
+    in property <bool> active: true;
+    in property <int> page-revision;
+    changed page-revision => { menu-scroll.rewind(); }
     in property <length> top;
     in property <length> bottom;
     callback choose(int);
     callback close;
+    callback closed();
     property <bool> ready;
     init=>{root.ready=true;}
-    opacity:ready ? 1 : 0;
+    motion := PopupMotion {
+        active: root.mobile-profile && root.active; immediate: Preferences.reduce-navigation;
+        open-time: 166ms; close-time: 120ms;
+        closed => { if root.mobile-profile && !root.active { root.closed(); } }
+    }
+    opacity:root.mobile-profile || root.ready ? 1 : 0;
     animate opacity {duration:125ms;}
-    background:#0004;
-    TouchArea {clicked=>{root.close();}}
+    background:root.mobile-profile ? transparent : #0004;
+    // The modal surface is clear on mobile but this hit still consumes the
+    // gesture; the same outside tap must not activate a profile/media row.
+    TouchArea {
+        enabled: root.active;
+        clicked => { root.close(); }
+        scroll-event(e) => { if root.mobile-profile { return accept; } return reject; }
+    }
+    property <length> inset: root.mobile-profile ? 10px : 26px;
+    property <length> pad: root.mobile-profile ? 6px : 10px;
+    property <length> safe-top: root.top + (root.mobile-profile ? 10px : 12px);
+    property <length> safe-bottom: max(root.safe-top,root.height - root.bottom - (root.mobile-profile ? 10px : 12px));
     GlassSurface {
-        x:clamp(root.anchor - self.width/2,26px,root.width - self.width - 26px);
-        width:min(304px,parent.width - 52px);
-        height:min(root.height - root.top - root.bottom - 24px,rows.preferred-height + 20px);
-        y:root.top + (root.height - root.top - root.bottom - self.height)/2 + (root.ready ? 0px : 18px);
-        animate y {duration:170ms;easing:ease-out;}
-        // Liquid level: the menu grows out of its anchor and settles.
-        transform-scale-x: root.ready || !Graphics.liquid ? 1 : 0.86;
-        transform-scale-y: root.ready || !Graphics.liquid ? 1 : 0.86;
-        animate transform-scale-x, transform-scale-y {duration:360ms;easing:Motion.spring;}
-        panel:true;radius:32px;tint:#303136e8;highlighted:true;
-        TouchArea {}
-        ChatScroll {
-            y:10px;height:parent.height - 20px;viewport-width:self.width;viewport-height:rows.preferred-height;
+        x:clamp(root.anchor - self.width*(root.mobile-profile ? 0.18 : 0.5),root.inset,max(root.inset,root.width - self.width - root.inset));
+        width:max(0px,min(root.mobile-profile ? min(248px,root.width * 0.68) : 304px,parent.width - 2*root.inset));
+        height:max(0px,min(root.safe-bottom - root.safe-top, rows.preferred-height + 2*root.pad));
+        property <length> anchored-y: clamp(root.anchor-top,root.safe-top,max(root.safe-top,root.safe-bottom - self.height));
+        y:root.mobile-profile ? self.anchored-y
+            : root.top + (root.height - root.top - root.bottom - self.height)/2 + (root.ready ? 0px : 18px);
+        animate y {duration:root.mobile-profile ? 0ms : 170ms;easing:ease-out;}
+        opacity:root.mobile-profile ? motion.progress : 1;
+        // Mobile is a small local matte popover; no second backdrop capture.
+        transform-scale-x: root.mobile-profile ? (Preferences.reduce-navigation ? 1 : 0.955 + 0.045*motion.progress)
+            : root.ready || !Graphics.liquid ? 1 : 0.86;
+        transform-scale-y: self.transform-scale-x;
+        animate transform-scale-x, transform-scale-y {duration:root.mobile-profile ? 0ms : 360ms;easing:Motion.spring;}
+        panel:true; matte:root.mobile-profile;
+        radius:root.mobile-profile ? 18px : 32px;tint:#303136e8;highlighted:true;
+        TouchArea { enabled: root.active; }
+        menu-scroll := ChatScroll {
+            y:root.pad;height:max(0px,parent.height - 2*root.pad);viewport-width:self.width;viewport-height:rows.preferred-height;
+            interactive:root.active && (!root.mobile-profile || self.viewport-height > self.height);
             rows:=VerticalLayout {
                 height:self.preferred-height;width:parent.width;
-                for name[i] in root.labels: Rectangle {
-                    height:max(56px,caption.preferred-height + 22px) + (i==root.split ? 10px : 0px);
+                for name[i] in root.labels: row := Rectangle {
+                    property <string> display-name: root.resolve-row-captions ? root.resolve-row-caption(i,name) : name;
+                    property <length> separator: i!=root.split ? 0px : root.mobile-profile ? 7px : 10px;
+                    height:max(root.mobile-profile ? 44px : 56px,caption.preferred-height + (root.mobile-profile ? 13px : 22px)) + self.separator;
                     property <color> ink:i==root.danger ? #ff6159 : white;
-                    if i==root.split: Rectangle {x:18px;y:4px;width:parent.width - 36px;height:1px;background:#ffffff20;}
+                    if i==root.split: Rectangle {x:root.mobile-profile ? 13px : 18px;y:3px;width:parent.width - 2*self.x;height:1px;background:#ffffff20;}
                     Rectangle {
-                        y:i==root.split ? 10px : 0px;height:parent.height - self.y;
+                        y:parent.separator;height:parent.height - self.y;
                         background:hit.pressed ? #ffffff18 : transparent;
-                        if i<root.icons.length: Image {x:21px;width:22px;height:22px;source:root.icons[i];colorize:i==root.danger ? #ff6159 : white;}
-                        caption:=Text {x:i<root.icons.length ? 59px : 22px;width:parent.width - self.x - 12px;text:name;font-size:16px;font-weight:500;wrap:word-wrap;color:i==root.danger ? #ff6159 : white;vertical-alignment:center;}
-                        hit:=TouchArea {clicked=>{root.choose(i);}}
+                        if i<root.icons.length: Image {
+                            x:root.mobile-profile ? 14px : 21px;width:root.mobile-profile ? 19px : 22px;height:self.width;
+                            source:root.icons[i];colorize:i==root.danger ? #ff6159 : white;
+                        }
+                        caption:=Text {
+                            x:i<root.icons.length ? (root.mobile-profile ? 44px : 59px) : (root.mobile-profile ? 14px : 22px);
+                            width:max(1px,parent.width - self.x - 12px);
+                            text:row.display-name;font-size:root.mobile-profile ? 15px : 16px;font-weight:500;wrap:word-wrap;
+                            color:i==root.danger ? #ff6159 : white;vertical-alignment:center;
+                        }
+                        hit:=TouchArea {
+                            accessible-role:button;accessible-label:row.display-name;
+                            enabled:root.active;clicked=>{root.choose(i);}
+                        }
                     }
                 }
             }

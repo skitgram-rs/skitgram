@@ -45,7 +45,7 @@ impl Curve {
         [0.063 + 0.214 * (self.power - 2.), 2. * k - 1., k]
     }
 
-    fn path(self, rect: Rect) -> Path {
+    fn path(self, rect: Rect, top_only: bool) -> Path {
         let [a, b, k] = self.controls();
         let mut path = PathBuilder::new();
         let Self { rx, ry, .. } = self;
@@ -56,12 +56,16 @@ impl Curve {
         let t = rect.top + ry;
         let d = rect.bottom - ry;
         path.move_to((l, rect.top));
-        for (c, u, v) in [
+        for (i, (c, u, v)) in [
             (vec2(r, t), vec2(0., -ry), vec2(rx, 0.)),
             (vec2(r, d), vec2(rx, 0.), vec2(0., ry)),
             (vec2(l, d), vec2(0., ry), vec2(-rx, 0.)),
             (vec2(l, t), vec2(-rx, 0.), vec2(0., -ry)),
-        ] {
+        ].into_iter().enumerate() {
+            if top_only && (i == 1 || i == 2) {
+                path.line_to((if i == 1 { rect.right } else { rect.left }, rect.bottom));
+                continue;
+            }
             let at = |s, t| {
                 let p = c + u * s + v * t;
                 (p.x, p.y)
@@ -77,7 +81,7 @@ impl Curve {
 // Bounded, per render thread. A control can move every frame but the path
 // is local to the item. Sharing the same SkPath also preserves Skia's cache.
 thread_local! {
-    static PATHS: RefCell<VecDeque<(Rect, Curve, Path)>> = const { RefCell::new(VecDeque::new()) };
+    static PATHS: RefCell<VecDeque<(Rect, Curve, bool, Path)>> = const { RefCell::new(VecDeque::new()) };
 }
 
 pub(crate) struct Outline {
@@ -87,17 +91,51 @@ pub(crate) struct Outline {
 }
 
 impl Outline {
+    /// Ordinary near-square controls, unlike tagged glass, keep all intentional
+    /// circles, pills, asymmetric corners and bars on Skia's native path.
+    /// Two fade zones prevent a shape jump at a resize/animation boundary.
+    pub(crate) fn control_strength(rect: &RRect) -> f32 {
+        if !rect.is_simple() { return 0.; }
+        let r = rect.radii(skia_safe::rrect::Corner::UpperLeft);
+        let short = rect.width().min(rect.height());
+        if short <= 0. || r.x <= 0. || r.x != r.y { return 0.; }
+        let ratio = rect.width().max(rect.height()) / short;
+        ((2. - ratio) * 4.).clamp(0., 1.)
+            * ((0.5 - r.x / short) * 8.).clamp(0., 1.)
+    }
+
+    /// Matching, nonzero top radii with both bottom corners explicitly square
+    /// opt in to a sheet outline. All other asymmetric controls stay native.
+    pub(crate) fn top_sheet(rect: &RRect) -> bool {
+        use skia_safe::rrect::Corner::*;
+        let top = rect.radii(UpperLeft);
+        let bl = rect.radii(LowerLeft);
+        let br = rect.radii(LowerRight);
+        top.x > 0. && top.x == top.y && top == rect.radii(UpperRight)
+            && bl.x == 0. && bl.y == 0. && br.x == 0. && br.y == 0.
+    }
+
     pub(crate) fn new(rect: RRect, continuous: bool, inset: f32) -> Self {
+        Self::with_strength(rect, if continuous { 1. } else { 0. }, inset)
+    }
+
+    pub(crate) fn with_strength(rect: RRect, strength: f32, inset: f32) -> Self {
         let bounds = *rect.rect();
         let radius = rect.radii(skia_safe::rrect::Corner::UpperLeft).x;
+        let top_only = Self::top_sheet(&rect);
         let mut curve = Curve {
             rx: radius,
             ry: radius,
             power: 2.,
         };
         let mut path = None;
-        if continuous && radius > inset {
+        if strength > 0. && radius > inset {
             let mut c = Curve::resolve(vec2(bounds.width(), bounds.height()), radius);
+            if strength < 1. {
+                c.rx = radius + (c.rx - radius) * strength;
+                c.ry = radius + (c.ry - radius) * strength;
+                c.power = 2. + (c.power - 2.) * strength;
+            }
             if c.power > 2.0001 {
                 c.rx -= inset;
                 c.ry -= inset;
@@ -105,16 +143,16 @@ impl Outline {
                 let b = bounds.with_inset((inset, inset));
                 path = Some(PATHS.with(|paths| {
                     let mut paths = paths.borrow_mut();
-                    if let Some((_, _, path)) =
-                        paths.iter().find(|(r, key, _)| *r == b && *key == c)
+                    if let Some((_, _, _, path)) =
+                        paths.iter().find(|(r, key, top, _)| *r == b && *key == c && *top == top_only)
                     {
                         return path.clone();
                     }
-                    let path = c.path(b);
+                    let path = c.path(b, top_only);
                     if paths.len() == 48 {
                         paths.pop_back();
                     }
-                    paths.push_front((b, c, path.clone()));
+                    paths.push_front((b, c, top_only, path.clone()));
                     path
                 }));
             }
@@ -168,6 +206,45 @@ mod tests {
         assert_eq!(rim.curve.power, outer.curve.power);
         let [x, y, n] = outer.curve.uniforms(4.);
         assert_eq!([4. * x, 4. * y, n], outer.curve.uniforms(1.));
+    }
+
+    #[test]
+    fn control_fill_and_clip_share_continuous_corners_but_not_for_circles_or_pills() {
+        let r = |w, h, radius| RRect::new_rect_xy(Rect::from_wh(w, h), radius, radius);
+        for shape in [r(44.,44.,22.), r(80.,40.,20.), r(60.,44.,22.), r(32.,32.,0.), r(160.,40.,8.)] {
+            assert_eq!(Outline::control_strength(&shape), 0.);
+        }
+        let corners = [(4.,4.).into(), (1.,1.).into(), (4.,4.).into(), (4.,4.).into()];
+        let asymmetric = RRect::new_rect_radii(Rect::from_wh(42.,42.), &corners);
+        assert_eq!(Outline::control_strength(&asymmetric), 0.);
+        let square = r(48.,48.,10.);
+        let strength = Outline::control_strength(&square);
+        assert_eq!(strength, 1.);
+        let fill = Outline::with_strength(square, strength, 0.);
+        let clip = Outline::with_strength(square, strength, 0.);
+        assert!(fill.path.is_some());
+        assert_eq!(fill.path, clip.path);
+        let rim = Outline::with_strength(square, strength, 1.);
+        assert_eq!(rim.curve.power, clip.curve.power);
+        assert_eq!(rim.curve.rx + 1., fill.curve.rx);
+        let at_edge = Outline::control_strength(&r(79.9,40.,9.));
+        assert!(at_edge > 0. && at_edge < 0.02);
+    }
+
+    #[test]
+    fn sheet_fill_and_clip_round_only_the_top() {
+        let corners = [(24.,24.).into(), (24.,24.).into(), (0.,0.).into(), (0.,0.).into()];
+        let rect = RRect::new_rect_radii(Rect::from_wh(360.,280.), &corners);
+        assert!(Outline::top_sheet(&rect));
+        let fill = Outline::new(rect, true, 0.);
+        let clip = Outline::with_strength(rect, 1., 0.);
+        assert_eq!(fill.path, clip.path);
+        let path = clip.path.unwrap();
+        assert!(!path.contains((1.,1.)) && !path.contains((359.,1.)));
+        assert!(path.contains((1.,279.)) && path.contains((359.,279.)));
+        let ordinary = RRect::new_rect_xy(Rect::from_wh(360.,280.), 24., 24.);
+        let rounded = Outline::new(ordinary, true, 0.).path.unwrap();
+        assert!(!rounded.contains((1.,279.)) && !rounded.contains((359.,279.)));
     }
 
     #[test]

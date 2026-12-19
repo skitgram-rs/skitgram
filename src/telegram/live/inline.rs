@@ -1,12 +1,16 @@
 use super::*;
 #[path = "animation.rs"]
 mod animation;
+#[cfg(feature = "animated-tgs")]
+#[path = "tgs_preview.rs"]
+pub(super) mod tgs_preview;
 use std::sync::{Arc, Mutex};
 
 #[derive(Default)]
 struct Current {
     ticket: Option<playback::Ticket>,
     previous: Option<i32>,
+    preview: bool,
     key: String,
     paused: bool,
     progress: i32,
@@ -105,34 +109,109 @@ pub(super) fn reconcile(ui: &MainWindow) {
     }
 }
 pub(super) fn play(r: &Recorder, ticket: playback::Ticket, file: playback::MediaFile) {
-    let round = ticket.kind == 3;
-    let movie = matches!(ticket.kind, 2 | 4);
-    let looped = ticket.kind == 4;
     let key = r.get_loading();
     stop(r);
     r.set_loading(Default::default());
     r.set_playing(key.clone());
     let state = Arc::new(Mutex::new(Current {
         ticket: Some(ticket),
-        movie,
+        movie: matches!(ticket.kind, 2 | 4),
         gif: file.gif,
         key: key.to_string(),
         ..Default::default()
     }));
     ACTIVE.set(Some(state.clone()));
+    start_decoder(state, ticket.kind, file, None);
+}
+
+// A preview never takes ACTIVE, advances playback progress or reports Listened.
+// The decoder and its pending pixels are released when the row leaves the viewport.
+pub(super) struct Preview {
+    state: State,
+    pub slot: i32,
+    #[cfg(feature = "animated-tgs")]
+    tgs: Option<tgs_preview::Tgs>,
+}
+impl Preview {
+    pub fn new(slot: i32, kind: i32, file: playback::MediaFile) -> Self {
+        let state = Arc::new(Mutex::new(Current {
+            preview: true,
+            gif: file.gif,
+            ..Default::default()
+        }));
+        #[cfg(feature = "animated-tgs")]
+        if file.tgs {
+            return Self { state, slot, tgs: Some(tgs_preview::Tgs::new(file.path)) };
+        }
+        start_decoder(state.clone(), kind, file, Some(slot));
+        Self {
+            state, slot,
+            #[cfg(feature = "animated-tgs")]
+            tgs: None,
+        }
+    }
+    pub fn frame(&self, round: bool) -> Option<Image> {
+        #[cfg(feature = "animated-tgs")]
+        if let Some(tgs) = &self.tgs {
+            return tgs.frame().map(Image::from_rgba8_premultiplied);
+        }
+        let mut s = self.state.lock().unwrap();
+        #[cfg(target_os = "android")]
+        if !s.gif && !s.done {
+            s.frame = sample(Some(256), Some(self.slot)).ok().and_then(|v| v.1);
+        }
+        let mut buf = s.frame.take()?;
+        drop(s);
+        if round {
+            crate::telegram::live::circle_mask(buf.make_mut_bytes(), 256);
+        }
+        Some(Image::from_rgba8(buf))
+    }
+    pub fn finished(&self) -> bool {
+        #[cfg(feature = "animated-tgs")]
+        if let Some(tgs) = &self.tgs {
+            return tgs.finished();
+        }
+        let s = self.state.lock().unwrap();
+        s.done && s.frame.is_none()
+    }
+}
+impl Drop for Preview {
+    fn drop(&mut self) {
+        #[cfg(feature = "animated-tgs")]
+        if self.tgs.is_some() {
+            return;
+        }
+        let mut s = self.state.lock().unwrap();
+        s.done = true;
+        #[cfg(target_os = "android")]
+        if !s.gif {
+            android_preview(self.slot, "");
+        }
+    }
+}
+fn start_decoder(state: State, kind: i32, file: playback::MediaFile, slot: Option<i32>) {
+    let round = kind == 3;
+    let movie = matches!(kind, 2 | 4);
+    let looped = kind == 4 || slot.is_some();
     let path = file.path;
     if file.gif {
         std::thread::spawn(move || {
-            if animation::show(&state, &path).is_err() {
-                let mut s = state.lock().unwrap();
+            let failed = animation::show(&state, &path).is_err();
+            let mut s = state.lock().unwrap();
+            if failed || slot.is_some() {
                 s.done = true;
-                s.failed = true;
+                s.failed = failed;
             }
         });
         return;
     }
     #[cfg(target_os = "android")]
-    if android(
+    if let Some(slot) = slot {
+        if android_preview(slot, &path) < 0 {
+            state.lock().unwrap().done = true;
+        }
+    } else if android(
         if looped {
             38
         } else if movie {
@@ -166,17 +245,31 @@ pub(super) fn play(r: &Recorder, ticket: playback::Ticket, file: playback::Media
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 
 #[cfg(target_os = "android")]
-fn sample(side: Option<u32>) -> jni::errors::Result<(i32, Option<Pixels>)> {
+fn sample(side: Option<u32>, slot: Option<i32>) -> jni::errors::Result<(i32, Option<Pixels>)> {
     let ctx = ndk_context::android_context();
     let vm = unsafe { jni::JavaVM::from_raw(ctx.vm().cast())? };
     let mut env = vm.attach_current_thread()?;
     let a = unsafe { jni::objects::JObject::from_raw(crate::ACTIVITY.get().cast()) };
     let result = (|| {
-        let status = env.call_method(&a, "noteStatus", "()I", &[])?.i()?;
+        let status = if slot.is_some() {
+            0
+        } else {
+            env.call_method(&a, "noteStatus", "()I", &[])?.i()?
+        };
         let Some(side) = side.filter(|_| status >= 0) else {
             return Ok((status, None));
         };
-        let arr = env.call_method(&a, "noteFrame", "()[B", &[])?.l()?;
+        let arr = if let Some(slot) = slot {
+            env.call_method(
+                &a,
+                "previewFrame",
+                "(I)[B",
+                &[jni::objects::JValue::Int(slot)],
+            )?
+        } else {
+            env.call_method(&a, "noteFrame", "()[B", &[])?
+        }
+        .l()?;
         if arr.is_null() {
             return Ok((status, None));
         }
@@ -231,18 +324,12 @@ pub(super) fn tick(ui: &MainWindow) {
     let r = ui.global::<Recorder>();
     let mut s = state.lock().unwrap();
     let Some(ticket) = s.ticket else { return };
-    let valid = g.get_selected() == ticket.chat
-        && ticket.generation == open_id()
-        && ticket.seq == r.get_serial()
-        && g.get_tab() == 0
-        && !r.get_busy()
-        && g.get_ready()
-        && r.get_playing() == s.key.as_str();
+    let valid = valid_scope(ui, ticket) && !r.get_busy() && r.get_playing() == s.key.as_str();
     #[cfg(target_os = "android")]
     if valid && !s.done && !s.gif {
         let side =
             (!s.paused && (s.movie || ticket.kind == 3)).then_some(if s.movie { 640 } else { 256 });
-        let (position, frame) = sample(side).unwrap_or((-2, None));
+        let (position, frame) = sample(side, None).unwrap_or((-2, None));
         if !s.sample(position, frame) {
             return;
         }
@@ -256,7 +343,8 @@ pub(super) fn tick(ui: &MainWindow) {
             if movie {
                 r.set_load_failed(true);
             }
-            g.set_notice("Не удалось воспроизвести сообщение".into())
+            if ticket.shelf.is_some() { ui.global::<crate::Vault>().set_notice(crate::GalleryNoticeKind::PlaybackFailed); }
+            g.invoke_show_media_notice(crate::MediaNoticeKind::PlaybackFailed)
         }
         return;
     }
@@ -350,7 +438,8 @@ fn run(
         }
     }
     let _close = Close(player.clone());
-    let side = if movie { 640 } else { 256 };
+    let preview = state.lock().unwrap().preview;
+    let side = if movie && !preview { 640 } else { 256 };
     let surface = if round || movie {
         unsafe {
             let mut dev = None;
@@ -463,7 +552,7 @@ fn run(
                 }
             }
         }
-        std::thread::sleep(Duration::from_millis(35));
+        std::thread::sleep(Duration::from_millis(if preview { 66 } else { 35 }));
     }
     Ok(())
 }

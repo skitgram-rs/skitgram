@@ -61,18 +61,20 @@ For subsequent builds, pick one command per run.
 | `.\scripts\build-release.ps1 -AndroidOnly -CheckOnly` | Check Android prerequisites without building |
 | `.\scripts\build-release.ps1 -OutputDir Z:\SkitGram\release` | All three files in a different directory |
 
-By default, the wrapper writes to `outputs\release`. For version `0.8.4` the files are
+By default, the wrapper writes to `outputs\release`. For example, version `0.9.0`, build `1` produces:
 
 ```text
 outputs/release/
-  SkitGram-0.8.4-Public-Portable.exe
-  SkitGram-0.8.4-Public-Windows-x64.zip
-  SkitGram-0.8.4-Public-arm64.apk
+  SkitGram-0.9.0-b1-Public-Portable.exe
+  SkitGram-0.9.0-b1-Public-Windows-x64.zip
+  SkitGram-0.9.0-b1-Public-arm64.apk
 ```
 
-The filename version comes from `Cargo.toml`. Android's `versionName` and `versionCode` live separately in [AndroidManifest.xml](android/AndroidManifest.xml). Keep them in sync when cutting a release.
+The source of the public three-part version is `[package].version` in Cargo.toml (update the matching Cargo.lock package when changing it). Release packaging automatically allocates the next build number, including when a single packager runs directly. A combined release reserves **one** number for both platforms. This example embeds Android `versionName=0.9.0`, `versionCode=9000001`, and Windows file version `0.9.0.1` in both the inner EXE and the portable EXE. The Android code is `((major * 100 + minor) * 100 + patch) * 10000 + build`; major 0..20, minor/patch 0..99, build 1..9999.
 
-The wrapper builds Windows first, then Android. It copies the requested files only after all requested packaging steps succeed and checks each copy by SHA-256. **A failed build can leave an older release in the destination.** A repeat build of the same version overwrites the matching filenames. Use a separate `-OutputDir` for comparisons.
+For separate Windows/Android jobs, reserve once with `$n = .\scripts\new-release-id.ps1` and pass `-BuildNumber $n` to both packagers. Pass the same number to retry the same release; never reuse it for different published content. Number allocation uses a locked counter per version under `%LOCALAPPDATA%\SkitGram\release-ids`. Back it up when moving build machines; distributed CI must supply one shared, increasing build number per release. Cargo build/test and `-CheckOnly` never increment it or modify tracked version files.
+
+The wrapper builds Windows first, then Android. It copies the requested files only after all requested packaging steps succeed and checks each copy by SHA-256. **A failed build can leave an older release in the destination.** New automatic builds get different names; deliberately repeating the same explicit build number overwrites its matching filenames. Use a separate `-OutputDir` for comparisons.
 
 ### First build
 

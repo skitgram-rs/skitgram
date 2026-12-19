@@ -1,0 +1,101 @@
+// Static login copy only. Neither this model nor the catalog controls authentication.
+export enum AuthCopyStage { idle, starting, local-database, phone, email, email-code, confirmation-code, password, logging-out, unsupported, ended }
+export struct AuthCopy { heading: string, description: string, hint: string, show-input: bool }
+export enum AuthNoticeKind { none, rate-limited, invalid-phone, invalid-confirmation-code, expired-code, invalid-password, app-credentials, local-database, request-failed }
+
+export global AuthStrings {
+    public pure function notice-for(kind: AuthNoticeKind) -> string {
+        if kind == AuthNoticeKind.rate-limited { return @tr("auth.error.rate-limited" => "Too many attempts. Try again later."); }
+        if kind == AuthNoticeKind.invalid-phone { return @tr("auth.error.invalid-phone" => "Check the phone number and country code."); }
+        if kind == AuthNoticeKind.invalid-confirmation-code { return @tr("auth.error.invalid-confirmation-code" => "Check the confirmation code."); }
+        if kind == AuthNoticeKind.expired-code { return @tr("auth.error.expired-code" => "This code has expired. Start logging in again."); }
+        if kind == AuthNoticeKind.invalid-password { return @tr("auth.error.invalid-password" => "Incorrect Telegram password."); }
+        if kind == AuthNoticeKind.app-credentials { return @tr("auth.error.app-credentials" => "Telegram rejected the app credentials."); }
+        if kind == AuthNoticeKind.local-database { return @tr("auth.error.local-database" => "Could not open the database. Check the passphrase and folder access."); }
+        if kind == AuthNoticeKind.request-failed { return @tr("auth.error.request-failed" => "The request failed. Check your connection and try again."); }
+        return "";
+    }
+    public pure function copy-for(stage: AuthCopyStage) -> AuthCopy {
+        if stage == AuthCopyStage.starting {
+            return {
+                heading: @tr("auth.stage.starting.heading" => "Starting TDLib"),
+                description: @tr("auth.stage.starting.description" => "Opening local storage…"),
+                hint: "",
+                show-input: false
+            };
+        }
+        if stage == AuthCopyStage.local-database {
+            return {
+                heading: @tr("auth.stage.local-database.heading" => "Local database"),
+                description: @tr("auth.stage.local-database.description" => "Enter the existing passphrase for this local database. After you log in successfully, SkitGram will try to remove the extra local password."),
+                hint: @tr("auth.stage.local-database.hint" => "Passphrase for this database"),
+                show-input: true
+            };
+        }
+        if stage == AuthCopyStage.phone {
+            return {
+                heading: @tr("auth.stage.phone.heading" => "Phone number"),
+                description: @tr("auth.stage.phone.description" => "SkitGram is an unofficial client that uses the Telegram API. Enter your phone number with the country code to log in to Telegram."),
+                hint: @tr("auth.stage.phone.hint" => "+…"),
+                show-input: true
+            };
+        }
+        if stage == AuthCopyStage.email {
+            return {
+                heading: @tr("auth.stage.email.heading" => "Email address"),
+                description: @tr("auth.stage.email.description" => "Enter your email address to confirm your login."),
+                hint: @tr("auth.stage.email.hint" => "Email address"),
+                show-input: true
+            };
+        }
+        if stage == AuthCopyStage.email-code {
+            return {
+                heading: @tr("auth.stage.email-code.heading" => "Email code"),
+                description: @tr("auth.stage.email-code.description" => "Enter the code from your email."),
+                hint: @tr("auth.stage.email-code.hint" => "Email code"),
+                show-input: true
+            };
+        }
+        if stage == AuthCopyStage.confirmation-code {
+            return {
+                heading: @tr("auth.stage.confirmation-code.heading" => "Confirm your login"),
+                description: @tr("auth.stage.confirmation-code.description" => "Check your Telegram messages on other devices or your SMS. Do not share this code with anyone."),
+                hint: @tr("auth.stage.confirmation-code.hint" => "Confirmation code"),
+                show-input: true
+            };
+        }
+        if stage == AuthCopyStage.password {
+            return {
+                heading: @tr("auth.stage.password.heading" => "Two-step verification"),
+                description: @tr("auth.stage.password.description" => "Enter your Telegram cloud password."),
+                hint: @tr("auth.stage.password.hint" => "Telegram password"),
+                show-input: true
+            };
+        }
+        if stage == AuthCopyStage.logging-out {
+            return {
+                heading: @tr("auth.stage.logging-out.heading" => "Signing out"),
+                description: @tr("auth.stage.logging-out.description" => "Wait for the database to close."),
+                hint: "",
+                show-input: false
+            };
+        }
+        if stage == AuthCopyStage.unsupported {
+            return {
+                heading: @tr("auth.stage.unsupported.heading" => "Additional verification"),
+                description: @tr("auth.stage.unsupported.description" => "This login method is not supported yet. Log in to an existing account with your phone number."),
+                hint: "",
+                show-input: false
+            };
+        }
+        if stage == AuthCopyStage.ended {
+            return {
+                heading: "",
+                description: @tr("auth.stage.ended.description" => "Open Telegram to continue."),
+                hint: "",
+                show-input: false
+            };
+        }
+        return { heading: "", description: "", hint: "", show-input: false };
+    }
+}

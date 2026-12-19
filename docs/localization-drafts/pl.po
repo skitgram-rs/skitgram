@@ -1,0 +1,1871 @@
+# SkitGram Polish interface catalog — partial draft, not released.
+# Scope: 115 frozen UI messages. Pending independent review and narrow-screen QA.
+msgid ""
+msgstr ""
+"Project-Id-Version: SkitGram\n"
+"PO-Revision-Date: 2026-12-19 16:00+1000\n"
+"Last-Translator: SkitGram translation draft\n"
+"Language-Team: Polish\n"
+"Language: pl\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n == 1 ? 0 : (n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)) ? 1 : 2);\n"
+"X-SkitGram-Status: partial-draft-not-for-release\n"
+
+msgctxt "nav.tab.contacts"
+msgid "Contacts"
+msgstr "Kontakty"
+
+msgctxt "nav.tab.calls"
+msgid "Calls"
+msgstr "Połączenia"
+
+msgctxt "nav.tab.chats"
+msgid "Chats"
+msgstr "Czaty"
+
+msgctxt "nav.tab.settings"
+msgid "Settings"
+msgstr "Ustawienia"
+
+msgctxt "settings.menu.profile"
+msgid "My Profile"
+msgstr "Mój profil"
+
+msgctxt "settings.menu.saved"
+msgid "Saved Messages"
+msgstr "Zapisane wiadomości"
+
+msgctxt "settings.menu.calls"
+msgid "Recent Calls"
+msgstr "Ostatnie połączenia"
+
+msgctxt "settings.appearance.title"
+msgid "Appearance"
+msgstr "Wygląd"
+
+msgctxt "settings.folders.title"
+msgid "Chat Folders"
+msgstr "Foldery czatów"
+
+msgctxt "settings.notifications.title"
+msgid "Notifications and Sounds"
+msgstr "Powiadomienia i dźwięki"
+
+msgctxt "settings.privacy.title"
+msgid "Privacy"
+msgstr "Prywatność"
+
+msgctxt "settings.data.title"
+msgid "Data and Storage"
+msgstr "Dane i pamięć"
+
+msgctxt "settings.devices.title"
+msgid "Devices"
+msgstr "Urządzenia"
+
+msgctxt "settings.language.title"
+msgid "Language"
+msgstr "Język"
+
+msgctxt "settings.premium.title"
+msgid "Premium and Gifts"
+msgstr "Premium i prezenty"
+
+msgctxt "auth.action.sign-in"
+msgid "Log In"
+msgstr "Zaloguj się"
+
+msgctxt "auth.action.wait"
+msgid "Please wait…"
+msgstr "Zaczekaj…"
+
+msgctxt "auth.action.continue"
+msgid "Continue"
+msgstr "Dalej"
+
+msgctxt "settings.language.interface"
+msgid "Interface language"
+msgstr "Język interfejsu"
+
+msgctxt "settings.language.system"
+msgid "System default"
+msgstr "Język systemu"
+
+msgctxt "auth.stage.starting.heading"
+msgid "Starting TDLib"
+msgstr "Uruchamianie TDLib"
+
+msgctxt "auth.stage.starting.description"
+msgid "Opening local storage…"
+msgstr "Otwieranie pamięci lokalnej…"
+
+msgctxt "auth.stage.local-database.heading"
+msgid "Local database"
+msgstr "Lokalna baza danych"
+
+msgctxt "auth.stage.local-database.description"
+msgid "Enter the existing passphrase for this local database. After you log in successfully, SkitGram will try to remove the extra local password."
+msgstr "Wpisz dotychczasowe hasło do lokalnej bazy danych. Po zalogowaniu SkitGram spróbuje je usunąć."
+
+msgctxt "auth.stage.local-database.hint"
+msgid "Passphrase for this database"
+msgstr "Hasło do tej bazy danych"
+
+msgctxt "auth.stage.phone.heading"
+msgid "Phone number"
+msgstr "Numer telefonu"
+
+msgctxt "auth.stage.phone.description"
+msgid "SkitGram is an unofficial client that uses the Telegram API. Enter your phone number with the country code to log in to Telegram."
+msgstr "SkitGram to nieoficjalny klient korzystający z API Telegrama. Aby zalogować się do Telegrama, wpisz numer telefonu z numerem kierunkowym kraju."
+
+msgctxt "auth.stage.phone.hint"
+msgid "+…"
+msgstr "+…"
+
+msgctxt "auth.stage.email.heading"
+msgid "Email address"
+msgstr "Adres e-mail"
+
+msgctxt "auth.stage.email.description"
+msgid "Enter your email address to confirm your login."
+msgstr "Wpisz adres e-mail, aby potwierdzić logowanie."
+
+msgctxt "auth.stage.email.hint"
+msgid "Email address"
+msgstr "Adres e-mail"
+
+msgctxt "auth.stage.email-code.heading"
+msgid "Email code"
+msgstr "Kod z e-maila"
+
+msgctxt "auth.stage.email-code.description"
+msgid "Enter the code from your email."
+msgstr "Wpisz kod z otrzymanego e-maila."
+
+msgctxt "auth.stage.email-code.hint"
+msgid "Email code"
+msgstr "Kod z e-maila"
+
+msgctxt "auth.stage.confirmation-code.heading"
+msgid "Confirm your login"
+msgstr "Potwierdź logowanie"
+
+msgctxt "auth.stage.confirmation-code.description"
+msgid "Check your Telegram messages on other devices or your SMS. Do not share this code with anyone."
+msgstr "Sprawdź wiadomości w Telegramie na innych urządzeniach lub swoje SMS-y. Nikomu nie podawaj tego kodu."
+
+msgctxt "auth.stage.confirmation-code.hint"
+msgid "Confirmation code"
+msgstr "Kod potwierdzający"
+
+msgctxt "auth.stage.password.heading"
+msgid "Two-step verification"
+msgstr "Weryfikacja dwuetapowa"
+
+msgctxt "auth.stage.password.description"
+msgid "Enter your Telegram cloud password."
+msgstr "Wpisz hasło do weryfikacji dwuetapowej w Telegramie."
+
+msgctxt "auth.stage.password.hint"
+msgid "Telegram password"
+msgstr "Hasło do Telegrama"
+
+msgctxt "auth.stage.logging-out.heading"
+msgid "Signing out"
+msgstr "Wylogowywanie"
+
+msgctxt "auth.stage.logging-out.description"
+msgid "Wait for the database to close."
+msgstr "Poczekaj, aż baza danych zostanie zamknięta."
+
+msgctxt "auth.stage.unsupported.heading"
+msgid "Additional verification"
+msgstr "Dodatkowa weryfikacja"
+
+msgctxt "auth.stage.unsupported.description"
+msgid "This login method is not supported yet. Log in to an existing account with your phone number."
+msgstr "Ta metoda logowania nie jest jeszcze obsługiwana. Zaloguj się na istniejące konto za pomocą numeru telefonu."
+
+msgctxt "auth.stage.ended.description"
+msgid "Open Telegram to continue."
+msgstr "Otwórz Telegram, aby kontynuować."
+
+msgctxt "settings.folders.choose-help"
+msgid "Choose a folder to open it in your chat list."
+msgstr "Wybierz folder, aby otworzyć go na liście czatów."
+
+msgctxt "settings.folders.all-chats"
+msgid "All Chats"
+msgstr "Wszystkie czaty"
+
+msgctxt "settings.notifications.account-help"
+msgid "Notification settings for private chats, groups, and channels apply to your Telegram account."
+msgstr "Ustawienia powiadomień z czatów prywatnych, grup i kanałów są synchronizowane z twoim kontem w Telegramie."
+
+msgctxt "settings.notifications.message-heading"
+msgid "MESSAGE NOTIFICATIONS"
+msgstr "POWIADOMIENIA O WIADOMOŚCIACH"
+
+msgctxt "settings.notifications.system.label"
+msgid "System notifications"
+msgstr "Powiadomienia systemowe"
+
+msgctxt "settings.notifications.system.windows-detail"
+msgid "Without message text, including when SkitGram is in the system tray"
+msgstr "Bez treści wiadomości, również gdy SkitGram jest w obszarze powiadomień"
+
+msgctxt "settings.notifications.system.mobile-detail"
+msgid "While SkitGram is running"
+msgstr "Gdy SkitGram jest uruchomiony"
+
+msgctxt "settings.notifications.permission.connected-windows"
+msgid "Connected. If banners do not appear, check Notification Center and Do Not Disturb."
+msgstr "Połączono. Jeśli nie widzisz banerów, sprawdź centrum powiadomień i tryb „Nie przeszkadzać”."
+
+msgctxt "settings.notifications.permission.connected-mobile"
+msgid "Connected."
+msgstr "Połączono."
+
+msgctxt "settings.notifications.permission.connecting"
+msgid "Checking…"
+msgstr "Sprawdzanie ustawień powiadomień…"
+
+msgctxt "settings.notifications.permission.portable-launcher"
+msgid "Run the original portable EXE, not the SkitGram.exe extracted from it."
+msgstr "Uruchom program startowy wersji przenośnej (.exe), a nie wypakowany plik SkitGram.exe."
+
+msgctxt "settings.notifications.permission.outdated-shortcut"
+msgid "The shortcut still points to an earlier build. Connect this copy of SkitGram."
+msgstr "Skrót w menu Start jest nieaktualny. Skonfiguruj powiadomienia dla tej kopii SkitGram."
+
+msgctxt "settings.notifications.permission.shortcut-collision"
+msgid "The Start menu already has another shortcut with this name. SkitGram will not overwrite it."
+msgstr "W menu Start jest już inny skrót o tej nazwie. SkitGram go nie zastąpi."
+
+msgctxt "settings.notifications.permission.app-disabled"
+msgid "Notifications for SkitGram are turned off in Windows settings."
+msgstr "Powiadomienia aplikacji SkitGram są wyłączone w ustawieniach systemu Windows."
+
+msgctxt "settings.notifications.permission.user-disabled"
+msgid "Notifications are turned off for this Windows user."
+msgstr "Powiadomienia są wyłączone dla tego użytkownika systemu Windows."
+
+msgctxt "settings.notifications.permission.policy-disabled"
+msgid "Windows policy blocks notifications."
+msgstr "Powiadomienia są zablokowane przez zasady systemu Windows."
+
+msgctxt "settings.notifications.permission.windows-refused"
+msgid "Could not check or set up Windows notifications. Check Windows settings and try again."
+msgstr "Nie udało się skonfigurować ani sprawdzić powiadomień w systemie Windows. Sprawdź ustawienia systemu i spróbuj ponownie."
+
+msgctxt "settings.notifications.permission.portable-connect"
+msgid "Connect this portable copy to receive notifications."
+msgstr "Skonfiguruj powiadomienia dla tej wersji przenośnej."
+
+msgctxt "settings.notifications.permission.mobile-blocked"
+msgid "System notifications are blocked or not set up."
+msgstr "Powiadomienia systemowe są zablokowane lub nie zostały skonfigurowane."
+
+msgctxt "settings.notifications.permission.mobile-permission"
+msgid "System permission is required."
+msgstr "Potrzebne jest uprawnienie systemowe."
+
+msgctxt "settings.notifications.action.allow-android"
+msgid "Allow in Android"
+msgstr "Zezwól w Androidzie"
+
+msgctxt "settings.notifications.action.retry"
+msgid "Check Again"
+msgstr "Sprawdź ponownie"
+
+msgctxt "settings.notifications.action.connect-windows"
+msgid "Connect in Windows"
+msgstr "Skonfiguruj powiadomienia"
+
+msgctxt "settings.notifications.shortcut-help"
+msgid "Connecting only creates or updates the SkitGram shortcut in the Start menu."
+msgstr "Spowoduje to tylko utworzenie lub zaktualizowanie skrótu do aplikacji SkitGram w menu Start."
+
+msgctxt "settings.notifications.action.open-android-settings"
+msgid "Open Android Settings"
+msgstr "Otwórz ustawienia Androida"
+
+msgctxt "settings.notifications.preview.label"
+msgid "Show previews"
+msgstr "Pokazuj podgląd wiadomości"
+
+msgctxt "settings.notifications.preview.help"
+msgid "Only when allowed by Telegram. Hidden on the lock screen."
+msgstr "Tylko gdy zezwalają na to ustawienia Telegrama. Podgląd jest ukryty na ekranie blokady."
+
+msgctxt "settings.notifications.chat-scope.private"
+msgid "Private Chats"
+msgstr "Czaty prywatne"
+
+msgctxt "settings.notifications.chat-scope.groups"
+msgid "Groups"
+msgstr "Grupy"
+
+msgctxt "settings.notifications.chat-scope.channels"
+msgid "Channels"
+msgstr "Kanały"
+
+msgctxt "settings.notifications.unread.heading"
+msgid "CHATS TAB BADGE"
+msgstr "LICZNIK NA KARCIE „CZATY”"
+
+msgctxt "settings.notifications.unread.label"
+msgid "Unread message count"
+msgstr "Pokazuj liczbę nieprzeczytanych wiadomości"
+
+msgctxt "settings.notifications.unread.help"
+msgid "On the tab bar only"
+msgstr "Tylko na pasku kart"
+
+msgctxt "settings.appearance.theme.classic"
+msgid "Classic"
+msgstr "Klasyczny"
+
+msgctxt "settings.appearance.theme.twilight"
+msgid "Twilight"
+msgstr "Zmierzch"
+
+msgctxt "settings.appearance.theme.ocean"
+msgid "Ocean"
+msgstr "Ocean"
+
+msgctxt "settings.appearance.theme.custom"
+msgid "Custom"
+msgstr "Własny"
+
+msgctxt "settings.appearance.text-size.smaller"
+msgid "Smaller"
+msgstr "Mniejszy"
+
+msgctxt "settings.appearance.text-size.normal"
+msgid "Normal"
+msgstr "Standardowy"
+
+msgctxt "settings.appearance.text-size.larger"
+msgid "Larger"
+msgstr "Większy"
+
+msgctxt "settings.appearance.theme.heading"
+msgid "THEME"
+msgstr "MOTYW"
+
+msgctxt "settings.appearance.chat.heading"
+msgid "CHAT"
+msgstr "CZAT"
+
+msgctxt "settings.appearance.theme.label"
+msgid "Color theme"
+msgstr "Motyw kolorystyczny"
+
+msgctxt "settings.appearance.colors.editor"
+msgid "Color Editor"
+msgstr "Edytor kolorów"
+
+msgctxt "settings.appearance.colors.open"
+msgid "Edit Background and Accent"
+msgstr "Zmień tło i kolor akcentu"
+
+msgctxt "settings.appearance.colors.help"
+msgid "Enter colors in #RRGGBB format. The samples on the left show the applied colors."
+msgstr "Wpisz kolory w formacie #RRGGBB. Próbki po lewej pokazują aktualnie używane kolory."
+
+msgctxt "settings.appearance.colors.accent"
+msgid "Light accent"
+msgstr "Jasny kolor akcentu"
+
+msgctxt "settings.appearance.colors.background"
+msgid "Dark background"
+msgstr "Ciemne tło"
+
+msgctxt "settings.appearance.theme.reset"
+msgid "Reset Theme"
+msgstr "Przywróć domyślny motyw"
+
+msgctxt "settings.appearance.text-size.current"
+msgid "Chat text size: {}"
+msgstr "Rozmiar tekstu w czacie: {}"
+
+msgctxt "settings.data.usage.heading"
+msgid "SPACE ON DEVICE"
+msgstr "MIEJSCE NA URZĄDZENIU"
+
+msgctxt "settings.data.usage.files"
+msgid "Files"
+msgstr "Pliki"
+
+msgctxt "settings.data.usage.database"
+msgid "Database"
+msgstr "Baza danych"
+
+msgctxt "settings.data.usage.count"
+msgid "File count"
+msgstr "Liczba plików"
+
+msgctxt "settings.data.usage.loading"
+msgid "Getting storage information…"
+msgstr "Pobieranie informacji o pamięci…"
+
+msgctxt "settings.data.usage.failed"
+msgid "Could not get storage information. Try again."
+msgstr "Nie udało się pobrać informacji o pamięci. Spróbuj ponownie."
+
+msgctxt "settings.data.usage.estimate"
+msgid "These TDLib estimates do not show the total size of the app or how much space you could free."
+msgstr "To szacunki TDLib. Nie pokazują całkowitego rozmiaru aplikacji ani ilości miejsca, które można zwolnić."
+
+msgctxt "settings.devices.list.heading"
+msgid "ACTIVE SESSIONS"
+msgstr "AKTYWNE SESJE"
+
+msgctxt "settings.devices.list.accessible"
+msgid "Active sessions"
+msgstr "Aktywne sesje"
+
+msgctxt "settings.devices.list.loading"
+msgid "Getting sessions…"
+msgstr "Pobieranie listy sesji…"
+
+msgctxt "settings.devices.list.failed"
+msgid "Could not get sessions. Try again."
+msgstr "Nie udało się pobrać listy sesji. Spróbuj ponownie."
+
+msgctxt "settings.devices.list.empty"
+msgid "No active sessions."
+msgstr "Brak aktywnych sesji."
+
+msgctxt "settings.devices.row.fallback"
+msgid "Device"
+msgstr "Urządzenie"
+
+msgctxt "settings.devices.row.current"
+msgid "This session"
+msgstr "Ta sesja"
+
+msgctxt "settings.devices.row.current-accessible"
+msgid "This session. {}"
+msgstr "Ta sesja. {}"
+
+msgctxt "settings.devices.list.refresh"
+msgid "Refresh List"
+msgstr "Odśwież listę"
+
+msgctxt "action.common.close"
+msgid "Close"
+msgstr "Zamknij"
+
+msgctxt "action.common.apply"
+msgid "Apply"
+msgstr "Zastosuj"
+
+msgctxt "action.common.retry"
+msgid "Try Again"
+msgstr "Spróbuj ponownie"
+
+msgctxt "action.common.refresh"
+msgid "Refresh"
+msgstr "Odśwież"
+
+# Additional frozen B5 and Privacy slice: 43 UI messages (158 total), still draft.
+msgctxt "chat.message-action.reply"
+msgid "Reply"
+msgstr "Odpowiedz"
+
+msgctxt "chat.message-action.copy"
+msgid "Copy"
+msgstr "Kopiuj"
+
+msgctxt "chat.message-action.pin"
+msgid "Pin"
+msgstr "Przypnij"
+
+msgctxt "chat.message-action.forward"
+msgid "Forward"
+msgstr "Przekaż"
+
+msgctxt "chat.message-action.edit"
+msgid "Edit"
+msgstr "Edytuj"
+
+msgctxt "chat.message-action.delete"
+msgid "Delete"
+msgstr "Usuń"
+
+msgctxt "chat.composer.placeholder"
+msgid "Message..."
+msgstr "Wiadomość…"
+
+msgctxt "chat.composer.saving-edit"
+msgid "Saving…"
+msgstr "Zapisywanie…"
+
+msgctxt "chat.composer.editing"
+msgid "Editing Message"
+msgstr "Edytowanie wiadomości"
+
+msgctxt "chat.composer.reply-to"
+msgid "Replying to {}"
+msgstr "Odpowiedź do: {}"
+
+msgctxt "chat.composer.open-picker"
+msgid "Stickers, emoji, and GIFs"
+msgstr "Naklejki, emoji i GIF-y"
+
+msgctxt "chat.composer.open-keyboard"
+msgid "Keyboard"
+msgstr "Klawiatura"
+
+msgctxt "action.common.cancel"
+msgid "Cancel"
+msgstr "Anuluj"
+
+msgctxt "chat.picker.tab.stickers"
+msgid "Stickers"
+msgstr "Naklejki"
+
+msgctxt "chat.picker.tab.emoji"
+msgid "Emoji"
+msgstr "Emoji"
+
+msgctxt "chat.picker.tab.gifs"
+msgid "GIFs"
+msgstr "GIF-y"
+
+msgctxt "chat.picker.search.gifs"
+msgid "Search saved GIFs"
+msgstr "Szukaj w zapisanych GIF-ach"
+
+msgctxt "chat.picker.search.emoji"
+msgid "Search emoji"
+msgstr "Szukaj emoji"
+
+msgctxt "chat.picker.search.stickers"
+msgid "Search stickers"
+msgstr "Szukaj naklejek"
+
+msgctxt "chat.picker.search.short"
+msgid "Search"
+msgstr "Szukaj"
+
+msgctxt "chat.picker.search.clear"
+msgid "Clear search"
+msgstr "Wyczyść wyszukiwanie"
+
+msgctxt "chat.picker.search.categories"
+msgid "Categories"
+msgstr "Kategorie"
+
+msgctxt "chat.picker.sticker-packs"
+msgid "Sticker packs"
+msgstr "Zestawy naklejek"
+
+msgctxt "chat.picker.editing-emoji-only"
+msgid "Only emoji are available while editing."
+msgstr "Podczas edycji dostępne są tu tylko emoji."
+
+msgctxt "chat.picker.premium.heading"
+msgid "Popular Premium packs"
+msgstr "Popularne zestawy Premium"
+
+msgctxt "chat.picker.premium.list"
+msgid "Premium packs"
+msgstr "Zestawy Premium"
+
+msgctxt "chat.picker.all-stickers"
+msgid "All Stickers"
+msgstr "Wszystkie naklejki"
+
+msgctxt "settings.privacy.status.loading"
+msgid "Checking…"
+msgstr "Sprawdzanie…"
+
+msgctxt "settings.privacy.status.failed"
+msgid "Could not refresh"
+msgstr "Nie udało się odświeżyć"
+
+msgctxt "settings.privacy.status.unknown"
+msgid "Unknown"
+msgstr "Nieznane"
+
+msgctxt "settings.privacy.status.idle"
+msgid "Not checked"
+msgstr "Nie sprawdzono"
+
+msgctxt "settings.privacy.device.heading"
+msgid "ON THIS DEVICE"
+msgstr "NA TYM URZĄDZENIU"
+
+msgctxt "settings.privacy.auto-read.label"
+msgid "Mark as read automatically"
+msgstr "Automatycznie oznaczaj jako przeczytane"
+
+msgctxt "settings.privacy.auto-read.help"
+msgid "Mark visible incoming messages as read at the end of the active chat"
+msgstr "Widoczne wiadomości przychodzące na końcu aktywnego czatu"
+
+msgctxt "settings.privacy.account.heading"
+msgid "TELEGRAM ACCOUNT"
+msgstr "KONTO TELEGRAMA"
+
+msgctxt "settings.privacy.phone.label"
+msgid "Who can see your phone number"
+msgstr "Kto może zobaczyć twój numer telefonu?"
+
+msgctxt "settings.privacy.phone.everyone"
+msgid "Everyone"
+msgstr "Wszyscy"
+
+msgctxt "settings.privacy.phone.contacts"
+msgid "Contacts only"
+msgstr "Tylko kontakty"
+
+msgctxt "settings.privacy.phone.nobody"
+msgid "Nobody"
+msgstr "Nikt"
+
+msgctxt "settings.privacy.phone.special"
+msgid "Custom rules"
+msgstr "Reguły niestandardowe"
+
+msgctxt "settings.privacy.inactivity.label"
+msgid "Account deletion after inactivity"
+msgstr "Usunięcie konta po okresie nieaktywności"
+
+msgctxt "settings.privacy.inactivity.days"
+msgid "{} days"
+msgstr "{} dni"
+
+msgctxt "settings.privacy.account.read-only"
+msgid "Read-only. Values reflect the last check."
+msgstr "Tylko do odczytu. Dane z ostatniego sprawdzenia."
+
+# Additional frozen B5.1 and B6 slice: 20 UI messages (178 total); Windows-shell N1 excluded. Draft.
+msgctxt "chat.composer.reply-to-own-message"
+msgid "Replying to your own message"
+msgstr "Odpowiedź na własną wiadomość"
+
+msgctxt "chat.composer.reply-to-unknown-message"
+msgid "Replying to a message"
+msgstr "Odpowiedź na wiadomość"
+
+msgctxt "chat.list.empty.loading"
+msgid "Loading…"
+msgstr "Wczytywanie…"
+
+msgctxt "chat.list.empty.archive"
+msgid "The archive is empty"
+msgstr "Archiwum jest puste"
+
+msgctxt "chat.list.empty.search"
+msgid "No results found"
+msgstr "Brak wyników"
+
+msgctxt "chat.list.empty.chats"
+msgid "No chats"
+msgstr "Brak czatów"
+
+msgctxt "chat.list.action.edit"
+msgid "Edit"
+msgstr "Edytuj"
+
+msgctxt "chat.list.action.done"
+msgid "Done"
+msgstr "Gotowe"
+
+msgctxt "chat.list.heading.archive"
+msgid "Archive"
+msgstr "Archiwum"
+
+msgctxt "chat.list.heading.folder"
+msgid "Folder"
+msgstr "Folder"
+
+msgctxt "chat.list.selected-chats"
+msgid "Selected {n} chat"
+msgid_plural "Selected {n} chats"
+msgstr[0] "Wybrano {n} czat"
+msgstr[1] "Wybrano {n} czaty"
+msgstr[2] "Wybrano {n} czatów"
+
+msgctxt "chat.list.action.read-all"
+msgid "Mark All Read"
+msgstr "Wszystkie jako przeczytane"
+
+msgctxt "chat.list.action.read"
+msgid "Mark Read"
+msgstr "Jako przeczytane"
+
+msgctxt "chat.list.action.unarchive"
+msgid "Unarchive"
+msgstr "Przywróć"
+
+msgctxt "chat.list.action.archive"
+msgid "Archive"
+msgstr "Archiwizuj"
+
+msgctxt "chat.conversation.empty.saved"
+msgid "Save messages and notes here"
+msgstr "Tu zapiszesz wiadomości i notatki"
+
+msgctxt "chat.conversation.empty.messages"
+msgid "No messages yet"
+msgstr "Nie ma jeszcze wiadomości"
+
+msgctxt "chat.conversation.retry-load"
+msgid "Try Loading Again"
+msgstr "Wczytaj ponownie"
+
+msgctxt "chat.selection.selected-messages"
+msgid "Selected {}"
+msgstr "Wybrano {}"
+
+msgctxt "chat.selection.share"
+msgid "Share"
+msgstr "Udostępnij"
+
+# Additional frozen N1, B8 and B6b slice: 47 UI messages (225 total). Draft.
+msgctxt "native.windows.notice.new-message"
+msgid "New message"
+msgstr "Nowa wiadomość"
+
+msgctxt "native.windows.tray.open-app"
+msgid "Open SkitGram"
+msgstr "Otwórz SkitGram"
+
+msgctxt "native.windows.tray.quit-app"
+msgid "Quit SkitGram"
+msgstr "Zakończ działanie SkitGram"
+
+msgctxt "settings.appearance.graphics.heading"
+msgid "GRAPHICS"
+msgstr "GRAFIKA"
+
+msgctxt "settings.appearance.graphics.quality"
+msgid "Glass quality"
+msgstr "Jakość szkła"
+
+msgctxt "settings.appearance.graphics.mode.auto"
+msgid "Auto"
+msgstr "Auto"
+
+msgctxt "settings.appearance.graphics.mode.basic"
+msgid "Basic"
+msgstr "Podstawowa"
+
+msgctxt "settings.appearance.graphics.mode.glass"
+msgid "Glass"
+msgstr "Szkło"
+
+msgctxt "settings.appearance.graphics.mode.liquid"
+msgid "Liquid Glass"
+msgstr "Płynne szkło"
+
+msgctxt "settings.appearance.graphics.auto.basic"
+msgid "Auto: basic. Basic graphics use fewer resources."
+msgstr "Auto: podstawowa. Tryb podstawowy zużywa mniej zasobów."
+
+msgctxt "settings.appearance.graphics.auto.glass"
+msgid "Auto: glass. Basic graphics use fewer resources."
+msgstr "Auto: szkło. Tryb podstawowy zużywa mniej zasobów."
+
+msgctxt "settings.appearance.graphics.auto.liquid"
+msgid "Auto: liquid glass. Basic graphics use fewer resources."
+msgstr "Auto: płynne szkło. Tryb podstawowy zużywa mniej zasobów."
+
+msgctxt "settings.appearance.graphics.blur-unavailable"
+msgid "Blur is unavailable with this renderer. You may need to restart after changing graphics settings."
+msgstr "Używany mechanizm renderowania nie obsługuje rozmycia. Po zmianie ustawień grafiki może być wymagane ponowne uruchomienie aplikacji."
+
+msgctxt "settings.appearance.graphics.motion.label"
+msgid "Disable transition animations"
+msgstr "Wyłącz animacje przejść"
+
+msgctxt "settings.appearance.graphics.motion.help"
+msgid "When switching tabs and opening screens"
+msgstr "Przy zmianie kart i otwieraniu ekranów"
+
+msgctxt "settings.data.autoplay.heading"
+msgid "AUTOPLAY IN CHATS"
+msgstr "AUTOMATYCZNE ODTWARZANIE W CZATACH"
+
+msgctxt "settings.data.autoplay.gif.help"
+msgid "Play visible GIFs automatically"
+msgstr "Odtwarzaj automatycznie widoczne GIF-y"
+
+msgctxt "settings.data.autoplay.video.label"
+msgid "Video notes"
+msgstr "Okrągłe wideo"
+
+msgctxt "settings.data.autoplay.video.help"
+msgid "Play visible video notes without sound"
+msgstr "Odtwarzaj widoczne okrągłe wideo bez dźwięku"
+
+msgctxt "settings.data.autoplay.preload.label"
+msgid "Preload video notes"
+msgstr "Wczytuj wcześniej okrągłe wideo"
+
+msgctxt "settings.data.autoplay.preload.help"
+msgid "Load nearby video notes in advance"
+msgstr "W pobliżu widocznej części czatu"
+
+msgctxt "settings.data.autoplay.manual"
+msgid "You can still open GIFs and video notes manually."
+msgstr "Nadal możesz ręcznie otwierać GIF-y i okrągłe wideo."
+
+msgctxt "settings.data.save.heading"
+msgid "SAVING FILES"
+msgstr "ZAPISYWANIE PLIKÓW"
+
+msgctxt "settings.data.save.destination"
+msgid "Where to save files"
+msgstr "Miejsce zapisu"
+
+msgctxt "settings.data.save.ask"
+msgid "Ask"
+msgstr "Pytaj"
+
+msgctxt "settings.data.save.downloads"
+msgid "Downloads"
+msgstr "Pobrane"
+
+msgctxt "settings.data.save.help"
+msgid "Only when you click Save. Existing files in Downloads won’t be replaced."
+msgstr "Tylko po kliknięciu „Zapisz”. Istniejące pliki w folderze „Pobrane” nie zostaną zastąpione."
+
+msgctxt "settings.data.usage.no-data"
+msgid "No data"
+msgstr "Brak danych"
+
+msgctxt "directory.calls.tab.all"
+msgid "All"
+msgstr "Wszystkie"
+
+msgctxt "directory.calls.tab.missed"
+msgid "Missed"
+msgstr "Nieodebrane"
+
+msgctxt "directory.calls.new"
+msgid "New Call"
+msgstr "Nowe połączenie"
+
+msgctxt "directory.calls.link.copy"
+msgid "Copy Link"
+msgstr "Kopiuj link"
+
+msgctxt "directory.calls.link.loading"
+msgid "Creating…"
+msgstr "Tworzenie…"
+
+msgctxt "directory.calls.link.create"
+msgid "Create Call Link"
+msgstr "Utwórz link do połączenia"
+
+msgctxt "directory.contacts.invite"
+msgid "Invite"
+msgstr "Zaproś"
+
+msgctxt "directory.calls.recent-heading"
+msgid "   RECENT CALLS"
+msgstr "   OSTATNIE POŁĄCZENIA"
+
+msgctxt "directory.calls.empty"
+msgid "No calls"
+msgstr "Brak połączeń"
+
+msgctxt "directory.contacts.empty"
+msgid "No contacts"
+msgstr "Brak kontaktów"
+
+msgctxt "directory.contacts.add.title"
+msgid "Add Contact"
+msgstr "Dodaj kontakt"
+
+msgctxt "directory.contacts.add.action"
+msgid "Add"
+msgstr "Dodaj"
+
+msgctxt "directory.calls.open-chat"
+msgid "Open Chat"
+msgstr "Otwórz czat"
+
+msgctxt "account.security.remove-local-password"
+msgid "Remove Local Database Password"
+msgstr "Usuń hasło do lokalnej bazy danych"
+
+msgctxt "account.security.remove-local-password.action"
+msgid "Remove"
+msgstr "Usuń"
+
+msgctxt "account.security.remove-local-password.confirm"
+msgid "Remove the local database password? If it is removed, SkitGram won't ask for it when opening chats on this device."
+msgstr "Usunąć hasło do lokalnej bazy danych? Jeśli zostanie usunięte, SkitGram nie poprosi o nie przy otwieraniu czatów na tym urządzeniu."
+
+msgctxt "account.session.sign-out"
+msgid "Sign Out"
+msgstr "Wyloguj się"
+
+msgctxt "account.session.sign-out-device"
+msgid "Sign Out on This Device"
+msgstr "Wyloguj się na tym urządzeniu"
+
+msgctxt "account.session.sign-out.confirm"
+msgid "End your Telegram session on this device?"
+msgstr "Zakończyć sesję Telegrama na tym urządzeniu?"
+
+# Additional frozen B7a and B8.1 slice: 19 UI messages (244 total). Draft.
+msgctxt "profile.loading"
+msgid "Loading…"
+msgstr "Wczytywanie…"
+
+msgctxt "profile.action.change-photo"
+msgid "Change Photo"
+msgstr "Zmień zdjęcie"
+
+msgctxt "profile.editor.first"
+msgid "First name"
+msgstr "Imię"
+
+msgctxt "profile.editor.last"
+msgid "Last name"
+msgstr "Nazwisko"
+
+msgctxt "profile.editor.first-required"
+msgid "Enter your first name"
+msgstr "Wpisz imię"
+
+msgctxt "profile.editor.photo-help"
+msgid "Enter your first name. You can also add a photo."
+msgstr "Wpisz imię. Możesz też dodać zdjęcie."
+
+msgctxt "profile.editor.bio"
+msgid "Bio"
+msgstr "O mnie"
+
+msgctxt "profile.editor.birthday"
+msgid "Birthday"
+msgstr "Urodziny"
+
+msgctxt "profile.editor.birthday-format"
+msgid "DD.MM or DD.MM.YYYY"
+msgstr "DD.MM lub DD.MM.RRRR"
+
+msgctxt "profile.editor.username"
+msgid "Username"
+msgstr "Nazwa użytkownika"
+
+msgctxt "profile.editor.saving"
+msgid "Saving…"
+msgstr "Zapisywanie…"
+
+msgctxt "profile.editor.save-help"
+msgid "Use the checkmark to save changes to Telegram"
+msgstr "Aby zapisać zmiany w Telegramie, wybierz ikonę zatwierdzenia"
+
+msgctxt "profile.action.sign-out"
+msgid "Sign Out of Account"
+msgstr "Wyloguj się z konta"
+
+msgctxt "profile.editor.cancel-a11y"
+msgid "Cancel changes"
+msgstr "Anuluj zmiany"
+
+msgctxt "profile.editor.save-a11y"
+msgid "Save changes"
+msgstr "Zapisz zmiany"
+
+msgctxt "settings.common.selected"
+msgid "Selected"
+msgstr "Wybrano"
+
+msgctxt "settings.appearance.preview.title"
+msgid "Chat preview"
+msgstr "Podgląd czatu"
+
+msgctxt "settings.appearance.preview.greeting"
+msgid "Hi!"
+msgstr "Cześć!"
+
+msgctxt "settings.appearance.preview.sample"
+msgid "Here’s what a chat looks like"
+msgstr "Tak wygląda czat"
+
+# Additional frozen B7b, Preferences feedback and B7c slice: 40 UI messages (284 total). Draft.
+msgctxt "media.viewer.loading"
+msgid "Loading…"
+msgstr "Wczytywanie…"
+
+msgctxt "media.viewer.position.gif"
+msgid "GIF {} of {}"
+msgstr "GIF {} z {}"
+
+msgctxt "media.viewer.position.video"
+msgid "Video {} of {}"
+msgstr "Wideo {} z {}"
+
+msgctxt "media.viewer.position.photo"
+msgid "Photo {} of {}"
+msgstr "Zdjęcie {} z {}"
+
+msgctxt "media.viewer.action.source"
+msgid "Show Message"
+msgstr "Pokaż wiadomość"
+
+msgctxt "media.viewer.action.copy-profile"
+msgid "Copy"
+msgstr "Kopiuj"
+
+msgctxt "media.viewer.action.copy"
+msgid "Copy"
+msgstr "Kopiuj"
+
+msgctxt "media.viewer.action.save"
+msgid "Save"
+msgstr "Zapisz"
+
+msgctxt "media.viewer.action.more-from-album"
+msgid "More From Album"
+msgstr "Więcej z albumu"
+
+msgctxt "media.viewer.action.more-media"
+msgid "More Photos and Videos"
+msgstr "Więcej zdjęć i filmów"
+
+msgctxt "media.file.save"
+msgid "Save File"
+msgstr "Zapisz plik"
+
+msgctxt "settings.feedback.colors.invalid"
+msgid "Use two #RRGGBB colors: a light accent and a dark background."
+msgstr "Użyj dwóch kolorów w formacie #RRGGBB: jasnego koloru akcentu i ciemnego tła."
+
+msgctxt "settings.feedback.colors.contrast"
+msgid "Contrast is too low. Choose a lighter accent or a darker background."
+msgstr "Kontrast jest za mały. Wybierz jaśniejszy kolor akcentu lub ciemniejsze tło."
+
+msgctxt "settings.feedback.save-failed"
+msgid "Could not save this setting. Changes were not applied."
+msgstr "Nie udało się zapisać ustawienia. Zmiany nie zostały zastosowane."
+
+msgctxt "settings.feedback.temporary"
+msgid "Changes last until you exit."
+msgstr "Zmiany obowiązują tylko do zakończenia działania aplikacji."
+
+msgctxt "profile.gallery.action.call"
+msgid "Call"
+msgstr "Zadzwoń"
+
+msgctxt "profile.gallery.action.sound"
+msgid "Sound"
+msgstr "Dźwięk"
+
+msgctxt "profile.gallery.action.sound-off"
+msgid "Sound off"
+msgstr "Bez dźwięku"
+
+msgctxt "profile.gallery.action.search"
+msgid "Search"
+msgstr "Szukaj"
+
+msgctxt "profile.gallery.action.more"
+msgid "More"
+msgstr "Więcej"
+
+msgctxt "profile.gallery.tab.posts"
+msgid "Posts"
+msgstr "Publikacje"
+
+msgctxt "profile.gallery.tab.gifts"
+msgid "Gifts"
+msgstr "Prezenty"
+
+msgctxt "profile.gallery.tab.archive"
+msgid "Archive"
+msgstr "Archiwum"
+
+msgctxt "profile.gallery.tab.media"
+msgid "Media"
+msgstr "Multimedia"
+
+msgctxt "profile.gallery.tab.files"
+msgid "Files"
+msgstr "Pliki"
+
+msgctxt "profile.gallery.tab.music"
+msgid "Music"
+msgstr "Muzyka"
+
+msgctxt "profile.gallery.tab.voice-video"
+msgid "Voice & video notes"
+msgstr "Głosowe i okrągłe wideo"
+
+msgctxt "profile.gallery.tab.links"
+msgid "Links"
+msgstr "Linki"
+
+msgctxt "profile.gallery.tab.gifs"
+msgid "GIFs"
+msgstr "GIF-y"
+
+msgctxt "profile.gallery.tab.groups"
+msgid "Groups"
+msgstr "Grupy"
+
+msgctxt "profile.gallery.empty.gifts"
+msgid "No gifts"
+msgstr "Brak prezentów"
+
+msgctxt "profile.gallery.empty.stories"
+msgid "No stories"
+msgstr "Brak relacji"
+
+msgctxt "profile.gallery.empty.media"
+msgid "Nothing here yet"
+msgstr "Jeszcze nic tu nie ma"
+
+msgctxt "profile.gallery.album.all-stories"
+msgid "All stories"
+msgstr "Wszystkie relacje"
+
+msgctxt "profile.gallery.album.new"
+msgid "+ Album"
+msgstr "+ Album"
+
+msgctxt "profile.gallery.action.add-story"
+msgid "Add story"
+msgstr "Dodaj relację"
+
+msgctxt "profile.gallery.badge.video"
+msgid "Video"
+msgstr "Wideo"
+
+msgctxt "profile.gallery.badge.hidden"
+msgid "Hidden"
+msgstr "Ukryte"
+
+msgctxt "profile.gallery.playback.pause"
+msgid "Pause"
+msgstr "Wstrzymaj"
+
+msgctxt "profile.gallery.playback.play"
+msgid "Play"
+msgstr "Odtwórz"
+
+# Additional frozen B9A1, B8.3 and B7d slice: 29 UI messages (313 total). Draft.
+msgctxt "network.connection.waiting"
+msgid "Waiting for network…"
+msgstr "Oczekiwanie na sieć…"
+
+msgctxt "network.connection.proxy"
+msgid "Connecting to proxy…"
+msgstr "Łączenie z proxy…"
+
+msgctxt "network.connection.connecting"
+msgid "Connecting…"
+msgstr "Łączenie…"
+
+msgctxt "network.connection.updating"
+msgid "Updating…"
+msgstr "Aktualizowanie…"
+
+msgctxt "network.connection.unknown"
+msgid "Connection…"
+msgstr "Połączenie…"
+
+msgctxt "settings.premium.status.active"
+msgid "Active"
+msgstr "Aktywne"
+
+msgctxt "settings.premium.status.inactive"
+msgid "Not active"
+msgstr "Nieaktywne"
+
+msgctxt "settings.premium.status.unknown"
+msgid "Status unavailable"
+msgstr "Status niedostępny"
+
+msgctxt "profile.gallery.more.wallpaper"
+msgid "Change Wallpaper"
+msgstr "Zmień tapetę"
+
+msgctxt "profile.gallery.more.secret-chat"
+msgid "Start Secret Chat"
+msgstr "Rozpocznij tajny czat"
+
+msgctxt "profile.gallery.more.send-contact"
+msgid "Send Contact"
+msgstr "Wyślij kontakt"
+
+msgctxt "profile.gallery.more.send-gift"
+msgid "Send Gift"
+msgstr "Wyślij prezent"
+
+msgctxt "profile.gallery.more.auto-delete"
+msgid "Auto-Delete Messages"
+msgstr "Automatyczne usuwanie wiadomości"
+
+msgctxt "profile.gallery.more.restrict-copy"
+msgid "Restrict Copying"
+msgstr "Ogranicz kopiowanie"
+
+msgctxt "profile.gallery.more.report"
+msgid "Report"
+msgstr "Zgłoś"
+
+msgctxt "profile.gallery.more.clear-history"
+msgid "Clear Chat History"
+msgstr "Wyczyść historię czatu"
+
+msgctxt "profile.gallery.more.block"
+msgid "Block Contact"
+msgstr "Zablokuj kontakt"
+
+msgctxt "profile.gallery.confirm.secret-chat"
+msgid "Start a secret chat?"
+msgstr "Rozpocząć tajny czat?"
+
+msgctxt "profile.gallery.confirm.restrict-copy"
+msgid "Restrict copying?"
+msgstr "Ograniczyć kopiowanie?"
+
+msgctxt "profile.gallery.confirm.clear-history"
+msgid "Clear this chat history for me?"
+msgstr "Wyczyścić historię tego czatu tylko dla siebie?"
+
+msgctxt "profile.gallery.confirm.block"
+msgid "Block this contact?"
+msgstr "Zablokować ten kontakt?"
+
+msgctxt "profile.gallery.more.unavailable"
+msgid "Not available yet"
+msgstr "Jeszcze niedostępne"
+
+msgctxt "profile.gallery.auto-delete.off"
+msgid "Off"
+msgstr "Wyłączone"
+
+msgctxt "profile.gallery.auto-delete.after-day"
+msgid "After 1 Day"
+msgstr "Po 1 dniu"
+
+msgctxt "profile.gallery.auto-delete.after-week"
+msgid "After 1 Week"
+msgstr "Po 1 tygodniu"
+
+msgctxt "profile.gallery.auto-delete.after-month"
+msgid "After 31 Days"
+msgstr "Po 31 dniach"
+
+msgctxt "profile.gallery.gifts.sort.telegram"
+msgid "Telegram Order"
+msgstr "Kolejność z Telegrama"
+
+msgctxt "profile.gallery.gifts.sort.oldest"
+msgid "Oldest First"
+msgstr "Od najstarszych"
+
+msgctxt "profile.gallery.photo.copy"
+msgid "Copy"
+msgstr "Kopiuj"
+
+# Additional frozen B7e, B9B and B7f slice: 30 UI messages (343 total). Draft.
+msgctxt "profile.gallery.gifts.count"
+msgid "{n} gift"
+msgid_plural "{n} gifts"
+msgstr[0] "{n} prezent"
+msgstr[1] "{n} prezenty"
+msgstr[2] "{n} prezentów"
+
+msgctxt "profile.gallery.search.title"
+msgid "Search Messages"
+msgstr "Szukaj wiadomości"
+
+msgctxt "profile.gallery.search.submit"
+msgid "Search"
+msgstr "Szukaj"
+
+msgctxt "profile.gallery.search.pending"
+msgid "Searching…"
+msgstr "Wyszukiwanie…"
+
+msgctxt "profile.gallery.search.empty"
+msgid "No results found"
+msgstr "Brak wyników"
+
+msgctxt "profile.gallery.album.name"
+msgid "Album Name"
+msgstr "Nazwa albumu"
+
+msgctxt "profile.gallery.album.choose-stories"
+msgid "Choose stories from the archive"
+msgstr "Wybierz relacje z archiwum"
+
+msgctxt "profile.gallery.album.story-number"
+msgid "Story {}"
+msgstr "Relacja {}"
+
+msgctxt "profile.gallery.album.show-more"
+msgid "Show More"
+msgstr "Pokaż więcej"
+
+msgctxt "profile.gallery.album.create"
+msgid "Create Album"
+msgstr "Utwórz album"
+
+msgctxt "chat.presence.group.count"
+msgid "{n} member"
+msgid_plural "{n} members"
+msgstr[0] "{n} osoba"
+msgstr[1] "{n} osoby"
+msgstr[2] "{n} osób"
+
+msgctxt "chat.presence.group.count-online"
+msgid "{n} member, {} online"
+msgid_plural "{n} members, {} online"
+msgstr[0] "{n} osoba, {} online"
+msgstr[1] "{n} osoby, {} online"
+msgstr[2] "{n} osób, {} online"
+
+msgctxt "chat.presence.group.unknown"
+msgid "group"
+msgstr "grupa"
+
+msgctxt "chat.presence.group.unknown-online"
+msgid "group, {} online"
+msgstr "grupa, {} online"
+
+msgctxt "chat.presence.channel.count"
+msgid "{n} subscriber"
+msgid_plural "{n} subscribers"
+msgstr[0] "{n} subskrybent"
+msgstr[1] "{n} subskrybentów"
+msgstr[2] "{n} subskrybentów"
+
+msgctxt "chat.presence.channel.count-online"
+msgid "{n} subscriber, {} online"
+msgid_plural "{n} subscribers, {} online"
+msgstr[0] "{n} subskrybent, {} online"
+msgstr[1] "{n} subskrybentów, {} online"
+msgstr[2] "{n} subskrybentów, {} online"
+
+msgctxt "chat.presence.channel.unknown"
+msgid "channel"
+msgstr "kanał"
+
+msgctxt "chat.presence.channel.unknown-online"
+msgid "channel, {} online"
+msgstr "kanał, {} online"
+
+msgctxt "profile.gallery.sound.mute-temporary"
+msgid "Mute Temporarily…"
+msgstr "Wycisz na pewien czas…"
+
+msgctxt "profile.gallery.sound.use-default"
+msgid "Use Default Sound"
+msgstr "Użyj domyślnego dźwięku"
+
+msgctxt "profile.gallery.sound.turn-off"
+msgid "Turn Off Sound"
+msgstr "Wyłącz dźwięk"
+
+msgctxt "profile.gallery.sound.configure"
+msgid "Notification Options"
+msgstr "Opcje powiadomień"
+
+msgctxt "profile.gallery.sound.unmute-notifications"
+msgid "Unmute Notifications"
+msgstr "Wyłącz wyciszenie powiadomień"
+
+msgctxt "profile.gallery.sound.mute-notifications"
+msgid "Mute Notifications"
+msgstr "Wycisz powiadomienia"
+
+msgctxt "profile.gallery.sound.mute-for-hour"
+msgid "For 1 Hour"
+msgstr "Na 1 godzinę"
+
+msgctxt "profile.gallery.sound.mute-for-eight-hours"
+msgid "For 8 Hours"
+msgstr "Na 8 godzin"
+
+msgctxt "profile.gallery.sound.mute-for-day"
+msgid "For 1 Day"
+msgstr "Na 1 dzień"
+
+msgctxt "profile.gallery.sound.mute-for-week"
+msgid "For 1 Week"
+msgstr "Na 1 tydzień"
+
+msgctxt "profile.gallery.sound.hide-preview"
+msgid "Hide Notification Text"
+msgstr "Ukryj treść powiadomień"
+
+msgctxt "profile.gallery.sound.show-preview"
+msgid "Show Notification Text"
+msgstr "Pokaż treść powiadomień"
+
+# Additional frozen B7g and A2b slice: 18 UI messages (361 total). Draft.
+msgctxt "profile.gallery.notice.album-created"
+msgid "Album created"
+msgstr "Utworzono album"
+
+msgctxt "profile.gallery.notice.album-create-failed"
+msgid "Couldn’t create the album"
+msgstr "Nie udało się utworzyć albumu"
+
+msgctxt "profile.gallery.notice.notification-update-failed"
+msgid "Couldn’t update notifications"
+msgstr "Nie udało się zmienić ustawień powiadomień"
+
+msgctxt "profile.gallery.notice.search-failed"
+msgid "Search failed"
+msgstr "Wyszukiwanie nie powiodło się"
+
+msgctxt "profile.gallery.notice.archive-unavailable"
+msgid "Archive unavailable"
+msgstr "Archiwum niedostępne"
+
+msgctxt "profile.gallery.notice.saved-shelves-unavailable"
+msgid "Couldn’t load sections from Saved Messages"
+msgstr "Nie udało się wczytać sekcji z czatu „Zapisane wiadomości”"
+
+msgctxt "profile.gallery.notice.posts-unavailable"
+msgid "Posts unavailable"
+msgstr "Publikacje niedostępne"
+
+msgctxt "profile.gallery.notice.gifts-unavailable"
+msgid "Gifts unavailable"
+msgstr "Prezenty niedostępne"
+
+msgctxt "profile.gallery.notice.shelf-load-failed"
+msgid "Couldn’t load this section"
+msgstr "Nie udało się wczytać tej sekcji"
+
+msgctxt "profile.gallery.notice.playback-failed"
+msgid "Couldn’t play media"
+msgstr "Nie udało się odtworzyć multimediów"
+
+msgctxt "auth.error.rate-limited"
+msgid "Too many attempts. Try again later."
+msgstr "Zbyt wiele prób. Spróbuj ponownie później."
+
+msgctxt "auth.error.invalid-phone"
+msgid "Check the phone number and country code."
+msgstr "Sprawdź numer telefonu i numer kierunkowy kraju."
+
+msgctxt "auth.error.invalid-confirmation-code"
+msgid "Check the confirmation code."
+msgstr "Sprawdź kod potwierdzający."
+
+msgctxt "auth.error.expired-code"
+msgid "This code has expired. Start logging in again."
+msgstr "Kod wygasł. Rozpocznij logowanie od nowa."
+
+msgctxt "auth.error.invalid-password"
+msgid "Incorrect Telegram password."
+msgstr "Nieprawidłowe hasło do Telegrama."
+
+msgctxt "auth.error.app-credentials"
+msgid "Telegram rejected the app credentials."
+msgstr "Telegram odrzucił dane uwierzytelniające aplikacji."
+
+msgctxt "auth.error.local-database"
+msgid "Could not open the database. Check the passphrase and folder access."
+msgstr "Nie udało się otworzyć lokalnej bazy danych. Sprawdź hasło do bazy i dostęp do folderu."
+
+msgctxt "auth.error.request-failed"
+msgid "The request failed. Check your connection and try again."
+msgstr "Nie udało się wykonać żądania. Sprawdź połączenie i spróbuj ponownie."
+
+# Additional frozen B9C slice: 8 private presence labels (369 total). Draft.
+msgctxt "chat.presence.user.online"
+msgid "Online"
+msgstr "Online"
+
+msgctxt "chat.presence.user.recently"
+msgid "Last seen recently"
+msgstr "Niedawno online"
+
+msgctxt "chat.presence.user.within-week"
+msgid "Last seen within a week"
+msgstr "Online w ciągu ostatniego tygodnia"
+
+msgctxt "chat.presence.user.within-month"
+msgid "Last seen within a month"
+msgstr "Online w ciągu ostatniego miesiąca"
+
+msgctxt "chat.presence.user.last-seen"
+msgid "Last seen {} at {}"
+msgstr "Ostatnio online {} o {}"
+
+msgctxt "chat.presence.user.offline"
+msgid "Offline"
+msgstr "Offline"
+
+msgctxt "chat.presence.user.bot"
+msgid "Bot"
+msgstr "Bot"
+
+msgctxt "chat.presence.user.service"
+msgid "Service notifications"
+msgstr "Powiadomienia serwisowe"
+
+msgctxt "settings.flash.local-storage-unavailable"
+msgid "Local storage is unavailable."
+msgstr "Pamięć lokalna jest niedostępna."
+
+msgctxt "profile.gallery.channel.caption"
+msgid "CHANNEL"
+msgstr "KANAŁ"
+
+msgctxt "chat.list.filter.all"
+msgid "All"
+msgstr "Wszystkie"
+
+msgctxt "chat.list.filter.personal"
+msgid "Personal"
+msgstr "Prywatne"
+
+msgctxt "chat.list.filter.groups"
+msgid "Groups"
+msgstr "Grupy"
+
+msgctxt "chat.list.archive-row"
+msgid "Archived Chats"
+msgstr "Archiwum czatów"
+
+msgctxt "chat.selection.share-unavailable"
+msgid "Sharing isn’t available yet"
+msgstr "Udostępnianie nie jest jeszcze dostępne."
+
+msgctxt "chat.list.choose-chat"
+msgid "Choose a chat"
+msgstr "Wybierz czat"
+
+msgctxt "chat.conversation.saved-subtitle"
+msgid "personal notes"
+msgstr "własne notatki"
+
+msgctxt "media.file.downloading"
+msgid "Downloading…"
+msgstr "Pobieranie…"
+
+msgctxt "chat.composer.check-text"
+msgid "Check the text · up to 4096 characters"
+msgstr "Sprawdź tekst · do 4096 znaków"
+
+msgctxt "chat.composer.attachments-unavailable"
+msgid "Attachments aren’t available yet"
+msgstr "Załączniki nie są jeszcze dostępne."
+
+msgctxt "media.notice.copy-start-failed"
+msgid "Could not start copying this media."
+msgstr "Nie udało się rozpocząć kopiowania tego materiału."
+
+msgctxt "media.notice.playback-failed"
+msgid "Could not play the message."
+msgstr "Nie udało się odtworzyć wiadomości."
+
+msgctxt "media.notice.file-load-failed"
+msgid "Could not load the file."
+msgstr "Nie udało się wczytać pliku."
+
+msgctxt "media.notice.open-failed"
+msgid "Could not open the media."
+msgstr "Nie udało się otworzyć materiału."
+
+msgctxt "media.notice.photo-unavailable"
+msgid "Photo unavailable."
+msgstr "Zdjęcie jest niedostępne."
+
+msgctxt "media.notice.saved-to-downloads"
+msgid "Saved to Downloads."
+msgstr "Zapisano w folderze „Pobrane”."
+
+msgctxt "media.notice.downloads-save-failed"
+msgid "Could not save to Downloads."
+msgstr "Nie udało się zapisać w folderze „Pobrane”."
+
+msgctxt "media.notice.save-picker-failed"
+msgid "Could not complete the save."
+msgstr "Nie udało się zapisać pliku."
+
+msgctxt "media.recording.notice.storage-unavailable"
+msgid "Could not prepare the recording folder."
+msgstr "Nie udało się przygotować folderu na nagranie."
+
+msgctxt "media.recording.notice.android-service-unavailable"
+msgid "Could not start recording on Android."
+msgstr "Nie udało się rozpocząć nagrywania na Androidzie."
+
+msgctxt "media.recording.notice.not-sent"
+msgid "Recording was not sent."
+msgstr "Nagranie nie zostało wysłane."
+
+msgctxt "media.recording.notice.capture-failed"
+msgid "Could not record. Check microphone access, and camera access for video."
+msgstr "Nie udało się nagrać. Sprawdź dostęp do mikrofonu, a przy nagrywaniu wideo także do kamery."
+
+msgctxt "chat.selection.forward.choose-chat"
+msgid "Forward to a chat"
+msgstr "Przekaż do czatu"
+
+msgctxt "chat.selection.delete.confirm-for-me"
+msgid "Delete {n} message for me?"
+msgid_plural "Delete {n} messages for me?"
+msgstr[0] "Usunąć {n} wiadomość tylko dla siebie?"
+msgstr[1] "Usunąć {n} wiadomości tylko dla siebie?"
+msgstr[2] "Usunąć {n} wiadomości tylko dla siebie?"
+
+msgctxt "chat.selection.forward.confirm-to"
+msgid "Forward to “{}”?"
+msgstr "Przekazać do „{}”?"
+
+msgctxt "chat.selection.delete.for-me"
+msgid "Delete for me"
+msgstr "Usuń tylko dla siebie"
+
+msgctxt "chat.list.confirm.clear-selected-history"
+msgid "Clear history and remove these chats from your list? Only for you. Can’t be undone."
+msgstr "Wyczyścić historię i usunąć czaty z twojej listy? Tylko dla ciebie. Tego nie można cofnąć."
+
+msgctxt "directory.calls.edit.delete-selected"
+msgid "Delete {}…"
+msgstr "Usuń {}…"
+
+msgctxt "directory.calls.edit.select-all"
+msgid "Select All Calls"
+msgstr "Zaznacz wszystkie połączenia"
+
+msgctxt "directory.calls.link.copied"
+msgid "Call link copied"
+msgstr "Skopiowano link do połączenia"
+
+msgctxt "directory.contacts.telegram-link.copied"
+msgid "Telegram link copied"
+msgstr "Skopiowano link do Telegrama"
+
+msgctxt "directory.calls.link.send-selected"
+msgid "Send Link · {}"
+msgstr "Wyślij link · {}"
+
+msgctxt "directory.calls.link.create-selected"
+msgid "Create Link · {}"
+msgstr "Utwórz link · {}"
+
+msgctxt "directory.calls.edit.confirm-delete"
+msgid "Delete {n} call record? It will also be removed from your Telegram chat history."
+msgid_plural "Delete {n} call records? They will also be removed from your Telegram chat history."
+msgstr[0] "Usunąć {n} wpis w rejestrze połączeń? Zniknie też z twojej historii czatów w Telegramie."
+msgstr[1] "Usunąć {n} wpisy w rejestrze połączeń? Znikną też z twojej historii czatów w Telegramie."
+msgstr[2] "Usunąć {n} wpisów w rejestrze połączeń? Znikną też z twojej historii czatów w Telegramie."
+
+msgctxt "profile.group.action.message"
+msgid "Message"
+msgstr "Napisz"
+
+msgctxt "profile.photo.confirm.publish-story"
+msgid "Publish this photo centered in a 24-hour story for your contacts and keep it in your profile posts?"
+msgstr "Opublikować to zdjęcie na środku kadru w 24-godzinnej relacji dla twoich kontaktów i zachować relację w publikacjach na profilu?"
+
+msgctxt "profile.photo.confirm.set-avatar"
+msgid "Set the selected photo as your Telegram profile picture?"
+msgstr "Ustawić wybrane zdjęcie jako profilowe w Telegramie?"
+
+msgctxt "profile.photo.action.publish"
+msgid "Publish"
+msgstr "Opublikuj"
+
+msgctxt "profile.photo.action.set-avatar"
+msgid "Set Photo"
+msgstr "Ustaw zdjęcie"
+
+msgctxt "profile.gallery.gifts.inspect-hint"
+msgid "Select a gift to take a closer look."
+msgstr "Wybierz prezent, aby obejrzeć go dokładniej."
+
+msgctxt "media.viewer.credit.you"
+msgid "You"
+msgstr "Ty"
+
+msgctxt "media.viewer.credit.line"
+msgid "{} · {}"
+msgstr "{} · {}"
+
+msgctxt "chat.list.preview.voice-note"
+msgid "🎙 Voice message {}"
+msgstr "🎙 Wiadomość głosowa {}"
+
+msgctxt "chat.list.preview.video-note"
+msgid "Video note"
+msgstr "Okrągłe wideo"
+
+msgctxt "media.viewer.album.type.photo"
+msgid "Photo"
+msgstr "Zdjęcie"
+
+msgctxt "media.viewer.album.type.video"
+msgid "Video"
+msgstr "Wideo"
+
+msgctxt "media.viewer.album.row.shelf"
+msgid "{} · {}"
+msgstr "{} · {}"
+
+msgctxt "media.viewer.album.row.chat"
+msgid "{} · {}  {}"
+msgstr "{} · {}  {}"
+
+msgctxt "settings.appearance.other.heading"
+msgid "OTHER"
+msgstr "INNE"
+
+msgctxt "settings.appearance.media.tap-edges.label"
+msgid "Tap to Browse Media"
+msgstr "Przeglądaj multimedia dotknięciem"
+
+msgctxt "settings.appearance.media.tap-edges.help"
+msgid "Tap or click near either edge while viewing media to open the adjacent item."
+msgstr "W widoku multimediów dotknij ekranu lub kliknij myszą przy lewej albo prawej krawędzi, aby otworzyć sąsiedni element."
+
+msgctxt "chat.notice.inbox-loading"
+msgid "Loading chats…"
+msgstr "Wczytywanie czatów…"
+
+msgctxt "chat.notice.inbox-empty"
+msgid "No chats in the main list yet"
+msgstr "Na liście głównej nie ma jeszcze czatów"
+
+msgctxt "chat.notice.timeline-loading"
+msgid "Loading messages…"
+msgstr "Wczytywanie wiadomości…"
+
+msgctxt "chat.notice.timeline-empty"
+msgid "No messages"
+msgstr "Brak wiadomości"
+
+msgctxt "chat.picker.status.loading"
+msgid "Loading…"
+msgstr "Wczytywanie…"
+
+msgctxt "chat.picker.status.sign-in"
+msgid "Available after signing in to Telegram"
+msgstr "Dostępne po zalogowaniu się do Telegrama"
+
+msgctxt "chat.picker.status.searching"
+msgid "Searching…"
+msgstr "Wyszukiwanie…"
+
+msgctxt "chat.picker.status.search-failed"
+msgid "Could not complete the search"
+msgstr "Wyszukiwanie nie powiodło się"
+
+msgctxt "chat.picker.status.search-empty"
+msgid "No results found"
+msgstr "Brak wyników"
+
+msgctxt "chat.picker.status.saved-gifs-failed"
+msgid "Could not load saved GIFs"
+msgstr "Nie udało się wczytać zapisanych GIF-ów"
+
+msgctxt "chat.picker.status.saved-gifs-empty"
+msgid "No saved GIFs yet"
+msgstr "Nie ma jeszcze zapisanych GIF-ów"
+
+msgctxt "chat.picker.status.partial"
+msgid "Some sections are unavailable. Reopen the panel."
+msgstr "Część sekcji jest niedostępna. Otwórz panel ponownie."
+
+msgctxt "chat.picker.status.stickers-empty"
+msgid "No stickers yet"
+msgstr "Nie ma jeszcze naklejek"
+
+msgctxt "chat.picker.status.pack-failed"
+msgid "Could not load the sticker pack. Reopen the panel."
+msgstr "Nie udało się wczytać zestawu naklejek. Otwórz panel ponownie."
+
+msgctxt "chat.picker.status.telegram-timeout"
+msgid "No response from Telegram. Check your connection or reopen the panel."
+msgstr "Telegram nie odpowiada. Sprawdź połączenie lub otwórz panel ponownie."
+
+msgctxt "chat.picker.status.load-failed"
+msgid "Could not load. Check your connection."
+msgstr "Nie udało się wczytać. Sprawdź połączenie."
+
+msgctxt "chat.picker.status.emoji-empty"
+msgid "No emoji found"
+msgstr "Nie znaleziono emoji"
+
+msgctxt "chat.picker.status.recent-emoji-empty"
+msgid "No recent emoji"
+msgstr "Brak ostatnio używanych emoji"
+
+msgctxt "chat.picker.section.favorites"
+msgid "Favorites"
+msgstr "Ulubione"
+
+msgctxt "chat.picker.section.recent"
+msgid "Recently Used"
+msgstr "Ostatnio używane"
+
+msgctxt "chat.picker.section.search-results"
+msgid "Search Results"
+msgstr "Wyniki wyszukiwania"
+
+msgctxt "chat.picker.section.saved-gifs"
+msgid "Saved GIFs"
+msgstr "Zapisane GIF-y"
+
+msgctxt "chat.picker.section.unavailable"
+msgid "{} · Unavailable"
+msgstr "{} · Niedostępne"
+
+msgctxt "chat.picker.emoji-category.recent"
+msgid "Recent"
+msgstr "Ostatnio użyte"
+
+msgctxt "chat.picker.emoji-category.smileys"
+msgid "Smileys and Emotions"
+msgstr "Buźki i emocje"
+
+msgctxt "chat.picker.emoji-category.people"
+msgid "People and Gestures"
+msgstr "Ludzie i gesty"
+
+msgctxt "chat.picker.emoji-category.components"
+msgid "Skin Tones and Components"
+msgstr "Odcienie skóry i elementy"
+
+msgctxt "chat.picker.emoji-category.nature"
+msgid "Animals and Nature"
+msgstr "Zwierzęta i przyroda"
+
+msgctxt "chat.picker.emoji-category.food"
+msgid "Food and Drink"
+msgstr "Jedzenie i napoje"
+
+msgctxt "chat.picker.emoji-category.travel"
+msgid "Travel and Places"
+msgstr "Podróże i miejsca"
+
+msgctxt "chat.picker.emoji-category.activities"
+msgid "Activities and Sports"
+msgstr "Aktywności i sport"
+
+msgctxt "chat.picker.emoji-category.objects"
+msgid "Objects"
+msgstr "Przedmioty"
+
+msgctxt "chat.picker.emoji-category.symbols"
+msgid "Symbols"
+msgstr "Symbole"
+
+msgctxt "chat.picker.emoji-category.flags"
+msgid "Flags"
+msgstr "Flagi"

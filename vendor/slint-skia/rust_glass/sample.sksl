@@ -5,6 +5,17 @@ uniform float4 curve;
 uniform shader backdrop;
 half4 main(float2 p) {
     float2 bend = displacement(p, box, curve.xyz, profile.xyz);
-    return backdrop.eval((p + mapping.xy + mapping.z * bend) * mapping.w);
+    half4 color = backdrop.eval((p + mapping.xy + mapping.z * bend) * mapping.w);
+    // Reuse the refracted sample. Only the curved rim catches its colour.
+    half edge = half(min(1.0, dot(bend, bend) * 2.8));
+    half luma = dot(color.rgb, half3(0.2126, 0.7152, 0.0722));
+    // The central frost is low-contrast; the edge restores local
+    // saturation and brightness from the same fetch, not from a new pass.
+    half body = half(1.0) - edge;
+    half3 tint = half3(0.12) * color.a;
+    color.rgb = clamp(mix(color.rgb, tint, body * 0.16)
+                       + (color.rgb - luma) * (edge * 0.40)
+                       + color.rgb * (edge * 0.16), half3(0.0), half3(color.a));
+    return color;
 }
 

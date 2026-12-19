@@ -1,0 +1,50 @@
+// Display text only. Settings routes and callbacks belong to the live settings UI.
+export enum PremiumStatus { unknown, active, inactive }
+
+export global SettingsSectionStrings {
+    public pure function premium-status(status: PremiumStatus) -> string {
+        if status == PremiumStatus.active { return @tr("settings.premium.status.active" => "Active"); }
+        if status == PremiumStatus.inactive { return @tr("settings.premium.status.inactive" => "Not active"); }
+        return @tr("settings.premium.status.unknown" => "Status unavailable");
+    }
+
+    out property <string> folder-tip: @tr("settings.folders.choose-help" => "Choose a folder to open it in your chat list.");
+    out property <string> folder-all: @tr("settings.folders.all-chats" => "All Chats");
+    out property <string> account-help: @tr("settings.notifications.account-help" => "Notification settings for private chats, groups, and channels apply to your Telegram account.");
+    out property <string> device-heading: @tr("settings.notifications.device.heading" => "ON THIS DEVICE");
+    out property <string> message-heading: @tr("settings.notifications.message-heading" => "TELEGRAM ACCOUNT");
+    out property <string> scope-unavailable: @tr("settings.notifications.chat-scope.unavailable" => "Status unavailable");
+    out property <string> system-label: @tr("settings.notifications.system.label" => "System notifications");
+    out property <string> windows-detail: @tr("settings.notifications.system.windows-detail" => "Without message text, including when SkitGram is in the system tray");
+    out property <string> mobile-detail: @tr("settings.notifications.system.mobile-detail" => "While SkitGram is running");
+    out property <string> shortcut-help: @tr("settings.notifications.shortcut-help" => "Connecting only creates or updates the SkitGram shortcut in the Start menu.");
+    out property <string> open-android: @tr("settings.notifications.action.open-android-settings" => "Open Android Settings");
+    out property <string> preview-label: @tr("settings.notifications.preview.label" => "Show previews");
+    out property <string> preview-help: @tr("settings.notifications.preview.help" => "Only when allowed by Telegram. Hidden on the lock screen.");
+    out property <string> badge-heading: @tr("settings.notifications.unread.heading" => "CHATS TAB BADGE");
+    out property <string> badge-label: @tr("settings.notifications.unread.label" => "Unread message count");
+    out property <string> badge-help: @tr("settings.notifications.unread.help" => "On the tab bar only");
+
+    // Telegram alert scope order is fixed: private chats, groups, channels.
+    out property <[string]> alert-scopes: [@tr("settings.notifications.chat-scope.private" => "Private Chats"), @tr("settings.notifications.chat-scope.groups" => "Groups"), @tr("settings.notifications.chat-scope.channels" => "Channels")];
+
+    public pure function permission-status(windows: bool, code: int) -> string {
+        if code == 1 { return windows ? @tr("settings.notifications.permission.connected-windows" => "Windows allowed notifications at the last check. This does not confirm delivery. If banners are missing, check Notification Center and Do Not Disturb.") : @tr("settings.notifications.permission.connected-mobile" => "Android allows notifications from this app. Individual channels may be off. This does not confirm delivery."); }
+        if code == 3 { return @tr("settings.notifications.permission.connecting" => "Checking…"); }
+        if windows {
+            if code == 4 { return @tr("settings.notifications.permission.portable-launcher" => "Run the original portable EXE, not the SkitGram.exe extracted from it."); }
+            if code == 5 { return @tr("settings.notifications.permission.outdated-shortcut" => "The shortcut still points to an earlier build. Connect this copy of SkitGram."); }
+            if code == 6 { return @tr("settings.notifications.permission.shortcut-collision" => "The Start menu already has another shortcut with this name. SkitGram will not overwrite it."); }
+            if code == 7 { return @tr("settings.notifications.permission.app-disabled" => "Notifications for SkitGram are turned off in Windows settings."); }
+            if code == 8 { return @tr("settings.notifications.permission.user-disabled" => "Notifications are turned off for this Windows user."); }
+            if code == 9 { return @tr("settings.notifications.permission.policy-disabled" => "Windows policy blocks notifications."); }
+            if code == 10 { return @tr("settings.notifications.permission.windows-refused" => "Could not check or set up Windows notifications. Check Windows settings and try again."); }
+            return @tr("settings.notifications.permission.portable-connect" => "Connect this portable copy to receive notifications.");
+        }
+        return code == 2 ? @tr("settings.notifications.permission.mobile-blocked" => "System notifications are blocked or not set up.") : @tr("settings.notifications.permission.mobile-permission" => "System permission is required.");
+    }
+
+    public pure function permission-action(windows: bool, code: int) -> string {
+        return !windows ? @tr("settings.notifications.action.allow-android" => "Allow in Android") : code >= 6 ? @tr("settings.notifications.action.retry" => "Check Again") : @tr("settings.notifications.action.connect-windows" => "Connect in Windows");
+    }
+}

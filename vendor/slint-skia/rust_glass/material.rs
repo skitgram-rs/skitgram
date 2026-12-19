@@ -202,7 +202,7 @@ impl Material {
         outer_refraction: 4.0,
         outer_depth: 5.0,
         dispersion: 0.10,
-        blur: 11.0,
+        blur: 8.0,
         light_range: (0.68, 1.0),
         dark_range: (0.09, 0.44),
         saturation: 1.6,

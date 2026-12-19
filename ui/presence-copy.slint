@@ -1,0 +1,71 @@
+// The worker decides which counts and last-seen details are available.
+export enum PresenceSubtitleKind { legacy, raw, group, channel, private-user }
+export enum PrivatePresenceKind { offline, online, recently, within-week, within-month, last-seen, bot, service }
+export struct PresenceSubtitleView {
+    kind: PresenceSubtitleKind,
+    raw: string,
+    has-members: bool,
+    members: int,
+    has-online: bool,
+    online: int,
+    private-kind: PrivatePresenceKind,
+    day-month: string,
+    local-time: string,
+}
+
+export global PresenceCopy {
+    public pure function caption(view: PresenceSubtitleView, legacy: string) -> string {
+        if view.kind == PresenceSubtitleKind.legacy {
+            return legacy;
+        }
+        if view.kind == PresenceSubtitleKind.raw {
+            return view.raw;
+        }
+        if view.kind == PresenceSubtitleKind.private-user {
+            if view.private-kind == PrivatePresenceKind.online {
+                return @tr("chat.presence.user.online" => "Online");
+            }
+            if view.private-kind == PrivatePresenceKind.recently {
+                return @tr("chat.presence.user.recently" => "Last seen recently");
+            }
+            if view.private-kind == PrivatePresenceKind.within-week {
+                return @tr("chat.presence.user.within-week" => "Last seen within a week");
+            }
+            if view.private-kind == PrivatePresenceKind.within-month {
+                return @tr("chat.presence.user.within-month" => "Last seen within a month");
+            }
+            if view.private-kind == PrivatePresenceKind.last-seen {
+                return @tr("chat.presence.user.last-seen" => "Last seen {} at {}", view.day-month, view.local-time);
+            }
+            if view.private-kind == PrivatePresenceKind.bot {
+                return @tr("chat.presence.user.bot" => "Bot");
+            }
+            if view.private-kind == PrivatePresenceKind.service {
+                return @tr("chat.presence.user.service" => "Service notifications");
+            }
+            return @tr("chat.presence.user.offline" => "Offline");
+        }
+        if view.kind == PresenceSubtitleKind.channel {
+            if view.has-members {
+                if view.has-online {
+                    return @tr("chat.presence.channel.count-online" => "{n} subscriber, {} online" | "{n} subscribers, {} online" % view.members, view.online);
+                }
+                return @tr("chat.presence.channel.count" => "{n} subscriber" | "{n} subscribers" % view.members);
+            }
+            if view.has-online {
+                return @tr("chat.presence.channel.unknown-online" => "channel, {} online", view.online);
+            }
+            return @tr("chat.presence.channel.unknown" => "channel");
+        }
+        if view.has-members {
+            if view.has-online {
+                return @tr("chat.presence.group.count-online" => "{n} member, {} online" | "{n} members, {} online" % view.members, view.online);
+            }
+            return @tr("chat.presence.group.count" => "{n} member" | "{n} members" % view.members);
+        }
+        if view.has-online {
+            return @tr("chat.presence.group.unknown-online" => "group, {} online", view.online);
+        }
+        return @tr("chat.presence.group.unknown" => "group");
+    }
+}

@@ -6,6 +6,7 @@ pub(super) struct Gallery {
     epoch: i32,
     uid: i64,
     own: bool,
+    media_chat: i64,
     channel: i64,
     settings: Value,
     colors: HashMap<i64, Vec<u32>>,
@@ -17,6 +18,53 @@ pub(super) struct Gallery {
     photo_offset: usize,
     groups: std::collections::HashSet<i64>,
     shelf: ShelfSession,
+    active_shelf: Option<usize>,
+    saved_limit: usize,
+    saved_wanted: bool,
+    saved_page_error: bool,
+    saved_groups: SavedGroups,
+    gift_offsets: std::collections::HashSet<String>,
+    gift_ids: std::collections::HashSet<String>,
+    story_ids: std::collections::HashSet<(bool, i64)>,
+    archive_started: bool,
+}
+
+// Saved Messages topics arrive as account-level updates, not as the return value
+// of loadSavedMessagesTopics. Private chats and channels do not count as groups.
+#[derive(Default)]
+struct SavedGroups {
+    sources: std::collections::BTreeMap<i64, i64>,
+    kinds: HashMap<i64, bool>,
+    cards: HashMap<i64, (String, Value)>,
+    pending: std::collections::HashSet<i64>,
+    failed: std::collections::HashSet<i64>,
+    loading: bool,
+    exhausted: bool,
+}
+impl SavedGroups {
+    fn observe(&mut self, topic: &Value) {
+        let id = num(&topic["id"]);
+        let order = topic["order"].as_str().and_then(|v| v.parse::<i64>().ok())
+            .or_else(|| topic["order"].as_i64()).unwrap_or_default();
+        let source = num(&topic["type"]["chat_id"]);
+        if order != 0 && topic["type"]["@type"] == "savedMessagesTopicTypeSavedFromChat" && source < 0 {
+            self.sources.insert(id, source);
+        } else {
+            self.sources.remove(&id);
+        }
+    }
+    fn count(&self) -> Option<usize> {
+        let mut count = 0;
+        let mut unknown = false;
+        for id in self.sources.values() {
+            match self.kinds.get(id) {
+                Some(true) => count += 1,
+                Some(false) => {},
+                None => unknown = true,
+            }
+        }
+        (count > 0 || (self.exhausted && !unknown)).then_some(count)
+    }
 }
 
 // Requests for A can still be in flight after switching A → B → A.
@@ -25,29 +73,157 @@ pub(super) struct Gallery {
 struct ShelfSession {
     generation: u64,
     messages: std::collections::HashSet<i64>,
+    assets: HashMap<i64, ShelfAsset>,
+    cursors: std::collections::HashSet<i64>,
+    thumbnails: ShelfThumbs,
+}
+
+const SHELF_THUMB_EDGE: u32 = 192;
+// Bound the detached-to-UI RGBA payload, not the compressed TDLib file size.
+pub(super) const SHELF_THUMB_BUDGET: usize = 10 << 20;
+pub(super) const SHELF_THUMB_LIMIT: usize =
+    SHELF_THUMB_BUDGET / (SHELF_THUMB_EDGE as usize * SHELF_THUMB_EDGE as usize * 4);
+
+#[derive(Default)]
+struct ShelfThumbs {
+    files: HashMap<i64, String>,
+    wanted: Vec<i64>,
+    issued: std::collections::HashSet<i64>,
+    blocked: std::collections::HashSet<i64>,
+}
+impl ShelfThumbs {
+    fn insert(&mut self, f: &Value) -> i64 {
+        let id = num(&f["id"]);
+        if id <= 0 || num(&f["size"]).max(num(&f["expected_size"])) > downloads::PROFILE as i64 {
+            return 0;
+        }
+        let path = self.files.entry(id).or_default();
+        if path.is_empty() && f["local"]["is_downloading_completed"] == true {
+            *path = s(&f["local"]["path"]).into();
+        }
+        id
+    }
+
+    fn demand(&mut self, raw: &str) {
+        let mut ids = std::collections::HashSet::new();
+        self.wanted = raw.split(',').filter_map(|s| s.parse().ok())
+            .filter(|id| self.files.contains_key(id) && ids.insert(*id))
+            .take(SHELF_THUMB_LIMIT).collect();
+        self.issued.retain(|id| self.wanted.contains(id));
+    }
+
+    fn missing(&self) -> impl Iterator<Item = i64> + '_ {
+        self.wanted.iter().copied().filter(|id| !self.blocked.contains(id)
+            && self.files.get(id).is_some_and(String::is_empty))
+    }
+
+    fn complete(&mut self, id: i64, file: Option<&Value>) {
+        let Some(path) = self.files.get_mut(&id) else { return };
+        if let Some(file)=file.filter(|f| num(&f["size"]).max(num(&f["expected_size"])) <= downloads::PROFILE as i64) {
+            let local = s(&file["local"]["path"]);
+            if !local.is_empty() {
+                *path=local.into();
+                self.blocked.remove(&id);
+                return;
+            }
+        }
+        if path.is_empty() { self.blocked.insert(id); }
+    }
+
+    fn next(&mut self) -> Option<(i64, String)> {
+        self.wanted.iter().copied().find_map(|id| {
+            let path = self.files.get(&id)?;
+            if path.is_empty() || self.blocked.contains(&id) || !self.issued.insert(id) {
+                None
+            } else {
+                Some((id,path.clone()))
+            }
+        })
+    }
+}
+
+// Display-only sample from the real transfer pool and accepted decoder flight.
+// Fixed size: six shared transfers plus at most one accepted shelf decode.
+#[cfg(target_os = "android")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct ShelfPending {
+    pub epoch: i32,
+    pub generation: u64,
+    pub kind: i32,
+    pub keys: [i64; downloads::CAPACITY + 1],
+}
+#[cfg(target_os = "android")]
+impl ShelfPending {
+    pub fn edge(previous: &mut Option<Self>, current: Option<Self>) -> Option<Self> {
+        let current = current.filter(|value| value.keys[0] > 0);
+        let before = std::mem::replace(previous, current);
+        if before == current { return None; }
+        current.or_else(|| before.map(|old| Self { keys: [0; downloads::CAPACITY + 1], ..old }))
+    }
+
+    pub fn matches(self, epoch: i32, generation: i32, kind: i32) -> bool {
+        matches!(kind, 0 | 5) && self.epoch == epoch
+            && u64::try_from(generation).ok() == Some(self.generation) && self.kind == kind
+    }
 }
 
 impl ShelfSession {
-    fn restart(&mut self) {
-        self.generation = self.generation.wrapping_add(1);
+    fn restart(&mut self, generation: u64) {
+        self.generation = generation;
         self.messages.clear();
+        self.assets.clear();
+        self.cursors.clear();
+        self.thumbnails=ShelfThumbs::default();
+    }
+
+    /// The server may return an empty intermediate page or an overlapping
+    /// last record. Continue for a fresh cursor, but never repeatedly issue
+    /// the same getGroupsInCommon/searchChatMessages for this shelf.
+    fn advance(&mut self, cursor: i64) -> bool {
+        cursor != 0 && self.cursors.insert(cursor)
     }
 
     fn accepts(&self, extra: &Value) -> bool {
         extra["shelf"].as_u64() == Some(self.generation)
     }
 }
+#[derive(Clone, Copy)]
+struct ShelfAsset {
+    kind: i32,
+    file: i64,
+    listened: bool,
+}
+
 /// Profile shelves in tab order: Медиа, Файлы, Музыка, Голосовые, Ссылки,
 /// GIF. Index 6 is the groups in common, which has no message filter.
 const SHELVES: [&str; 6] = [
     "searchMessagesFilterPhotoAndVideo",
     "searchMessagesFilterDocument",
     "searchMessagesFilterAudio",
-    "searchMessagesFilterVoiceNote",
+    "searchMessagesFilterVoiceAndVideoNote",
     "searchMessagesFilterUrl",
     "searchMessagesFilterAnimation",
 ];
-const GROUPS: usize = 6;
+const GROUPS: usize = SHELVES.len();
+fn shelf_request(arg: &str) -> Option<(usize, u64)> {
+    let (kind, generation) = arg.split_once(':')?;
+    let kind = kind.parse::<usize>().ok()?;
+    let generation = generation.parse::<u64>().ok()?;
+    (kind <= GROUPS).then_some((kind, generation))
+}
+
+fn probed_count(response: &Value) -> Option<i64> {
+    let rows = response["messages"].as_array()?;
+    let count = num(&response["total_count"]).max(rows.len() as i64);
+    (count > 0 || response["next_from_message_id"].as_i64() == Some(0)).then_some(count)
+}
+
+fn media_search(chat_id: i64, filter: &str, cursor: i64, limit: i32) -> Value {
+    json!({
+        "@type":"searchChatMessages", "chat_id":chat_id, "query":"",
+        "from_message_id":cursor, "offset":0, "limit":limit, "filter":{"@type":filter}
+    })
+}
 fn grid_shelf(i: usize) -> bool {
     i == 0 || i == 5
 }
@@ -135,7 +311,7 @@ fn row(i: usize, m: &Value) -> Option<(String, String)> {
         }
         3 => (
             if m["is_outgoing"] == true { "Вы" } else { "Голосовое сообщение" }.into(),
-            join(clock(num(&c["voice_note"]["duration"])), date),
+            join(clock(num(if c["@type"] == "messageVideoNote" { &c["video_note"]["duration"] } else { &c["voice_note"]["duration"] })), date),
         ),
         4 => {
             let (title, url) = first_link(c)?;
@@ -166,7 +342,107 @@ fn visible(x: &Value, own: bool, gift: bool) -> bool {
         own || (x["is_visible_only_for_self"] != true && x["is_posted_to_chat_page"] == true)
     }
 }
+fn gallery_user_presence(status: &Value, now: i64) -> Option<presence::PrivatePresence> {
+    match status["@type"].as_str() {
+        Some("userStatusOnline" | "userStatusOffline" | "userStatusRecently" | "userStatusLastWeek" | "userStatusLastMonth") => {
+            Some(presence::local_user_presence(status, now))
+        }
+        // Missing, empty or unknown status does not establish that the user is offline.
+        _ => None,
+    }
+}
+
+fn gallery_search_request(epoch: i32, uid: i64, ticket: GallerySearchTicket, query: &str) -> Option<Value> {
+    if ticket.epoch != epoch || uid <= 0 || query.trim().is_empty() {
+        return None;
+    }
+    Some(json!({
+        "@type": "searchChatMessages", "chat_id": uid, "query": query, "limit": 30,
+        "@extra": {"gallery": epoch, "kind": "results", "search": ticket.serial},
+    }))
+}
+
+fn gallery_search_reply(epoch: i32, v: &Value) -> Option<(GallerySearchTicket, GallerySearchOutcome)> {
+    let serial = i32::try_from(v["@extra"]["search"].as_i64()?).ok()?;
+    let outcome = if v["@type"] == "error" {
+        GallerySearchOutcome::Failed
+    } else {
+        GallerySearchOutcome::Results(list(&v["messages"])
+            .map(body)
+            .collect::<Vec<_>>()
+            .join("\n\n"))
+    };
+    Some((GallerySearchTicket { epoch, serial }, outcome))
+}
+
 impl Gallery {
+    pub(super) fn search(&self, c: &Client, ticket: GallerySearchTicket, query: &str) {
+        if let Some(request) = gallery_search_request(self.epoch, self.uid, ticket, query) {
+            c.send(request);
+        }
+    }
+
+    fn saved_groups(&mut self, c: &Client, emit: &impl Fn(Update)) {
+        if !self.own || self.media_chat == 0 { return; }
+        let sources = self.saved_groups.sources.values().copied().collect::<Vec<_>>();
+        let mut items = Vec::new();
+        for id in sources {
+            if self.saved_groups.pending.len() < 4 && !self.saved_groups.kinds.contains_key(&id)
+                && !self.saved_groups.failed.contains(&id) && self.saved_groups.pending.insert(id) {
+                self.send(c, &format!("saved-kind:{id}"), json!({"@type":"getChat","chat_id":id}));
+            }
+            if self.active_shelf == Some(GROUPS) && self.groups.len()<self.saved_limit {
+                if let Some((title, photo)) = self.saved_groups.cards.get(&id).cloned() {
+                    if self.groups.insert(id) {
+                        let file=self.shelf.thumbnails.insert(&photo);
+                        items.push(json!({"key":id.to_string(),"title":title,"detail":"Группа",
+                            "pic":file.to_string(),"chat":id.to_string()}));
+                    }
+                }
+            }
+        }
+        let count = self.saved_groups.count();
+        if let Some(n) = count {
+            emit(Update::Gallery(self.epoch, "count".into(), json!([GROUPS,n])));
+        }
+        let has_items = !items.is_empty();
+        let mut page=json!({"kind":GROUPS,"generation":self.shelf.generation,"items":items});
+        let settled = self.saved_wanted && !self.saved_groups.loading && self.saved_groups.pending.is_empty();
+        if settled {
+            self.saved_wanted=false;
+            page["more"]=json!(!self.saved_page_error &&
+                (!self.saved_groups.exhausted || count.unwrap_or(0)>self.groups.len()));
+            page["failed"]=json!(self.saved_page_error ||
+                (count.is_none() && self.saved_groups.exhausted && !self.saved_groups.failed.is_empty()));
+        }
+        if self.active_shelf==Some(GROUPS) && (settled || has_items) {
+            emit(Update::Gallery(self.epoch,"shelf".into(),page));
+        }
+    }
+    fn saved_group_page(&mut self,c:&Client,emit:&impl Fn(Update)) {
+        if self.saved_wanted { return; }
+        self.saved_limit=self.saved_limit.saturating_add(24);
+        self.saved_wanted=true;
+        self.saved_page_error=false;
+        if self.saved_groups.count().unwrap_or(0) < self.saved_limit { self.load_saved_groups(c); }
+        self.saved_groups(c,emit);
+    }
+    fn load_saved_groups(&mut self, c: &Client) {
+        if !self.saved_groups.exhausted && !self.saved_groups.loading {
+            self.saved_groups.loading = true;
+            self.send(c,"saved-topics",json!({"@type":"loadSavedMessagesTopics","limit":24}));
+        }
+    }
+    fn load_shelves(&mut self, c: &Client, chat_id: i64) {
+        self.media_chat = chat_id;
+        for (i, filter) in SHELVES.iter().enumerate() {
+            self.send(c, &format!("count:{i}"), json!({
+                "@type":"getChatMessageCount", "chat_id":chat_id,
+                "filter":{"@type":filter}, "return_local":true
+            }));
+        }
+    }
+
     fn send(&self, c: &Client, k: &str, mut q: Value) {
         q["@extra"] = json!({"gallery":self.epoch,"kind":k});
         if k == "group" || shelf_of(k).is_some() {
@@ -185,7 +461,12 @@ impl Gallery {
         emit: &impl Fn(Update),
     ) {
         if k == "open" {
+            let mut saved_groups = std::mem::take(&mut self.saved_groups);
+            saved_groups.loading = false;
+            saved_groups.failed.clear();
+            saved_groups.pending.clear(); // replies from the previous epoch will be ignored
             *self = Self {
+                saved_groups,
                 epoch: e,
                 uid: id,
                 own,
@@ -198,7 +479,16 @@ impl Gallery {
             for (name, t) in [("user", "getUser"), ("full", "getUserFullInfo")] {
                 self.send(c, name, json!({"@type":t,"user_id":id}));
             }
-            self.send(c, "chat", json!({"@type":"getChat","chat_id":id}));
+            if own {
+                // Saved Messages may not be in the local chat list yet. Resolve
+                // it just as the Saved shortcut does, without navigating to it.
+                self.send(c, "saved", json!({"@type":"createPrivateChat","user_id":id,"force":false}));
+            } else {
+                self.send(c, "chat", json!({"@type":"getChat","chat_id":id}));
+                emit(Update::Gallery(e,"shelves-ready".into(), Value::Null));
+                self.load_shelves(c, id);
+                self.send(c,&format!("count:{GROUPS}"),json!({"@type":"getGroupsInCommon","user_id":id,"offset_chat_id":0,"limit":1}));
+            }
             self.send(
                 c,
                 "albums",
@@ -207,32 +497,50 @@ impl Gallery {
             for kind in ["photos", "stories", "gifts"] {
                 self.page(c, kind, "");
             }
-            // Counts decide which shelves show; an empty shelf gets no tab.
-            if !own {
-                for (i, filter) in SHELVES.iter().enumerate() {
-                    self.send(c,&format!("count:{i}"),json!({"@type":"getChatMessageCount","chat_id":id,"filter":{"@type":filter},"return_local":false}));
-                }
-                self.send(c,&format!("count:{GROUPS}"),json!({"@type":"getGroupsInCommon","user_id":id,"offset_chat_id":0,"limit":1}));
-            }
             return;
         }
         if self.epoch != e || self.uid <= 0 {
             return;
         }
         match k {
+            "leave-media" => {
+                self.active_shelf=None;
+                self.saved_wanted=false;
+                self.shelf.thumbnails.demand("");
+            }
+            "thumbs" if self.active_shelf.is_some() => {
+                if let Some((generation, ids)) = arg.split_once(':') {
+                    if generation.parse::<u64>() == Ok(self.shelf.generation) {
+                        self.shelf.thumbnails.demand(ids);
+                    }
+                }
+            }
+            "more" if self.own && arg=="m:6" && self.active_shelf == Some(GROUPS) => {
+                self.saved_group_page(c, emit);
+            }
             "more" => {
                 if let Some(cursor) = self.next.remove(arg) {
                     self.page(c, arg, &cursor)
                 }
             }
-            "archive" if self.own => self.page(c, k, ""),
-            "media" if !self.own => {
-                if let Some(i) = arg.parse::<usize>().ok().filter(|i| *i <= GROUPS) {
+            "archive" if self.own && !self.archive_started => {
+                self.archive_started = true;
+                self.page(c, k, "");
+            }
+            "media" if self.media_chat != 0 => {
+                if let Some((i, generation)) = shelf_request(arg) {
                     let key = format!("m:{i}");
-                    self.shelf.restart();
+                    self.shelf.restart(generation);
                     self.groups.clear();
                     self.next.retain(|name, _| shelf_of(name).is_none());
-                    self.page(c, &key, "");
+                    self.active_shelf = Some(i);
+                    self.saved_limit = 0;
+                    self.saved_wanted = false;
+                    if self.own && i == GROUPS {
+                        self.saved_group_page(c,emit);
+                    } else {
+                        self.page(c, &key, "");
+                    }
                 }
             }
             "chat" => {
@@ -285,11 +593,6 @@ impl Gallery {
                 }
                 self.send(c,"muted",json!({"@type":"setChatNotificationSettings","chat_id":self.uid,"notification_settings":n}));
             }
-            "search" if !arg.trim().is_empty() => self.send(
-                c,
-                "results",
-                json!({"@type":"searchChatMessages","chat_id":self.uid,"query":arg,"limit":30}),
-            ),
 
             _ => {
                 let _ = emit;
@@ -302,7 +605,7 @@ impl Gallery {
             let q = if i == GROUPS {
                 json!({"@type":"getGroupsInCommon","user_id":self.uid,"offset_chat_id":n,"limit":30})
             } else {
-                json!({"@type":"searchChatMessages","chat_id":self.uid,"query":"","from_message_id":n,"offset":0,"limit":40,"filter":{"@type":SHELVES[i]}})
+                media_search(self.media_chat, SHELVES[i], n, 40)
             };
             return self.send(c, k, q);
         }
@@ -334,15 +637,68 @@ impl Gallery {
         }
         id
     }
+    fn accepts_media(&self, shelf: playback::ShelfOrigin) -> bool {
+        shelf.epoch == self.epoch
+            && Some(shelf.kind as usize) == self.active_shelf
+            && shelf.generation as u64 == self.shelf.generation
+            && shelf.chat != 0 && shelf.chat == self.media_chat
+    }
+    pub fn playback_file(&self, t: playback::Ticket) -> Option<i64> {
+        self.accepts_media(t.shelf?).then_some(())?;
+        let asset = self.shelf.assets.get(&t.message)?;
+        (asset.kind == t.kind).then_some(asset.file)
+    }
+    pub fn mark_listened(&mut self, t: playback::Ticket) -> Option<(i64, i64)> {
+        self.playback_file(t)?;
+        let entry = self.shelf.assets.get_mut(&t.message)?;
+        if entry.listened || !matches!(entry.kind, 3 | 5) { return None; }
+        entry.listened = true;
+        Some((t.shelf?.chat, t.message))
+    }
+    pub fn source_chat(&self, epoch: i32, arg: &str) -> Option<(i64, i64, bool)> {
+        let (generation, raw) = arg.split_once(':')?;
+        let id = raw.parse::<i64>().ok().filter(|id| *id > 0)?;
+        (epoch == self.epoch && self.media_chat != 0 && self.active_shelf.is_some_and(|kind| kind != GROUPS)
+            && generation.parse::<u64>() == Ok(self.shelf.generation) && self.shelf.messages.contains(&id))
+            .then_some((self.media_chat, id, self.own))
+    }
     pub fn busy(&self) -> bool {
-        !self.network.is_empty()
+        !self.network.is_empty() || self.shelf.thumbnails.missing().next().is_some()
     }
     pub fn offer(&self, pool: &mut downloads::Pool) {
         for &id in self.network.iter().take(3) {
             pool.offer(id, 6, downloads::PROFILE);
         }
+        for id in self.shelf.thumbnails.missing().take(3) {
+            pool.offer(id, 7, downloads::PROFILE);
+        }
     }
+    #[cfg(target_os = "android")]
+    pub fn shelf_pending(&self, pool: &downloads::Pool, decoder: Option<decoders::ShelfFlight>) -> Option<ShelfPending> {
+        let kind = self.active_shelf.filter(|&kind| grid_shelf(kind))?;
+        let thumbs = &self.shelf.thumbnails;
+        let wanted = |id: i64| id > 0 && thumbs.wanted.contains(&id) && !thumbs.blocked.contains(&id);
+        let mut keys = [0; downloads::CAPACITY + 1];
+        let network = pool.active_ids().filter(|&id| {
+            wanted(id) && thumbs.files.get(&id).is_some_and(String::is_empty)
+        });
+        let decode = decoder.filter(|flight| {
+            flight.epoch == self.epoch && flight.generation == self.shelf.generation
+                && wanted(flight.id) && thumbs.files.get(&flight.id).is_some_and(|p| !p.is_empty())
+        }).map(|flight| flight.id);
+        let mut n = 0;
+        for id in network.chain(decode) {
+            if n == keys.len() || keys[..n].contains(&id) { continue; }
+            keys[n] = id;
+            n += 1;
+        }
+        // Equivalent pool orders are the same edge, and zero pads the tail.
+        keys[..n].sort_unstable();
+        Some(ShelfPending { epoch: self.epoch, generation: self.shelf.generation, kind: kind as i32, keys })
+    }
+
     pub fn completed(&mut self, id: i64, file: Option<&Value>) {
+        self.shelf.thumbnails.complete(id, file);
         if !self.network.contains(&id) {
             return;
         }
@@ -359,6 +715,27 @@ impl Gallery {
         self.queue
             .pop_front()
             .map(|(id, path)| decoders::Job::Profile(self.epoch, id, path))
+            .or_else(|| {
+                self.shelf.thumbnails.next().map(|(id,path)|
+                    decoders::Job::ShelfThumbnail(self.epoch,self.shelf.generation,id,path))
+            })
+    }
+    pub fn finish_shelf(
+        &mut self,
+        epoch: i32,
+        generation: u64,
+        id: i64,
+        pixels: Option<image::RgbaImage>,
+        permit: decoders::Permit,
+        emit: &impl Fn(Update),
+    ) {
+        if epoch != self.epoch || generation != self.shelf.generation
+            || !self.shelf.thumbnails.wanted.contains(&id) { return; }
+        if let Some(img) = pixels {
+            emit(Update::GalleryShelfImage(epoch,generation,id,img,permit));
+        } else {
+            self.shelf.thumbnails.blocked.insert(id);
+        }
     }
     pub fn finish(
         &mut self,
@@ -383,6 +760,28 @@ impl Gallery {
         inbox: &mut Inbox,
         emit: &impl Fn(Update),
     ) -> bool {
+        if v["@type"] == "updateAuthorizationState" &&
+            matches!(s(&v["authorization_state"]["@type"]), "authorizationStateLoggingOut" |
+                "authorizationStateWaitPhoneNumber" | "authorizationStateClosed") {
+            self.saved_groups = Default::default();
+        }
+        if v["chat_id"] == self.media_chat {
+            match s(&v["@type"]) {
+                "updateDeleteMessages" if v["from_cache"] != true => {
+                    for n in list(&v["message_ids"]) {
+                        self.shelf.assets.remove(&num(n));
+                        self.shelf.messages.remove(&num(n));
+                    }
+                }
+                "updateMessageContent" => { self.shelf.assets.remove(&num(&v["message_id"])); }
+                _ => {}
+            }
+        }
+        if v["@type"] == "updateSavedMessagesTopic" {
+            self.saved_groups.observe(&v["topic"]);
+            if !self.saved_groups.loading { self.saved_groups(c, emit); }
+            return true;
+        }
         if v["@type"] == "updateProfileAccentColors" {
             for color in list(&v["colors"]) {
                 self.colors.insert(
@@ -400,10 +799,75 @@ impl Gallery {
             return true;
         }
         let k = s(&v["@extra"]["kind"]);
+        if k == "results" {
+            if let Some((ticket, outcome)) = gallery_search_reply(self.epoch, v) {
+                emit(Update::GallerySearch(ticket, outcome));
+            }
+            return true;
+        }
         if (k == "group" || shelf_of(k).is_some()) && !self.shelf.accepts(&v["@extra"]) {
             return true;
         }
-        let post = |name: &str, data: Value| emit(Update::Gallery(e as i32, name.into(), data));
+        let post = |name: &str, mut data: Value| {
+            if name == "shelf" {
+                // A second switch can happen while the UI event is queued.
+                data["generation"] = v["@extra"]["shelf"].clone();
+            }
+            emit(Update::Gallery(e as i32, name.into(), data))
+        };
+        if k == "saved" && self.own {
+            let chat_id = num(&v["id"]);
+            if chat_id != 0 && num(&v["type"]["user_id"]) == self.uid {
+                post("shelves-ready", Value::Null);
+                self.load_shelves(c, chat_id);
+                self.saved_groups(c, emit);
+                self.load_saved_groups(c);
+            } else {
+                post("error", json!("saved"));
+            }
+            return true;
+        }
+        if k == "saved-topics" && self.own {
+            self.saved_groups.loading = false;
+            if v["@type"] == "error" && v["code"] == 404 {
+                self.saved_groups.exhausted = true;
+            }
+            self.saved_page_error=v["@type"]=="error" && v["code"]!=404;
+            self.saved_groups(c,emit);
+            return true;
+        }
+        if let Some(id) = k.strip_prefix("saved-kind:").and_then(|s| s.parse::<i64>().ok()) {
+            self.saved_groups.pending.remove(&id);
+            if v["@type"] == "chat" {
+                let t = &v["type"];
+                let group = t["@type"]=="chatTypeBasicGroup" || (t["@type"]=="chatTypeSupergroup" && t["is_channel"]!=true);
+                self.saved_groups.kinds.insert(id,group);
+                if group {
+                    self.saved_groups.cards.insert(id,(s(&v["title"]).into(),v["photo"]["small"].clone()));
+                }
+            } else {
+                // Inaccessible/offline is not proof of an empty shelf.
+                self.saved_groups.failed.insert(id);
+            }
+            self.saved_groups(c, emit);
+            return true;
+        }
+        if let Some(i) = k.strip_prefix("count:").and_then(|i| i.parse::<usize>().ok()) {
+            if i == GROUPS {
+                if let Some(ids)=v["chat_ids"].as_array() {
+                    post("count", json!([i, num(&v["total_count"]).max(ids.len() as i64)]));
+                }
+            } else if let Some(filter) = SHELVES.get(i) {
+                if let Some(n) = v["count"].as_i64().filter(|n| *n > 0) {
+                    post("count", json!([i, n]));
+                } else {
+                    // Cached positive counts are enough for presence. A local
+                    // zero or an unknown count needs one real message probe.
+                    self.send(c, &format!("probe:{i}"), media_search(self.media_chat, filter, 0, 1));
+                }
+            }
+            return true;
+        }
         if k == "changed" {
             emit(Update::Notice(if v["@type"] == "error" {
                 "Telegram отклонил действие"
@@ -414,20 +878,19 @@ impl Gallery {
         }
         if v["@type"] == "error" {
             if let Some(i) = shelf_of(k) {
-                post("shelf", json!({"kind":i,"items":[],"more":false}));
+                post("shelf", json!({"kind":i,"items":[],"more":false,"failed":true}));
                 return true;
             }
             if matches!(
                 k,
-                "gifts" | "stories" | "archive" | "created" | "muted" | "results"
+                "gifts" | "stories" | "archive" | "created" | "muted"
             ) {
                 post("error", json!(k))
             }
             return true;
         }
-        if let Some(i) = k.strip_prefix("count:").and_then(|i| i.parse::<usize>().ok()) {
-            let n = if i == GROUPS { num(&v["total_count"]) } else { num(&v["count"]) };
-            post("count", json!([i, n]));
+        if let Some(i) = k.strip_prefix("probe:").and_then(|i| i.parse::<usize>().ok()) {
+            if let Some(n) = probed_count(v) { post("count", json!([i, n])); }
             return true;
         }
         if let Some(i) = shelf_of(k) {
@@ -449,8 +912,14 @@ impl Gallery {
                     let id = num(&m["id"]);
                     // Paginated results can overlap. A thumbnail file id,
                     // unlike a message id, can be shared by multiple posts.
-                    if id == 0 || !self.shelf.messages.insert(id) {
+                    if id <= 0 || m["chat_id"] != self.media_chat || !self.shelf.messages.insert(id) {
                         continue;
+                    }
+                    let (kind, file, _) = playback::source(m);
+                    if matches!(kind, 1..=6) && file > 0 {
+                        inbox.originals.remember_message(m);
+                        self.shelf.assets.insert(id, ShelfAsset { kind, file,
+                            listened: m["is_outgoing"] == true || ct["is_listened"] == true || ct["is_viewed"] == true });
                     }
                     if grid_shelf(i) {
                         let f = match s(&ct["@type"]) {
@@ -459,20 +928,27 @@ impl Gallery {
                             "messageAnimation" => &ct["animation"]["thumbnail"]["file"],
                             _ => continue,
                         };
-                        let file = self.file(c, f);
-                        items.push(json!({"key":file.to_string(),"id":id,"video":ct["@type"]=="messageVideo","date":m["date"]}));
+                        let thumb = if playback::allowed(m) { self.shelf.thumbnails.insert(f) } else { 0 };
+                        let ratio = if kind > 0 { attachments::ratio(ct) } else { 0 };
+                        items.push(json!({"key":thumb.to_string(),"msg":id.to_string(),"chat":self.media_chat.to_string(),
+                            "kind":kind,"ratio":ratio,"title":s(&ct["caption"]["text"]),
+                            "save":m["can_be_saved"]==true,"outgoing":m["is_outgoing"]==true,
+                            "video":matches!(kind, 2 | 4),"date":m["date"]}));
                     } else if let Some((title, detail)) = row(i, m) {
-                        items.push(json!({"key":id.to_string(),"title":title,"detail":detail}));
+                        items.push(json!({"key":id.to_string(),"title":title,"detail":detail,"message":id.to_string(),
+                            "chat":self.media_chat.to_string(),"kind":kind}));
                     }
                 }
                 let from = num(&v["next_from_message_id"]);
-                if from != 0 && list(&v["messages"]).next().is_some() {
+                if from != 0 {
                     cursor = from.to_string();
                 }
             }
-            let more = !cursor.is_empty();
+            let more = self.shelf.advance(cursor.parse().unwrap_or_default());
             if more {
                 self.next.insert(k.into(), cursor);
+            } else if i!=GROUPS && self.shelf.messages.is_empty() && probed_count(v)==Some(0) {
+                post("count",json!([i,0]));
             }
             post("shelf", json!({"kind":i,"items":items,"more":more}));
             return true;
@@ -481,11 +957,11 @@ impl Gallery {
             "group" => {
                 let id = num(&v["id"]);
                 let channel = v["type"]["is_channel"] == true;
-                let photo = self.file(c, &v["photo"]["small"]);
+                let photo = self.shelf.thumbnails.insert(&v["photo"]["small"]);
                 post("shelf", json!({"kind":GROUPS,"items":[{"key":id.to_string(),"title":v["title"],"detail":if channel {"Канал"} else {"Группа"},"pic":photo.to_string(),"chat":id.to_string()}]}));
             }
             "user" => {
-                let status = presence::user_label(&v["status"], chrono::Utc::now().timestamp());
+                let status = gallery_user_presence(&v["status"], chrono::Utc::now().timestamp());
                 let status_type = &v["emoji_status"]["type"];
                 let style = if status_type["@type"] == "emojiStatusTypeUpgradedGift" {
                     status_type
@@ -504,10 +980,11 @@ impl Gallery {
                 if !gift.is_empty() {
                     self.send(c, "badge", json!({"@type":"getUpgradedGift","name":gift}));
                 }
-                post(
-                    k,
-                    json!({"phone":v["phone_number"],"username":v["usernames"]["active_usernames"][0],"premium":v["is_premium"],"status":status,"colors":self.colors.get(&num(&v["profile_accent_color_id"])),"backdrop":style["backdrop_colors"],"palette":v["upgraded_gift_colors"]["dark_theme_colors"]}),
-                );
+                emit(Update::GalleryUser(
+                    e as i32,
+                    json!({"phone":v["phone_number"],"username":v["usernames"]["active_usernames"][0],"premium":v["is_premium"],"colors":self.colors.get(&num(&v["profile_accent_color_id"])),"backdrop":style["backdrop_colors"],"palette":v["upgraded_gift_colors"]["dark_theme_colors"]}),
+                    status,
+                ));
             }
             "model" | "symbol" => post(
                 k,
@@ -606,13 +1083,6 @@ impl Gallery {
                     .map(|a| json!([a["id"], a["name"]]))
                     .collect::<Vec<_>>()),
             ),
-            "results" => post(
-                k,
-                json!(list(&v["messages"])
-                    .map(body)
-                    .collect::<Vec<_>>()
-                    .join("\n\n")),
-            ),
             "photos" | "stories" | "archive" | "gifts" => {
                 let gifts = matches!(k, "gifts");
                 let field = if gifts {
@@ -625,6 +1095,13 @@ impl Gallery {
                 let mut items = vec![];
                 for x in list(&v[field]) {
                     if field != "photos" && !visible(x, self.own, gifts) {
+                        continue;
+                    }
+                    if gifts {
+                        if let Some(id) = x["received_gift_id"].as_str().filter(|s| !s.is_empty()) {
+                            if !self.gift_ids.insert(id.to_owned()) { continue; }
+                        }
+                    } else if field == "stories" && !self.story_ids.insert((k=="archive",num(&x["id"]))) {
                         continue;
                     }
                     let label: String;
@@ -698,7 +1175,7 @@ impl Gallery {
                 } else {
                     String::new()
                 };
-                let more = !cursor.is_empty();
+                let more = !cursor.is_empty() && (!gifts || self.gift_offsets.insert(cursor.clone()));
                 if more {
                     self.next.insert(k.into(), cursor);
                 }
@@ -712,6 +1189,17 @@ impl Gallery {
         true
     }
 }
+pub(super) fn decode_shelf(path: &str) -> Option<image::RgbaImage> {
+    let img = decode(path)?;
+    if img.width() <= SHELF_THUMB_EDGE && img.height() <= SHELF_THUMB_EDGE {
+        return Some(img);
+    }
+    let size = img.width().max(img.height());
+    Some(image::imageops::thumbnail(&img,
+        (img.width() * SHELF_THUMB_EDGE / size).max(1),
+        (img.height() * SHELF_THUMB_EDGE / size).max(1)))
+}
+
 pub(super) fn decode(path: &str) -> Option<image::RgbaImage> {
     let file = std::fs::File::open(path).ok()?;
     if file.metadata().ok()?.len() > 4_000_000 {
@@ -787,17 +1275,93 @@ fn visibility() {
     ));
 }
 #[test]
+fn shelf_thumbnails_only_load_current_band() {
+    let mut thumbs=ShelfThumbs::default();
+    for id in 1..=100 {
+        let file=json!({"id":id,"size":128,"local":{"is_downloading_completed":id==2,"path":"local.thumb"}});
+        assert_eq!(thumbs.insert(&file),id);
+    }
+    assert!(thumbs.next().is_none() && thumbs.missing().next().is_none());
+    let keys=(1..=100).map(|id|id.to_string()).collect::<Vec<_>>().join(",");
+    thumbs.demand(&format!("2,2,1000,{keys}"));
+    assert_eq!(thumbs.wanted.len(),SHELF_THUMB_LIMIT);
+    assert!(thumbs.wanted.len()*SHELF_THUMB_EDGE as usize*SHELF_THUMB_EDGE as usize*4<=SHELF_THUMB_BUDGET);
+    assert_eq!(thumbs.next(),Some((2,"local.thumb".into())));
+    assert!(thumbs.next().is_none());
+    assert!(!thumbs.missing().any(|id|id==2));
+    thumbs.demand("100");
+    assert_eq!(thumbs.missing().collect::<Vec<_>>(),[100]);
+    thumbs.demand("2");
+    assert_eq!(thumbs.next(),Some((2,"local.thumb".into())));
+    thumbs.demand("");
+    assert!(thumbs.missing().next().is_none() && thumbs.next().is_none());
+}
+
+#[test]
 fn shelf_reopen_discards_old_responses_and_cursors_do_not_share_ids() {
     let mut shelf = ShelfSession::default();
-    shelf.restart();
+    shelf.restart(1);
     let first = json!({"shelf":shelf.generation});
     assert!(shelf.accepts(&first));
     assert!(shelf.messages.insert(17));
     assert!(!shelf.messages.insert(17));
-    shelf.restart();
-    shelf.restart();
+    assert!(shelf.advance(101));
+    assert!(!shelf.advance(101));
+    assert!(!shelf.advance(0));
+    shelf.restart(2);
+    assert!(shelf.advance(101));
+    shelf.restart(3);
     assert!(!shelf.accepts(&first));
     assert!(shelf.messages.insert(17));
+}
+
+#[test]
+fn empty_partial_shelf_page_is_not_evidence_for_hiding_the_tab() {
+    assert_eq!(probed_count(&json!({"messages":[],"total_count":0,"next_from_message_id":77})), None);
+    assert_eq!(probed_count(&json!({"messages":[],"total_count":0,"next_from_message_id":0})), Some(0));
+    assert_eq!(probed_count(&json!({"messages":[{"id":12}],"total_count":0})), Some(1));
+    assert_eq!(probed_count(&json!({"@type":"error","code":400})), None);
+}
+
+#[test]
+fn profile_media_uses_resolved_chat_and_valid_shelves() {
+    for (i, filter) in SHELVES.iter().enumerate() {
+        let request = format!("{i}:12");
+        assert_eq!(shelf_request(&request), Some((i, 12)));
+        let query = media_search(42, filter, 513, 40);
+        assert_eq!(query["chat_id"], 42);
+        assert_eq!(query["filter"]["@type"], *filter);
+        assert_eq!(query["from_message_id"], 513);
+    }
+    assert_eq!(shelf_request("6:13"), Some((GROUPS, 13)));
+    assert_eq!(shelf_request("7:14"), None);
+    assert_eq!(shelf_request("2"), None);
+}
+
+#[test]
+fn shelf_playback_and_source_keep_scope_and_full_telegram_ids() {
+    let chat = -100_212_345_678_i64;
+    let message = 7_000_123_456_i64;
+    let mut gallery = Gallery { epoch: 5, media_chat: chat, own: true, active_shelf: Some(3), ..Default::default() };
+    gallery.shelf.restart(8);
+    assert!(gallery.shelf.messages.insert(message));
+    gallery.shelf.assets.insert(message, ShelfAsset { kind: 3, file: 37, listened: false });
+    let t = playback::Ticket {
+        shelf: Some(playback::ShelfOrigin { epoch: 5, generation: 8, kind: 3, chat }),
+        chat: 0, generation: 12, message, seq: 2, version: 0, kind: 3,
+    };
+    assert_eq!(t.key(), "shelf:5:8:7000123456");
+    assert_eq!(gallery.playback_file(t), Some(37));
+    assert!(t.item(&Inbox::default()).is_none());
+    assert_eq!(gallery.mark_listened(t), Some((chat, message)));
+    assert_eq!(gallery.mark_listened(t), None);
+    assert_eq!(gallery.source_chat(5, "8:7000123456"), Some((chat, message, true)));
+    assert_eq!(gallery.source_chat(4, "8:7000123456"), None);
+    assert_eq!(gallery.source_chat(5, "8:7000123457"), None);
+    gallery.shelf.restart(9);
+    assert_eq!(gallery.playback_file(t), None);
+    assert_eq!(gallery.source_chat(5, "8:7000123456"), None);
+    assert!(row(3, &json!({"content":{"@type":"messageVideoNote","video_note":{"duration":67}}})).unwrap().1.starts_with("1:07"));
 }
 
 #[test]
@@ -817,4 +1381,22 @@ fn shelf_rows() {
     assert_eq!(row(4, &json!({"content":{"text":{"text":"no links"}}})), None);
     assert_eq!(shelf_of("m:6"), Some(6));
     assert_eq!(shelf_of("m:7"), None);
+}
+
+#[test]
+fn saved_groups_distinguish_unknown_empty_and_known_sources() {
+    let mut groups=SavedGroups::default();
+    let topic=|id:i64, source:i64, order:&str| json!({"id":id,"order":order,
+        "type":{"@type":"savedMessagesTopicTypeSavedFromChat","chat_id":source}});
+    groups.observe(&topic(1,42,"12")); // DM is not a group.
+    groups.observe(&topic(2,-100,"9"));
+    assert_eq!(groups.count(),None);
+    groups.exhausted=true;
+    assert_eq!(groups.count(),None); // Await getChat; a channel also has a negative ID.
+    groups.kinds.insert(-100,false);
+    assert_eq!(groups.count(),Some(0));
+    groups.observe(&topic(3,-101,"8")); groups.kinds.insert(-101,true);
+    assert_eq!(groups.count(),Some(1));
+    groups.observe(&topic(3,-101,"0"));
+    assert_eq!(groups.count(),Some(0));
 }

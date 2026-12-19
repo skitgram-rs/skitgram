@@ -1,0 +1,13 @@
+[package]
+name = "skit-rlottie-smoke"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "skit-rlottie-smoke"
+path = "smoke.rs"
+
+[dependencies]
+flate2 = "=1.1.11"
+serde_json = "=1.0.157"

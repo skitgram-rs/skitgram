@@ -1,15 +1,17 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="app.skitgram.demo" android:versionCode="45" android:versionName="0.8.4">
+    package="app.skitgram.demo">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
     <uses-permission android:name="android.permission.CAMERA"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-feature android:name="android.hardware.camera" android:required="false"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
     <application android:label="SkitGram" android:icon="@drawable/launcher" android:hasCode="true"
-        android:enableOnBackInvokedCallback="false" android:allowBackup="false" android:extractNativeLibs="true"
+        android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:extractNativeLibs="true"
         android:theme="@style/SkitGramTheme">
         <provider android:name="app.skitgram.demo.SkitActivity$SharedPhoto" android:authorities="app.skitgram.demo.photo" android:exported="false" android:grantUriPermissions="true"/>
+        <receiver android:name="app.skitgram.demo.NoticeActionReceiver" android:exported="false"/>
         <activity android:name=".SkitActivity" android:exported="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|keyboard|uiMode|density|screenLayout"
             android:windowSoftInputMode="adjustResize">

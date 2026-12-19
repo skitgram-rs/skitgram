@@ -1,0 +1,36 @@
+import { Metrics } from "theme.slint";
+
+// The owner must be outside any perpendicular drag handler so the
+// native TouchArea can keep its grab from down through up/cancel.
+// item-x is in the scrolled content; the owner adds the current
+// viewport offset to recover the finger's immutable screen origin.
+export component HorizontalRailArea inherits TouchArea {
+    in property <length> item-x;
+    callback begin(length);
+    callback slide(length);
+    callback end();
+    callback tap();
+    property <bool> tracking;
+    property <bool> dragged;
+    pointer-event(event) => {
+        if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+            root.dragged=false;
+            root.tracking=Metrics.mobile && Metrics.touching;
+            if root.tracking { root.begin(root.item-x + root.mouse-x); }
+        }
+        if event.kind == PointerEventKind.cancel || event.kind == PointerEventKind.up {
+            if event.kind == PointerEventKind.cancel { root.dragged=true; }
+            if root.tracking { root.end(); }
+            root.tracking=false;
+        }
+    }
+    moved => {
+        if root.pressed && max(abs(root.mouse-x - root.pressed-x),abs(root.mouse-y - root.pressed-y))>7px {
+            root.dragged=true;
+        }
+        if root.pressed && root.tracking && root.dragged {
+            root.slide(root.item-x + root.mouse-x);
+        }
+    }
+    clicked => { if !root.dragged { root.tap(); } }
+}

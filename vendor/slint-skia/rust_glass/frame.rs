@@ -1,7 +1,7 @@
 //! A rolling, frame-local strip for adjacent controls over a scrolling list.
 //! All images are GPU images. Nothing here survives presenting the frame.
 use skia_safe::{
-    AlphaType, BlendMode, Canvas, ColorType, Data, FilterMode, IRect, Image, ImageInfo, Matrix,
+    AlphaType, BlendMode, Canvas, ColorType, Data, FilterMode, IRect, ISize, Image, ImageInfo, Matrix,
     MipmapMode, Paint, RuntimeEffect, SamplingOptions, Shader, Surface, TileMode,
 };
 
@@ -27,14 +27,40 @@ fn linear(image: &Image) -> Option<Shader> {
     )
 }
 
-// Sigma is in physical pixels. Keep at least six samples per sigma on
-// the coarser grid. This choice never depends on motion or frame time.
+// Sigma is in physical pixels. Frost that hides text can use an 8x8
+// footprint from a minimum of three reduced pixels per sigma. This cuts the
+// number of pixels entering the mobile Gaussian to a quarter of the 4x4
+// grid; it keeps the on-screen radius and never changes during a gesture.
 fn sample_step(sigma: f32) -> i32 {
-    if sigma >= 48. {
+    if sigma >= 24. {
         8
     } else {
         4
     }
+}
+
+// Reduce only the Android Gaussian, not the sampling-grid budget, shape
+// geometry or refracting rim. Desktop and unblurred matte are unchanged.
+pub(super) fn screen_sigma(profile_sigma: f32, android: bool) -> f32 {
+    if android { profile_sigma * 0.5 } else { profile_sigma }
+}
+
+// Shared app bars capture a stable width for neighbours; standalone panels
+// only copy pixels participating in the current material, including its halo.
+fn capture_bounds(needed: IRect, size: ISize, step: i32, extra_below: i32, share: bool) -> Option<IRect> {
+    let aligned_up = |v| (v + step - 1) & -step;
+    let (left, right) = if share {
+        (0, size.width)
+    } else {
+        (needed.left & -step, aligned_up(needed.right).min(size.width))
+    };
+    let top = needed.top & -step;
+    let limit = top + (1_200_000 / (right - left) / step) * step;
+    if needed.bottom > limit {
+        return None;
+    }
+    let bottom = aligned_up(needed.bottom + extra_below).min(limit).min(size.height);
+    Some(IRect::new(left, top, right, bottom))
 }
 
 struct Strip {
@@ -74,7 +100,7 @@ impl Strip {
         // Keep the Gaussian radius fixed in display pixels on either grid.
         let mut blurred = canvas.new_surface(&info, None)?;
         let mut paint = Paint::default();
-        let small_sigma = (sigma / step as f32).max(0.5);
+        let small_sigma = (screen_sigma(sigma, cfg!(target_os = "android")) / step as f32).max(0.5);
         let filter = skia_safe::image_filters::blur(
             (small_sigma, small_sigma),
             TileMode::Clamp,
@@ -120,6 +146,7 @@ impl Frame {
         sigma: f32,
         material: Option<&super::rust_glass::material::Material>,
         alpha: f32,
+        share: bool,
     ) -> Option<()> {
         let matrix = canvas.local_to_device_as_3x3();
         if !matrix.is_translate() {
@@ -129,7 +156,8 @@ impl Frame {
         let b = shape.bounds();
         let tx = matrix.translate_x();
         let ty = matrix.translate_y();
-        let halo = (material.map_or(0., |m| m.refraction) + 2. * sigma).ceil() as i32;
+        let radius = screen_sigma(sigma, cfg!(target_os = "android"));
+        let halo = (material.map_or(0., |m| m.refraction) + 2. * radius).ceil() as i32;
         let area = IRect::new(
             (tx + b.left).floor() as i32 - halo,
             (ty + b.top).floor() as i32 - halo,
@@ -138,31 +166,23 @@ impl Frame {
         );
         let screen = IRect::from_size(size);
         let needed = IRect::intersect(&area, &screen)?;
-        if self
-            .strip
-            .as_ref()
-            .is_none_or(|s| s.sigma != sigma || !s.bounds.contains_no_empty_check(&needed))
-        {
-            // The search field sits just below the first row. Keep the
-            // sampling grid fixed to screen pixels as a button moves.
-            let extra = if needed.top < size.height / 2 {
-                (62. * scale) as i32
-            } else {
-                0
-            };
-            let step = sample_step(sigma);
-            let top = needed.top & -step;
-            // Do not lose the shared path just because speculative rows
-            // under the buttons would exceed the snapshot budget.
-            let limit = top + (1_200_000 / size.width / step) * step;
-            if needed.bottom > limit {
-                return None;
+        let local;
+        let strip = if share {
+            if self.strip.as_ref().is_none_or(|s| s.sigma != sigma || !s.bounds.contains_no_empty_check(&needed)) {
+                let extra = if needed.top < size.height / 2 { (62. * scale) as i32 } else { 0 };
+                let bounds = capture_bounds(needed, size, sample_step(sigma), extra, true)?;
+                self.strip = Some(Strip::capture(canvas, &mut self.source, bounds, sigma)?);
             }
-            let bottom = (needed.bottom + extra + step - 1) & -step;
-            let bounds = IRect::new(0, top, size.width, bottom.min(limit).min(size.height));
-            self.strip = Some(Strip::capture(canvas, &mut self.source, bounds, sigma)?);
-        }
-        let strip = self.strip.as_ref()?;
+            self.strip.as_ref()?
+        } else {
+            // Sheets can overlap controls and must take a fresh snapshot of
+            // their own region, never the older strip for a toolbar. Once
+            // this layer is drawn, the old bar sampling may be stale too.
+            self.strip = None;
+            let bounds = capture_bounds(needed, size, sample_step(sigma), 0, false)?;
+            local = Strip::capture(canvas, &mut self.source, bounds, sigma)?;
+            &local
+        };
         let step = sample_step(strip.sigma) as f32;
         let offset = (tx - strip.bounds.left as f32, ty - strip.bounds.top as f32);
         let shader = if let Some(material) = material {
@@ -222,10 +242,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn android_halves_the_gaussian_without_growing_its_sampling_buffers() {
+        for (profile, step) in [(12., 4), (14., 4), (36., 8), (42., 8)] {
+            assert_eq!(screen_sigma(profile, false), profile);
+            assert_eq!(screen_sigma(profile, true), profile / 2.);
+            assert_eq!(sample_step(profile), step);
+        }
+    }
+
+    #[test]
+    fn standalone_bounds_snap_only_the_needed_region() {
+        let size = ISize::new(1080, 2372);
+        let needed = IRect::new(245, 843, 820, 1195);
+        let local = capture_bounds(needed, size, 8, 0, false).unwrap();
+        assert_eq!(local, IRect::new(240, 840, 824, 1200));
+        let shared = capture_bounds(needed, size, 8, 180, true).unwrap();
+        assert_eq!(shared.left, 0);
+        assert_eq!(shared.right, size.width);
+        assert!(shared.contains_no_empty_check(&local));
+        assert!(capture_bounds(IRect::from_size(size), size, 8, 0, false).is_none());
+    }
+
+    #[test]
     fn moving_highlights_keep_their_energy_on_both_grids() {
         use skia_safe::{surfaces, Color, Rect};
         GLASS.with(|shader| assert!(shader.is_some()));
-        for (sigma, step, effect) in [(26., 4, &REDUCE), (78., 8, &WIDE)] {
+        for (sigma, step, effect) in [(22., 4, &REDUCE), (36., 8, &WIDE)] {
             assert_eq!(sample_step(sigma), step);
             let mut input = surfaces::raster_n32_premul((step, step)).unwrap();
             let mut output = surfaces::raster_n32_premul((1, 1)).unwrap();

@@ -167,8 +167,91 @@ fn capture(
         -2
     })
 }
-pub fn save(path: &str) -> std::io::Result<()> {
-    Process::new("powershell.exe")
+// A Windows-only setting. Resolve the real Downloads folder, including Explorer
+// redirection. Auto-save applies only to explicit Save actions, never background media.
+fn downloads() -> std::io::Result<PathBuf> {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
+    use windows::core::GUID;
+    const DOWNLOADS: GUID = GUID::from_u128(0x374DE290_123F_4565_9164_39C4925E467B);
+    #[link(name = "shell32")]
+    extern "system" {
+        fn SHGetKnownFolderPath(folder: *const GUID, flags: u32, token: isize, path: *mut *mut u16) -> i32;
+    }
+    #[link(name = "ole32")]
+    extern "system" {
+        fn CoTaskMemFree(ptr: *mut std::ffi::c_void);
+    }
+    let mut ptr = std::ptr::null_mut();
+    let result = unsafe { SHGetKnownFolderPath(&DOWNLOADS, 0, 0, &mut ptr) };
+    if ptr.is_null() || result < 0 {
+        if !ptr.is_null() { unsafe { CoTaskMemFree(ptr.cast()) }; }
+        return Err(std::io::Error::other("Windows Downloads folder unavailable"));
+    }
+    // The successful SHGetKnownFolderPath call owns a NUL-terminated UTF-16 buffer.
+    let len = (0..).take_while(|i| unsafe { *ptr.add(*i) } != 0).count();
+    let path = PathBuf::from(OsString::from_wide(unsafe { std::slice::from_raw_parts(ptr, len) }));
+    unsafe { CoTaskMemFree(ptr.cast()) };
+    if !path.is_absolute() || !path.is_dir() {
+        return Err(std::io::Error::other("Windows Downloads folder unavailable"));
+    }
+    Ok(path)
+}
+
+fn copy_without_replacing(src: &Path, directory: &Path) -> std::io::Result<PathBuf> {
+    use std::fs::{File, OpenOptions};
+    use std::io::{self, ErrorKind};
+    let filename = src.file_name()
+        .filter(|name| !name.to_string_lossy().contains(':'))
+        .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "Invalid source name"))?;
+    let mut source = File::open(src)?;
+    for index in 1..=999 {
+        let path = if index == 1 { directory.join(filename) } else {
+            let mut name = src.file_stem().unwrap_or(filename).to_owned();
+            name.push(format!(" ({index})"));
+            if let Some(ext) = src.extension() {
+                name.push(".");
+                name.push(ext);
+            }
+            directory.join(name)
+        };
+        match OpenOptions::new().write(true).create_new(true).open(&path) {
+            Ok(mut target) => {
+                let result = io::copy(&mut source, &mut target);
+                if let Err(e) = result {
+                    drop(target);
+                    let _ = std::fs::remove_file(&path);
+                    return Err(e);
+                }
+                return Ok(path);
+            }
+            Err(e) if e.kind() == ErrorKind::AlreadyExists => (),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(io::Error::new(ErrorKind::AlreadyExists, "No free Downloads filename"))
+}
+
+pub(super) fn save(ui: &MainWindow, path: String) {
+    let auto = ui.global::<crate::Preferences>().get_save_to_downloads();
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let result = if auto {
+            downloads().and_then(|dir| copy_without_replacing(Path::new(&path), &dir)).map(Some)
+        } else {
+            show_save_dialog(&path).map(|_| None)
+        };
+        let notice = match result {
+            Ok(Some(_)) => crate::MediaNoticeKind::SavedToDownloads,
+            Ok(None) => return, // Native dialog handled the destination or was cancelled.
+            Err(_) if auto => crate::MediaNoticeKind::DownloadsSaveFailed,
+            Err(_) => crate::MediaNoticeKind::SavePickerFailed,
+        };
+        let _ = weak.upgrade_in_event_loop(move |ui| ui.global::<Telegram>().invoke_show_media_notice(notice));
+    });
+}
+
+fn show_save_dialog(path: &str) -> std::io::Result<()> {
+    let status = Process::new("powershell.exe")
         .creation_flags(0x08000000)
         .env("SKITGRAM_FILE", path)
         .args([
@@ -178,8 +261,27 @@ pub fn save(path: &str) -> std::io::Result<()> {
             r#"Add-Type -AssemblyName System.Windows.Forms
 $d=New-Object Windows.Forms.SaveFileDialog
 $d.FileName=[IO.Path]::GetFileName($env:SKITGRAM_FILE)
+$ErrorActionPreference='Stop'
 if($d.ShowDialog() -eq 'OK'){[IO.File]::Copy($env:SKITGRAM_FILE,$d.FileName,$true)}"#,
         ])
-        .spawn()?;
-    Ok(())
+        .status()?;
+    if status.success() { Ok(()) } else { Err(std::io::Error::other("Save dialog failed")) }
+}
+
+#[test]
+fn explicit_download_never_overwrites_a_file() {
+    let root = std::env::temp_dir().join(format!("skit-save-{}", std::process::id()));
+    let output = root.join("output");
+    std::fs::create_dir_all(&output).unwrap();
+    let src = root.join("Some document.txt");
+    let existing = output.join("Some document.txt");
+    std::fs::write(&src, b"new").unwrap();
+    std::fs::write(&existing, b"original").unwrap();
+    let copied = copy_without_replacing(&src, &output).unwrap();
+    assert_eq!(copied, output.join("Some document (2).txt"));
+    assert_eq!(std::fs::read(&existing).unwrap(), b"original");
+    assert_eq!(std::fs::read(&copied).unwrap(), b"new");
+    for path in [src, existing, copied] { std::fs::remove_file(path).unwrap(); }
+    std::fs::remove_dir(output).unwrap();
+    std::fs::remove_dir(root).unwrap();
 }

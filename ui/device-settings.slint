@@ -1,0 +1,95 @@
+import { CommonActions } from "common-action-strings.slint";
+import { GroupCard, Palette } from "theme.slint";
+import { SettingsButton, SettingsCaption } from "preferences.slint";
+
+export enum DevicesStatus { idle, loading, ready, failed }
+
+export struct DeviceRow {
+    device: string,
+    client: string,
+    system: string,
+    current: bool,
+}
+
+export struct DevicesView {
+    status: DevicesStatus,
+    rows: [DeviceRow],
+}
+
+component SessionLine inherits Rectangle {
+    in property <DeviceRow> session;
+    in property <string> control-id;
+    in property <bool> divider;
+    private property <string> title: root.session.device != "" ? root.session.device
+        : root.session.client != "" ? root.session.client : @tr("settings.devices.row.fallback" => "Device");
+    private property <string> app: root.session.client == root.title ? "" : root.session.client;
+    private property <string> detail: root.app != "" && root.session.system != ""
+        ? root.app + " · " + root.session.system : root.app + root.session.system;
+    height: body.preferred-height + 20px;
+    min-width: 0px;
+    accessible-role: AccessibleRole.list-item;
+    accessible-id: root.control-id;
+    accessible-label: root.title;
+    accessible-description: root.session.current ? @tr("settings.devices.row.current-accessible" => "This session. {}", root.detail) : root.detail;
+    body := VerticalLayout {
+        x: 14px; y: 10px; width: root.width - 28px;
+        height: self.preferred-height;
+        spacing: 3px;
+        Text {
+            text: root.title; color: white; font-size: 15px; font-weight: 600;
+            wrap: char-wrap; accessible-role: AccessibleRole.none;
+        }
+        if root.detail != "": Text {
+            text: root.detail; color: Palette.secondary; font-size: 13px;
+            wrap: char-wrap; accessible-role: AccessibleRole.none;
+        }
+        if root.session.current: Text {
+            text: @tr("settings.devices.row.current" => "This session"); color: Palette.accent; font-size: 13px;
+            accessible-role: AccessibleRole.none;
+        }
+    }
+    if root.divider: Rectangle {
+        x: 14px; y: parent.height - 1px; width: parent.width - 28px;
+        height: 1px; background: Palette.divider;
+    }
+}
+
+export component DeviceSettings inherits VerticalLayout {
+    in property <DevicesView> devices;
+    callback refresh;
+    spacing: 8px;
+    SettingsCaption { text: @tr("settings.devices.list.heading" => "ACTIVE SESSIONS"); }
+    if root.devices.status == DevicesStatus.loading: SettingsCaption {
+        accessible-id: "settings-devices-loading";
+        text: @tr("settings.devices.list.loading" => "Getting sessions…");
+    }
+    if root.devices.status == DevicesStatus.failed: SettingsCaption {
+        accessible-id: "settings-devices-failed";
+        text: @tr("settings.devices.list.failed" => "Could not get sessions. Try again.");
+    }
+    if root.devices.status == DevicesStatus.ready && root.devices.rows.length == 0: SettingsCaption {
+        accessible-id: "settings-devices-empty";
+        text: @tr("settings.devices.list.empty" => "No active sessions.");
+    }
+    if root.devices.status == DevicesStatus.ready && root.devices.rows.length > 0: GroupCard {
+        accessible-role: AccessibleRole.list;
+        accessible-label: @tr("settings.devices.list.accessible" => "Active sessions");
+        height: rows.preferred-height;
+        rows := VerticalLayout {
+            width: parent.width;
+            height: self.preferred-height;
+            for entry[i] in root.devices.rows: SessionLine {
+                control-id: "settings-device-" + i;
+                session: entry;
+                divider: i + 1 < root.devices.rows.length;
+            }
+        }
+    }
+    SettingsButton {
+        control-id: "settings-devices-refresh";
+        label: root.devices.status == DevicesStatus.failed ? CommonActions.retry : @tr("settings.devices.list.refresh" => "Refresh List");
+        accent: true;
+        enabled: root.devices.status != DevicesStatus.loading;
+        activate => { root.refresh(); }
+    }
+}

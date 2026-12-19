@@ -1,6 +1,144 @@
 use super::*;
-use crate::{Album, Entry, Shelf, Tile, Vault};
+use crate::{Album, Entry, GalleryNoticeKind, PresenceSubtitleKind, PresenceSubtitleView, Shelf, Tile, Vault, VaultSearchState};
+#[derive(Clone, Debug)]
+struct ShelfWindow {
+    epoch: i32,
+    generation: i32,
+    kind: i32,
+    rows: std::ops::Range<usize>,
+}
+impl ShelfWindow {
+    fn current(&self, v: &Vault) -> bool {
+        self.epoch == v.get_epoch() && self.generation == v.get_shelf_generation() && self.kind == v.get_shelf()
+    }
+}
+thread_local! {
+    static SHELF_WINDOW: std::cell::RefCell<Option<ShelfWindow>> = const { std::cell::RefCell::new(None) };
+}
+
+fn band(first: usize, screen: usize, total: usize) -> std::ops::Range<usize> {
+    let first=first.min(total);
+    let screen=screen.max(1);
+    let before=screen.min(gallery::SHELF_THUMB_LIMIT/4);
+    let lo=first.saturating_sub(before);
+    let hi=first.saturating_add(screen.saturating_mul(3))
+        .min(lo.saturating_add(gallery::SHELF_THUMB_LIMIT)).min(total);
+    lo..hi
+}
+
+fn detach(v: &Vault, old: &ShelfWindow, keep: std::ops::Range<usize>) {
+    if !old.current(v) { return; }
+    for i in old.rows.clone().filter(|i| !keep.contains(i)) {
+        if old.kind == 6 {
+            let model=v.get_entries();
+            if let Some(mut row)=model.row_data(i).filter(|r| r.pic.size().width!=0) {
+                row.pic=Image::default();
+                model.set_row_data(i,row);
+            }
+        } else {
+            let model=v.get_media();
+            if let Some(mut row)=model.row_data(i).filter(|r| r.pic.size().width!=0) {
+                row.pic=Image::default();
+                model.set_row_data(i,row);
+            }
+        }
+    }
+}
+
+#[test]
+fn shelf_window_refills_in_screens_within_budget() {
+    assert_eq!(band(0,12,100),0..36);
+    assert_eq!(band(12,12,100),0..48);
+    assert_eq!(band(56,12,62),44..62);
+    let extreme=band(650,300,1000);
+    assert!(extreme.contains(&650));
+    assert_eq!(extreme.len(),gallery::SHELF_THUMB_LIMIT);
+}
+
+pub(super) fn clear_band(v: &Vault) {
+    #[cfg(target_os = "android")]
+    v.set_media_pending_keys(Default::default());
+    if let Some(old)=SHELF_WINDOW.with_borrow_mut(Option::take) {
+        detach(v,&old,0..0);
+    }
+}
+
+// Quantized viewport reports list row indices, not every pointer coordinate.
+// Keep one screen behind and up to three ahead; updates only touch the old
+// and new band. Page append retains both existing rows and their anchor.
+pub(super) fn request_band(v: &Vault, arg: &str) -> Option<String> {
+    let mut parts=arg.split(':');
+    let generation=parts.next()?.parse::<i32>().ok()?;
+    let first=parts.next()?.parse::<usize>().ok()?;
+    let screen=parts.next()?.parse::<usize>().ok()?;
+    let kind=v.get_shelf();
+    if generation!=v.get_shelf_generation() || !matches!(kind,0|5|6) { return None; }
+    let entries=v.get_entries();
+    let media=v.get_media();
+    let count=if kind==6 {entries.row_count()} else {media.row_count()};
+    let rows=band(first,screen,count);
+    let next=ShelfWindow { epoch:v.get_epoch(),generation,kind,rows:rows.clone() };
+    let old=SHELF_WINDOW.with_borrow_mut(|current| current.replace(next));
+    if let Some(old)=old {detach(v,&old,rows.clone());}
+    let mut unique=std::collections::HashSet::new();
+    let mid=first.clamp(rows.start,rows.end);
+    let ids=(mid..rows.end).chain(rows.start..mid).filter_map(|i| {
+        if kind==6 {entries.row_data(i)?.pic_key.parse::<i64>().ok()}
+        else {media.row_data(i)?.key.parse::<i64>().ok()}
+    }).filter(|id| *id>0 && unique.insert(*id)).map(|id|id.to_string()).collect::<Vec<_>>();
+    Some(format!("{generation}:{}",ids.join(",")))
+}
+
+// Gate against the live profile/query before converting an opaque ID into a
+// display key. This projection never mutates attachment models or pixels.
+#[cfg(target_os = "android")]
+pub(super) fn shelf_pending(ui: &MainWindow, pending: gallery::ShelfPending) {
+    let v = ui.global::<Vault>();
+    let current = SHELF_WINDOW.with_borrow(|band| band.as_ref().is_some_and(|w| {
+        w.current(&v) && pending.matches(w.epoch, w.generation, w.kind)
+    }));
+    if !current { return; }
+    if pending.keys[0] <= 0 {
+        v.set_media_pending_keys(Default::default());
+    } else {
+        let keys = pending.keys.into_iter().take_while(|id| *id > 0)
+            .map(|id| SharedString::from(id.to_string())).collect::<Vec<_>>();
+        v.set_media_pending_keys(ModelRc::new(VecModel::from(keys)));
+    }
+}
+
+pub(super) fn shelf_image(ui: &MainWindow, epoch:i32, generation:u64, id:i64, img:image::RgbaImage) {
+    let v=ui.global::<Vault>();
+    let window=SHELF_WINDOW.with_borrow(|band| band.clone());
+    let Some(w)=window.filter(|w| w.current(&v) && w.epoch==epoch && w.generation as u64==generation) else {return;};
+    if img.as_raw().len()>gallery::SHELF_THUMB_BUDGET/gallery::SHELF_THUMB_LIMIT {return;}
+    let key=id.to_string();
+    let pic=|| Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(img.as_raw(),img.width(),img.height()));
+    if w.kind==6 {
+        let model=v.get_entries();
+        let mut shared=None;
+        for i in w.rows {
+            if let Some(mut row)=model.row_data(i).filter(|r|r.pic_key.as_str()==key.as_str()) {
+                row.pic=shared.get_or_insert_with(&pic).clone();
+                model.set_row_data(i,row);
+            }
+        }
+    } else {
+        let model=v.get_media();
+        let mut shared=None;
+        for i in w.rows {
+            if let Some(mut row)=model.row_data(i).filter(|r|r.key.as_str()==key.as_str()) {
+                row.pic=shared.get_or_insert_with(&pic).clone();
+                model.set_row_data(i,row);
+            }
+        }
+    }
+}
+
 pub(super) fn reset(v: &Vault) {
+    #[cfg(target_os = "android")]
+    v.set_media_pending_keys(Default::default());
+    SHELF_WINDOW.with_borrow_mut(|window| *window=None);
     CACHE.with_borrow_mut(|c| c.gallery_images.clear());
     v.set_epoch(v.get_epoch().wrapping_add(1));
     v.set_panel(0);
@@ -19,7 +157,7 @@ pub(super) fn reset(v: &Vault) {
     v.set_logo_key(Default::default());
     v.set_last_post(Default::default());
     v.set_post_time(Default::default());
-    v.set_members(Default::default());
+    v.set_channel_presence(Default::default());
     v.set_badge(Default::default());
     v.set_badge_key(Default::default());
     v.set_top(slint::Color::from_rgb_u8(62, 125, 155));
@@ -28,10 +166,12 @@ pub(super) fn reset(v: &Vault) {
     v.set_handle(Default::default());
     v.set_bio(Default::default());
     v.set_birthday(Default::default());
-    v.set_status(Default::default());
+    v.set_profile_presence(Default::default());
     v.set_song(Default::default());
     v.set_channel(Default::default());
     v.set_results(Default::default());
+    v.set_search_serial(0);
+    v.set_search_state(VaultSearchState::Idle);
     v.set_photos(Default::default());
     v.set_stories(Default::default());
     v.set_gifts(Default::default());
@@ -40,6 +180,9 @@ pub(super) fn reset(v: &Vault) {
     v.set_gift_count(0);
     v.set_more_photos(false);
     v.set_more_gifts(false);
+    v.set_gift_page(0);
+    v.set_media_page(0);
+    pictures::reset_gifts();
     v.set_more_stories(false);
     v.set_more_archive(false);
     v.set_loaded_stories(false);
@@ -49,9 +192,10 @@ pub(super) fn reset(v: &Vault) {
     v.set_media(Default::default());
     v.set_entries(Default::default());
     v.set_shelf(-1);
+    v.set_shelf_generation(0);
     v.set_loaded_media(false);
     v.set_more_media(false);
-    v.set_error(Default::default());
+    v.set_notice(GalleryNoticeKind::None);
 }
 pub(super) fn image(ui: &MainWindow, e: i32, id: i64, img: image::RgbaImage) {
     let v = ui.global::<Vault>();
@@ -77,20 +221,19 @@ pub(super) fn image(ui: &MainWindow, e: i32, id: i64, img: image::RgbaImage) {
     }
     for m in [
         v.get_photos(),
-        v.get_gifts(),
         v.get_archive(),
         v.get_stories(),
-        v.get_media(),
     ] {
         apply_image(&m, &key, &pic);
     }
-    let entries = v.get_entries();
-    for (i, mut r) in entries.iter().enumerate() {
-        if r.pic_key == key {
-            r.pic = pic.clone();
-            entries.set_row_data(i, r);
+    let gifts = v.get_gifts();
+    for i in pictures::gift_tiles(&key) {
+        if let Some(mut tile) = gifts.row_data(i).filter(|r| r.key == key.as_str()) {
+            tile.pic = pic.clone();
+            gifts.set_row_data(i, tile);
         }
     }
+
 }
 fn remember(key: &str, image: &Image) {
     CACHE.with_borrow_mut(|c| {
@@ -155,7 +298,72 @@ fn shelf_updates_keep_previous_rows_and_model() {
     assert_eq!(original.iter().collect::<Vec<_>>(), [1, 2, 3, 4, 5]);
 }
 
-pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
+pub(super) fn begin_search(
+    v: &Vault,
+    query: &str,
+    dispatch: impl FnOnce(GallerySearchTicket, String) -> bool,
+) {
+    if v.get_panel() != 2 || query.trim().is_empty() {
+        return;
+    }
+    let ticket = GallerySearchTicket {
+        epoch: v.get_epoch(),
+        serial: v.get_search_serial().wrapping_add(1),
+    };
+    if !dispatch(ticket, query.to_owned()) {
+        return;
+    }
+    v.set_search_serial(ticket.serial);
+    v.set_results(Default::default());
+    if v.get_notice() == GalleryNoticeKind::SearchFailed {
+        v.set_notice(GalleryNoticeKind::None);
+    }
+    v.set_search_state(VaultSearchState::Pending);
+}
+
+pub(super) fn finish_search(v: &Vault, ticket: GallerySearchTicket, outcome: GallerySearchOutcome) {
+    // An older request can complete after a retry, close, or account switch.
+    if v.get_epoch() != ticket.epoch || v.get_search_serial() != ticket.serial
+        || v.get_panel() != 2 || v.get_search_state() != VaultSearchState::Pending
+    {
+        return;
+    }
+    match outcome {
+        GallerySearchOutcome::Results(result) => {
+            // Nonempty content remains opaque even if it looks like a status label.
+            let phase = if result.is_empty() { VaultSearchState::Empty } else { VaultSearchState::Results };
+            v.set_results(result.into());
+            v.set_search_state(phase);
+        }
+        GallerySearchOutcome::Failed => {
+            v.set_search_state(VaultSearchState::Failed);
+            v.set_notice(GalleryNoticeKind::SearchFailed);
+        }
+    }
+}
+
+fn set_gallery_failure(v: &Vault, operation: Option<&str>) {
+    // A failed first page is still an answer: stop the placeholders.
+    if let Some(k @ ("archive" | "stories" | "gifts")) = operation {
+        mark_loaded(v, k);
+    }
+    v.set_notice(match operation {
+        Some("created") => GalleryNoticeKind::AlbumCreateFailed,
+        Some("muted") => GalleryNoticeKind::NotificationUpdateFailed,
+        Some("archive") => GalleryNoticeKind::ArchiveUnavailable,
+        Some("saved") => GalleryNoticeKind::SavedShelvesUnavailable,
+        Some("stories") => GalleryNoticeKind::PostsUnavailable,
+        _ => GalleryNoticeKind::GiftsUnavailable,
+    });
+}
+
+pub(super) fn receive(
+    ui: &MainWindow,
+    e: i32,
+    k: &str,
+    data: Value,
+    profile_presence: Option<PresenceSubtitleView>,
+) {
     let v = ui.global::<Vault>();
     if v.get_epoch() != e {
         return;
@@ -180,7 +388,7 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
         "user" => {
             v.set_has_user(true);
             v.set_premium(data["premium"] == true);
-            v.set_status(text(&data["status"]));
+            v.set_profile_presence(profile_presence.unwrap_or_default());
             if let Some(h) = data["username"].as_str() {
                 v.set_handle(format!("@{h}").into())
             }
@@ -227,15 +435,14 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
             v.set_logo(pic(&data[3].to_string()));
         }
         "members" => {
-            if let Some(n) = data.as_i64() {
-                let word = match (n % 100, n % 10) {
-                    (11..=14, _) => "подписчиков",
-                    (_, 1) => "подписчик",
-                    (_, 2..=4) => "подписчика",
-                    _ => "подписчиков",
-                };
-                v.set_members(format!("{n} {word}").into());
-            }
+            // supergroupFullInfo reserves zero for an unknown count (unlike basicGroup).
+            let members = presence::known_count(&data, false);
+            v.set_channel_presence(PresenceSubtitleView {
+                kind: PresenceSubtitleKind::Channel,
+                has_members: members.is_some(),
+                members: members.unwrap_or_default(),
+                ..Default::default()
+            });
         }
         "model" | "symbol" if data != 0 => {
             let key = data.to_string();
@@ -251,8 +458,9 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
         "gift-art" => {
             let key = data[1].to_string();
             let gifts = v.get_gifts();
-            for (i, mut tile) in gifts.iter().enumerate() {
-                if tile.key == data[0].as_str().unwrap_or_default() {
+            let old = data[0].as_str().unwrap_or_default();
+            for i in pictures::retarget_gift_art(old, &key) {
+                if let Some(mut tile) = gifts.row_data(i).filter(|r| r.key == old) {
                     tile.key = key.clone().into();
                     tile.pic = pic(&key);
                     gifts.set_row_data(i, tile);
@@ -271,35 +479,23 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
         ))),
         "done" => {
             v.set_panel(0);
-            v.set_error("Альбом создан".into());
+            v.set_notice(GalleryNoticeKind::AlbumCreated);
         }
-        "results" => v.set_results(if data == "" {
-            "Ничего не найдено".into()
-        } else {
-            text(&data)
-        }),
-        "error" => v.set_error({
-            // A failed first page is still an answer: stop the placeholders.
-            if let Some(k @ ("archive" | "stories" | "gifts")) = data.as_str() {
-                mark_loaded(&v, k);
-            }
-            match data.as_str() {
-                Some("created") => "Не удалось создать альбом",
-                Some("muted") => "Не удалось изменить уведомления",
-                Some("results") => "Ошибка поиска",
-                Some("archive") => "Архив недоступен",
-                Some("stories") => "Публикации недоступны",
-                _ => "Подарки недоступны",
-            }
-            .into()
-        }),
+        "error" => set_gallery_failure(&v, data.as_str()),
+        "shelves-ready" => v.set_shelves(ModelRc::new(VecModel::from(pending_shelves()))),
         "count" => {
             let (kind, n) = (data[0].as_i64().unwrap_or(-1) as i32, data[1].as_i64().unwrap_or_default());
             if !(0..=6).contains(&kind) {
                 return;
             }
-            let mut shelves = v
-                .get_shelves()
+            let current = v.get_shelves();
+            if let Some(old) = current.iter().find(|s| s.kind == kind) {
+                if n>0 && old.count == n.min(i32::MAX as i64) as i32 { return; }
+            } else if n == 0 { return; }
+            if n==0 && v.get_shelf()==kind {
+                v.set_shelf(-1);
+            }
+            let mut shelves = current
                 .iter()
                 .filter(|s| s.kind != kind)
                 .collect::<Vec<_>>();
@@ -315,8 +511,13 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
         }
         "shelf" => {
             // A late page of a shelf the user has already left is dropped.
-            if data["kind"].as_i64() != Some(v.get_shelf() as i64) {
+            if data["kind"].as_i64() != Some(v.get_shelf() as i64)
+                || data["generation"].as_i64() != Some(v.get_shelf_generation() as i64)
+            {
                 return;
+            }
+            if data["failed"] == true {
+                v.set_notice(GalleryNoticeKind::ShelfLoadFailed);
             }
             let items = data["items"].as_array().map(Vec::as_slice).unwrap_or_default();
             if matches!(v.get_shelf(), 0 | 5) {
@@ -325,9 +526,16 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
                     let key = item["key"].as_str().unwrap_or_default();
                     rows.push(Tile {
                         key: key.into(),
-                        pic: pic(key),
+                        pic: Image::default(),
                         date: item["date"].as_i64().unwrap_or_default() as i32,
                         video: item["video"] == true,
+                        message: text(&item["msg"]),
+                        chat: text(&item["chat"]),
+                        kind: item["kind"].as_i64().unwrap_or_default() as i32,
+                        ratio: item["ratio"].as_i64().unwrap_or_default() as i32,
+                        title: text(&item["title"]),
+                        exportable: item["save"] == true,
+                        outgoing: item["outgoing"] == true,
                         ..Default::default()
                     });
                 }
@@ -341,9 +549,11 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
                         key: key.into(),
                         title: text(&item["title"]),
                         detail: text(&item["detail"]),
-                        pic: if pic_key.is_empty() { Default::default() } else { pic(pic_key) },
+                        pic: Image::default(),
                         pic_key: pic_key.into(),
                         chat: text(&item["chat"]),
+                        message: text(&item["message"]),
+                        kind: item["kind"].as_i64().unwrap_or_default() as i32,
                     });
                 }
                 append_page(v.get_entries(), rows, |model| v.set_entries(model));
@@ -351,26 +561,23 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
             if let Some(more) = data["more"].as_bool() {
                 v.set_more_media(more);
                 v.set_loaded_media(true);
+                v.set_media_page(v.get_media_page().wrapping_add(1));
             }
         }
         "stories" | "archive" | "photos" | "gifts" => {
-            let mut rows = match k {
+            let current = match k {
                 "stories" => v.get_stories(),
                 "archive" => v.get_archive(),
                 "photos" => v.get_photos(),
                 _ => v.get_gifts(),
-            }
-            .iter()
-            .collect::<Vec<_>>();
+            };
+            let mut rows = Vec::new();
             for item in data["items"].as_array().into_iter().flatten() {
                 let key = item["file"]
                     .as_str()
                     .map(str::to_owned)
                     .unwrap_or_else(|| item["file"].to_string());
                 let id = item["id"].as_i64().unwrap_or_default() as i32;
-                if matches!(k, "stories" | "archive") && rows.iter().any(|r| r.sid == id) {
-                    continue;
-                }
                 let sender = item["sender"].as_i64().unwrap_or_default();
                 rows.push(Tile {
                     sender: sender.to_string().into(),
@@ -394,29 +601,30 @@ pub(super) fn receive(ui: &MainWindow, e: i32, k: &str, data: Value) {
                             .join(",")
                     )
                     .into(),
+                    ..Default::default()
                 });
             }
             let more = data["more"] == true;
             mark_loaded(&v, k);
-            let n = rows.len() as i32;
-            let model = ModelRc::new(VecModel::from(rows));
+            let n = current.row_count().saturating_add(rows.len()).min(i32::MAX as usize) as i32;
             match k {
                 "stories" => {
-                    v.set_stories(model);
+                    append_page(current, rows, |m| v.set_stories(m));
                     v.set_more_stories(more)
                 }
                 "archive" => {
-                    v.set_archive(model);
+                    append_page(current, rows, |m| v.set_archive(m));
                     v.set_more_archive(more)
                 }
                 "photos" => {
-                    v.set_photos(model);
+                    append_page(current, rows, |m| v.set_photos(m));
                     v.set_more_photos(more)
                 }
                 _ => {
-                    v.set_gifts(model);
-                    pictures::gifts(&v);
+                    pictures::append_gifts(current.row_count(), &rows);
+                    append_page(current, rows, |m| v.set_gifts(m));
                     v.set_more_gifts(more);
+                    v.set_gift_page(v.get_gift_page().wrapping_add(1));
                     v.set_gift_count(if more {
                         data["total"].as_i64().unwrap_or_default() as i32
                     } else {
@@ -439,6 +647,23 @@ const SHELF_NAMES: [&str; 7] = [
     "Группы",
 ];
 
+// Unknown is not empty. Publish the initial stable order, then remove only
+// shelves confirmed empty by a successful filtered request.
+fn pending_shelves() -> Vec<Shelf> {
+    SHELF_NAMES
+        .iter()
+        .enumerate()
+        .map(|(i, label)| Shelf { kind: i as i32, label: (*label).into(), count: -1 })
+        .collect()
+}
+
+#[test]
+fn loading_categories_remain_visible_until_confirmed_empty() {
+    let shelves = pending_shelves();
+    assert_eq!(shelves.iter().map(|s| s.kind).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5, 6]);
+    assert!(shelves.iter().all(|s| s.count == -1 && !s.label.is_empty()));
+}
+
 /// Lists that have had their first answer. Until then the profile grid
 /// shows placeholder tiles instead of "Нет подарков".
 fn mark_loaded(v: &Vault, k: &str) {
@@ -450,37 +675,28 @@ fn mark_loaded(v: &Vault, k: &str) {
     }
 }
 
-pub(super) fn fade(img: Image, wide: bool, progress: f32) -> Image {
-    let Some(mut buf) = img.to_rgba8() else {
-        return img;
-    };
-    let (w, h) = (buf.width() as usize, buf.height() as usize);
-    let ease = |v: f32| {
-        let t = v.clamp(0., 1.);
-        t * t * (3. - 2. * t)
-    };
-    let t = progress.clamp(0., 1.);
-    let r = w.min(h) as f32 * 0.5 * (1. - t);
-    let alpha = buf.make_mut_bytes();
-    for y in 0..h {
-        let dy = (r - y.min(h - 1 - y) as f32 - 0.5).max(0.);
-        let bottom = 1. - t * (1. - ease((h - 1 - y) as f32 / (h as f32 * 0.23)));
-        for x in 0..w {
-            let edge = x.min(w - 1 - x) as f32;
-            let dx = (r - edge - 0.5).max(0.);
-            let corner = if dx > 0. && dy > 0. {
-                (r + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0., 1.)
-            } else {
-                1.
-            };
-            let side = if wide {
-                1. - t * (1. - ease(edge / (w as f32 * 0.16)))
-            } else {
-                1.
-            };
-            let i = (y * w + x) * 4 + 3;
-            alpha[i] = (alpha[i] as f32 * corner * side * bottom).round() as u8;
-        }
-    }
-    Image::from_rgba8(buf)
+#[test]
+fn gift_sort_is_stable_across_pages_and_thumbnail_changes() {
+    pictures::reset_gifts();
+    let row = |date| Tile { key: "gift:k".into(), date, ..Default::default() };
+    pictures::append_gifts(0, &[row(30), row(10)]);
+    pictures::append_gifts(2, &[row(20), row(10)]);
+    assert_eq!(pictures::gift_order(), [1, 3, 2, 0]);
+    pictures::retarget_gift_art("gift:k", "51");
+    assert_eq!(pictures::gift_order(), [1, 3, 2, 0]);
+    pictures::reset_gifts();
+    assert!(pictures::gift_order().is_empty());
+}
+
+#[test]
+fn gift_thumbnail_index_appends_retargets_and_resets() {
+    pictures::reset_gifts();
+    let row = |s: &str| Tile { key: s.into(), ..Default::default() };
+    pictures::append_gifts(0, &[row("gift:cat"),row("43")]);
+    pictures::append_gifts(2, &[row("gift:cat")]);
+    assert_eq!(pictures::retarget_gift_art("gift:cat","43"), [0,2]);
+    assert!(pictures::gift_tiles("gift:cat").is_empty());
+    assert_eq!(pictures::gift_tiles("43"), [1,0,2]);
+    pictures::reset_gifts();
+    assert!(pictures::gift_tiles("43").is_empty());
 }

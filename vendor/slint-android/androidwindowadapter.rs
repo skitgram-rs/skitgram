@@ -30,7 +30,7 @@ struct LongPressDetection {
 }
 
 pub struct AndroidWindowAdapter {
-    app: AndroidApp,
+    pub(super) app: AndroidApp,
     pub(crate) window: Window,
     pub(crate) renderer: i_slint_renderer_skia::SkiaRenderer,
     requested_graphics_api: RefCell<Option<i_slint_core::graphics::RequestedGraphicsAPI>>,
@@ -46,6 +46,9 @@ pub struct AndroidWindowAdapter {
     /// They are shown when taping, but hidden whenever keys are pressed
     pub(crate) show_cursor_handles: Cell<bool>,
 
+    pub(crate) last_drag: Cell<Option<std::time::Instant>>,
+    pub(crate) fixture_motion: Cell<bool>,
+    back_down_time: Cell<Option<i64>>,
     long_press: RefCell<Option<LongPressDetection>>,
     last_pressed_state: Cell<ButtonState>,
 }
@@ -204,9 +207,18 @@ impl AndroidWindowAdapter {
             fullscreen: Cell::new(false),
             offset: Default::default(),
             show_cursor_handles: Cell::new(false),
+            last_drag: Cell::new(None),
+            fixture_motion: Cell::new(false),
+            back_down_time: Cell::new(None),
             long_press: RefCell::default(),
             last_pressed_state: Cell::new(ButtonState(0)),
         })
+    }
+
+    pub(crate) fn set_motion_rate(&self, rate: f32) {
+        if let Some(window) = self.app.native_window() {
+            set_frame_rate(window.ptr().as_ptr().cast(), rate);
+        }
     }
 
     pub fn process_event(&self, event: &PollEvent<'_>) -> Result<ControlFlow<()>, PlatformError> {
@@ -222,7 +234,6 @@ impl AndroidWindowAdapter {
             PollEvent::Main(MainEvent::InputAvailable) => self.process_inputs()?,
             PollEvent::Main(MainEvent::InitWindow { .. }) => {
                 if let Some(w) = self.app.native_window() {
-                    request_fast_frames(w.ptr().as_ptr().cast());
                     let size = PhysicalSize { width: w.width() as u32, height: w.height() as u32 };
 
                     let scale_factor =
@@ -259,8 +270,10 @@ impl AndroidWindowAdapter {
                 self.window.try_dispatch_event(WindowEvent::WindowActiveChanged(true))?;
             }
             PollEvent::Main(MainEvent::LostFocus) => {
-                self.window.try_dispatch_event(WindowEvent::WindowActiveChanged(true))?;
+                self.back_down_time.set(None);
+                self.window.try_dispatch_event(WindowEvent::WindowActiveChanged(false))?;
             }
+            PollEvent::Main(MainEvent::Pause) => self.back_down_time.set(None),
             PollEvent::Main(MainEvent::ConfigChanged { .. }) => {
                 let scale_factor =
                     self.app.config().density().map(|dpi| dpi as f32 / 160.0).unwrap_or(1.0);
@@ -319,17 +332,29 @@ impl AndroidWindowAdapter {
         loop {
             let mut result = Ok(());
             let read_input = iter.next(|event| match event {
-                InputEvent::KeyEvent(key_event) => match map_key_event(key_event) {
-                    Some(ev) => {
-                        if self.try_dispatch_key_event(ev)
-                            == i_slint_core::input::KeyEventResult::EventAccepted
-                        {
-                            InputStatus::Handled
-                        } else {
-                            InputStatus::Unhandled
+                InputEvent::KeyEvent(key_event) => {
+                    // Android may pre-dispatch Back to the IME. If NativeActivity
+                    // sees only the up, or it belongs to a different press,
+                    // consume it instead of letting the Activity finish.
+                    #[cfg(feature = "aa-06")]
+                    if key_event.key_code() == Keycode::Back {
+                        match key_event.action() {
+                            KeyAction::Down if key_event.repeat_count() == 0 => {
+                                self.back_down_time.set(Some(key_event.down_time()));
+                            }
+                            KeyAction::Up => {
+                                if self.back_down_time.take() != Some(key_event.down_time()) {
+                                    return InputStatus::Handled;
+                                }
+                            }
+                            _ => (),
                         }
                     }
-                    None => InputStatus::Unhandled,
+                    match map_key_event(key_event) {
+                        Some(ev) if self.try_dispatch_key_event(ev.clone())
+                            == i_slint_core::input::KeyEventResult::EventAccepted => InputStatus::Handled,
+                        _ => InputStatus::Unhandled,
+                    }
                 },
                 InputEvent::MotionEvent(motion_event) => match motion_event.action() {
                     MotionAction::ButtonPress => {
@@ -401,6 +426,24 @@ impl AndroidWindowAdapter {
                         InputStatus::Handled
                     }
                     MotionAction::Move => {
+                        self.last_drag.set(Some(std::time::Instant::now()));
+                        // Observe historical points for velocity, not layout. Slint
+                        // still gets one pointer move for the current batch.
+                        #[cfg(feature = "aa-06")]
+                        if let Some(pointer) = motion_event.pointers().next() {
+                            let offset = self.offset.get();
+                            let scale = self.window.scale_factor();
+                            let history = pointer.history();
+                            let older = history.len().saturating_sub(12);
+                            for h in history.skip(older) {
+                                crate::sample_touch(
+                                    crate::TouchSample::History,
+                                    h.event_time(),
+                                    (h.x() - offset.x as f32) / scale,
+                                    (h.y() - offset.y as f32) / scale,
+                                );
+                            }
+                        }
                         let position = position_for_event(motion_event, self.offset.get())
                             .to_logical(self.window.scale_factor());
                         crate::sample_touch(crate::TouchSample::Move, motion_event.event_time(), position.x, position.y);
@@ -988,23 +1031,29 @@ impl raw_window_handle::HasDisplayHandle for DummyDisplayHandle {
     }
 }
 
-/// Tell the compositor this surface animates at up to 120 frames per second.
-/// Android 11+ then keeps a 90/120 Hz panel at its high rate for the app.
-/// Looked up at run time: the call is missing before API 30 (minSdk is 26).
+/// Hint a supported rate during UI motion; zero lets Android choose in idle.
+/// Resolve API 30/31 symbols at runtime; older Android uses its normal VSYNC.
 #[cfg(target_pointer_width = "64")]
-fn request_fast_frames(window: *mut std::ffi::c_void) {
+fn set_frame_rate(window: *mut std::ffi::c_void, rate: f32) {
     use std::ffi::{c_char, c_void};
-    type SetFrameRate = unsafe extern "C" fn(*mut c_void, f32, i8) -> i32;
+    type WithStrategy = unsafe extern "C" fn(*mut c_void, f32, i8, i8) -> i32;
+    type Basic = unsafe extern "C" fn(*mut c_void, f32, i8) -> i32;
     unsafe extern "C" {
         fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
     }
-    // RTLD_DEFAULT is a null handle on 64-bit Android.
-    let f = unsafe { dlsym(std::ptr::null_mut(), c"ANativeWindow_setFrameRate".as_ptr()) };
+    // RTLD_DEFAULT is null on 64-bit Android. The content is interactive,
+    // not fixed-source video. On API 31+ ask for seamless switching only.
+    let f = unsafe { dlsym(std::ptr::null_mut(), c"ANativeWindow_setFrameRateWithChangeStrategy".as_ptr()) };
     if !f.is_null() {
-        let f: SetFrameRate = unsafe { std::mem::transmute(f) };
-        // 0 = ANATIVEWINDOW_FRAME_RATE_COMPATIBILITY_DEFAULT.
-        unsafe { f(window, 120.0, 0) };
+        let f: WithStrategy = unsafe { std::mem::transmute(f) };
+        let _ = unsafe { f(window, rate, 0, 0) };
+    } else {
+        let f = unsafe { dlsym(std::ptr::null_mut(), c"ANativeWindow_setFrameRate".as_ptr()) };
+        if !f.is_null() {
+            let f: Basic = unsafe { std::mem::transmute(f) };
+            let _ = unsafe { f(window, rate, 0) };
+        }
     }
 }
 #[cfg(not(target_pointer_width = "64"))]
-fn request_fast_frames(_: *mut std::ffi::c_void) {}
+fn set_frame_rate(_: *mut std::ffi::c_void, _: f32) {}

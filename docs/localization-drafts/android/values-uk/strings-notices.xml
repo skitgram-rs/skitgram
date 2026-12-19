@@ -1,0 +1,22 @@
+<resources>
+    <string name="notice_channel_messages">Повідомлення</string>
+    <string name="notice_channel_quiet">Беззвучні повідомлення</string>
+    <string name="notice_new_message">Нове повідомлення</string>
+    <string name="notice_reply">Відповісти</string>
+    <string name="notice_read">Позначити як прочитане</string>
+    <string name="notice_working">Виконуємо…</string>
+    <string name="notice_check_action">Перевірте результат дії в SkitGram.</string>
+    <string name="notice_action_failed">Не вдалося виконати дію. Відкрийте SkitGram.</string>
+    <string name="notice_photo">Фото</string>
+    <string name="notice_video">Відео</string>
+    <string name="notice_voice">Голосове повідомлення</string>
+    <string name="notice_video_note">Кругле відео</string>
+    <string name="notice_sticker">Стікер</string>
+    <string name="notice_gif">GIF</string>
+    <string name="notice_file">Файл</string>
+    <string name="notice_audio">Аудіо</string>
+    <string name="notice_poll">Опитування</string>
+    <string name="notice_location">Геопозиція</string>
+    <string name="notice_contact">Контакт</string>
+    <string name="notice_attachment">Вкладення</string>
+</resources>

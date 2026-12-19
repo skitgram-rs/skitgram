@@ -13,7 +13,7 @@ Bit 4 of the green marker channel opts a backdrop into continuous corners. A tra
 
 The contour uses the radius and capsule parameters from rust-glass. It extends the shoulder on elongated controls and blends to the panel shape when a field grows vertically. The two cubic segments per quadrant approximate the shader's superellipse. Bit 3 selects a reduced backdrop on mobile. It stays set across scrolling, keyboard animation, page transitions and idle frames. Plain frost and regular liquid glass reuse a screen-aligned strip per frame when possible. The sampling grid is fixed and only the backdrop is downsampled. The renderer keeps up to 48 local paths per render thread, independent of screen position and message contents.
 
-A shared strip uses a 4×4 box filter, or an 8×8 box filter for a blur sigma of at least 48 physical pixels. Each pass covers every source pixel. Both the Gaussian and the sampling coordinates use the same divisor, preserving the requested blur in screen space. The bevel and the foreground still use physical coordinates. Matte panels skip these passes entirely.
+A shared strip uses a 4×4 box filter, or an 8×8 box filter for a blur sigma of at least 24 physical pixels. Each pass covers every source pixel. Both the Gaussian and the sampling coordinates use the same divisor, preserving the requested blur in screen space. The bevel and the foreground still use physical coordinates. Matte panels skip these passes entirely.
 
 ## Interaction ports
 
