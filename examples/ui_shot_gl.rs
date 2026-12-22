@@ -83,7 +83,9 @@ fn main() {
     if std::env::var_os("SHOT_SETTINGS").is_some() {
         g.set_selected(0);
         g.set_tab(2);
-        g.set_section(0);
+        // SHOT_SECTION=<n> opens another settings section.
+        let section: i32 = std::env::var("SHOT_SECTION").ok().and_then(|s| s.parse().ok()).unwrap_or(0);
+        g.set_section(section);
         g.set_section_name("Оформление".into());
     }
     let peer = std::env::var_os("SHOT_PEER").is_some();
@@ -198,6 +200,15 @@ fn main() {
         // SHOT_ARRIVE=1: an own message arrives at step 60, as after Send.
         if n == 60 && std::env::var_os("SHOT_ARRIVE").is_some() {
             feed.borrow_mut().arrive(&ui, "Новое сообщение после отправки");
+        }
+        // SHOT_BACK=gesture|button at step 60: Android Back (the gesture's
+        // commit path) or the on-screen Back button's callback.
+        if n == 60 {
+            match std::env::var("SHOT_BACK").as_deref() {
+                Ok("gesture") => { ui.invoke_commit_back(ui.get_app_back_layer()); }
+                Ok("button") => ui.global::<Telegram>().invoke_back(),
+                _ => {}
+            }
         }
         if n == 60 {
             if let Some(tab) = switch {

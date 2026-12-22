@@ -657,13 +657,17 @@ public class SlintAndroidJavaHelper {
     private static final class PredictiveBackApi34 {
         static android.window.OnBackInvokedCallback create(SlintAndroidJavaHelper helper) {
             return new android.window.OnBackAnimationCallback() {
+                // Prime frame pacing for every layer, not only a chat. A
+                // system swipe sends no touch, so without this the first frames
+                // of the page's Back slide arrive late and the page jumps;
+                // the on-screen Back button is primed by its own touch.
                 @Override public void onBackStarted(android.window.BackEvent event) {
                     helper.gestureBackLayer = helper.snapshotBackLayer();
-                    if (helper.gestureBackLayer == 3) androidBack(-1);
+                    if (helper.gestureBackLayer != 0) androidBack(-1);
                 }
 
                 @Override public void onBackCancelled() {
-                    if (helper.gestureBackLayer == 3) androidBack(0);
+                    if (helper.gestureBackLayer > 0) androidBack(0);
                     helper.gestureBackLayer = -1;
                     helper.updateBackRegistration();
                 }
