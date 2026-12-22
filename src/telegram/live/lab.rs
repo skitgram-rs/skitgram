@@ -42,7 +42,22 @@ impl Feed {
                 item.asset = (1, i as i64, 0);
                 item.thumbnail = i as i64;
             }
+            // LAB_ALBUM=1: the last three messages form a captioned photo album.
+            if kind != "photo" && i + 2 >= count && std::env::var_os("LAB_ALBUM").is_some() {
+                item.media_ratio = 10000;
+                item.asset = (1, i as i64, 0);
+                item.thumbnail = i as i64;
+                item.media_album_id = 77;
+                item.text = String::new();
+                item.caption = if i + 2 == count { "Подпись к альбому".into() } else { String::new() };
+            }
             inbox.messages.push(item);
+        }
+        // An album shares one sender; make the three album items the same author.
+        if kind != "photo" && std::env::var_os("LAB_ALBUM").is_some() && count >= 3 {
+            let n = inbox.messages.len();
+            let (sender, outgoing) = (inbox.messages[n - 1].sender_id.clone(), inbox.messages[n - 1].outgoing);
+            for m in &mut inbox.messages[n - 3..] { m.sender_id = sender.clone(); m.outgoing = outgoing; }
         }
         Self { inbox, handle }
     }
