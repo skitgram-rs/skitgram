@@ -503,12 +503,14 @@ impl SkiaItemRenderer<'_> {
         // down by `down` and scale it back up, which cuts the work about down².
         // On mobile evaluate the displacement field on the small image
         // too. Keep sampling the current canvas (no stale or retained frames).
-        let down = if compact {
-            if preset == 2 || scale < 2.5 { 2. } else if sigma >= 24. { 4. } else { 3. }
+        // The small pressed lens has to preserve the track and text below it.
+        // Leave the large, continuously sampled panels at reduced resolution.
+        let down = if preset == 2 { 1. } else if compact {
+            if scale < 2.5 { 2. } else if sigma >= 24. { 4. } else { 3. }
         } else if sigma >= 48. { 8. } else if sigma >= 16. { 4. } else if sigma >= 8. { 2. } else { 1. };
         // Keep the same reduced buffer size even after tuning Android's
         // physical blur. Shared snapshots and this fallback agree on sigma.
-        let sigma = glass_frame::screen_sigma(sigma, cfg!(target_os = "android"));
+        let sigma = if preset == 2 { (scale * 0.16).max(0.28) } else { glass_frame::screen_sigma(sigma, cfg!(target_os = "android")) };
         let divisor = if compact { down } else { 1. };
         let linear = skia_safe::SamplingOptions::new(
             skia_safe::FilterMode::Linear,
@@ -559,6 +561,7 @@ impl SkiaItemRenderer<'_> {
                     "profile",
                     &[m.depth.max(0.5) / divisor, m.outer_depth.max(0.5) / divisor, m.outer_refraction / depth],
                 ).ok()?;
+                builder.set_uniform_float("magnify", &[if preset == 2 { 0.105 * divisor / depth.max(0.5) } else { 0. }]).ok()?;
                 let shader = builder.make_shader(&skia_safe::Matrix::default())?;
                 skia_safe::image_filters::shader(shader, None::<skia_safe::image_filters::CropRect>)
             });

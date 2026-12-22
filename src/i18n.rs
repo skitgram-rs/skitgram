@@ -19,8 +19,11 @@ pub(crate) enum Language {
     Polish,
 }
 
-// Do not advertise a language until the corresponding translation passes QA.
-pub(crate) const RELEASE_LANGUAGES: &[Language] = &[Language::Russian];
+// Source strings provide fallback for entries missing from a catalog.
+pub(crate) const RELEASE_LANGUAGES: &[Language] = &[
+    Language::Russian, Language::English, Language::Ukrainian, Language::Belarusian,
+    Language::German, Language::Spanish, Language::French, Language::Polish,
+];
 
 /// Last language successfully applied by the app UI, independent of the stored preference.
 struct EffectiveLanguage(AtomicU8);
@@ -208,7 +211,7 @@ mod tests {
         assert_eq!(LanguagePreference::System.resolve_with(host_tags, FIXTURE), German);
         assert_eq!(
             LanguagePreference::System.resolve_with(host_tags, RELEASE_LANGUAGES),
-            Russian,
+            German,
         );
 
         let explicit = LanguagePreference::Explicit(English);
@@ -218,7 +221,7 @@ mod tests {
         assert_eq!(explicit.resolve_with(unexpected_host_read, FIXTURE), English);
         assert_eq!(
             explicit.resolve_with(unexpected_host_read, RELEASE_LANGUAGES),
-            Russian,
+            English,
         );
         assert_eq!(LanguagePreference::System.stored(), "system");
         assert_eq!(explicit.stored(), "en");
@@ -226,7 +229,7 @@ mod tests {
 
     #[test]
     fn old_or_invalid_preferences_remain_russian() {
-        for v in ["", "broken", "de", "ru_RU", "xxx"] {
+        for v in ["", "broken", "xx", "ru_RU", "xxx"] {
             let mode = LanguagePreference::parse(v, RELEASE_LANGUAGES).unwrap_or_default();
             assert_eq!(mode.stored(), "ru", "{v}");
             assert_eq!(mode.resolve(["en-US"], FIXTURE), Russian);
@@ -241,7 +244,7 @@ mod tests {
         assert_eq!(system.resolve(["be-Cyrl-BY"], FIXTURE), Belarusian);
         assert_eq!(system.resolve(["DE_de.UTF-8"], FIXTURE), German);
         assert_eq!(system.resolve(["es-419"], FIXTURE), Spanish);
-        assert_eq!(system.resolve(["es-MX"], RELEASE_LANGUAGES), Russian);
+        assert_eq!(system.resolve(["es-MX"], RELEASE_LANGUAGES), Spanish);
         assert_eq!(system.resolve(std::iter::empty::<&str>(), FIXTURE), Russian);
     }
 
@@ -250,8 +253,8 @@ mod tests {
         let explicit = LanguagePreference::parse("en", FIXTURE).unwrap();
         assert_eq!(explicit.stored(), "en");
         assert_eq!(explicit.resolve(["ru"], FIXTURE), English);
-        assert_eq!(explicit.resolve(["ru"], RELEASE_LANGUAGES), Russian);
-        assert!(LanguagePreference::parse("en", RELEASE_LANGUAGES).is_none());
+        assert_eq!(explicit.resolve(["ru"], RELEASE_LANGUAGES), English);
+        assert!(LanguagePreference::parse("en", RELEASE_LANGUAGES).is_some());
         assert_eq!(LanguagePreference::parse("RU", FIXTURE).unwrap().stored(), "ru");
     }
 }

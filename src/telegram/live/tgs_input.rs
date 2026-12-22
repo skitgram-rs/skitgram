@@ -9,8 +9,10 @@ pub const MAX_PACKED: usize = 64 * 1024;
 const MAX_JSON: usize = 2 * 1024 * 1024;
 pub const MAX_SIDE: usize = 512;
 pub const MAX_FRAMES: usize = 360;
-const MAX_NODES: usize = 24_000;
-const MAX_DRAW_NODES: usize = 36_000;
+// A vertex and its two tangents already cost nine JSON values per keyframe.
+// Bound serialized keyframes separately from expanded layer count and depth.
+const MAX_NODES: usize = 120_000;
+const MAX_DRAW_NODES: usize = 156_000;
 const MAX_LAYERS: usize = 192;
 const MAX_ASSETS: usize = 64;
 const MAX_CHAIN: usize = 16;
@@ -357,6 +359,17 @@ mod tests {
             bad[k] = json!(n);
             assert!(matches!(validate(&bad), Err(Reject::Metadata)));
         }
+    }
+    #[test]
+    fn dense_keyframes_fit_but_reused_geometry_is_bounded() {
+        let mut v = vector();
+        let vertices = vec![[1, 2]; 96];
+        let keys = (0..60).map(|t| json!({"t":t,"s":[{"v":vertices,"i":vertices,"o":vertices}]}))
+            .collect::<Vec<_>>();
+        v["assets"][0]["layers"][0]["shapes"] = json!([{"ty":"sh","ks":{"a":1,"k":keys}}]);
+        assert!(decode(&gzip(v.to_string().as_bytes())).is_ok());
+        v["layers"] = json!((1..=4).map(|i|json!({"ty":0,"ind":i,"refId":"a"})).collect::<Vec<_>>());
+        assert!(matches!(validate(&v), Err(Reject::Budget)));
     }
     #[test]
     fn assets_cycles_repeaters_and_expansion_rejected() {

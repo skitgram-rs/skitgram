@@ -1,4 +1,4 @@
-import { Recorder } from "conversation.slint";
+import { Recorder, SeekArea } from "conversation.slint";
 import { GlassMenu } from "glass-menu.slint";
 import { GlassSurface, BackButton, Metrics, Preferences } from "theme.slint";
 import { ChatScroll } from "chats.slint";
@@ -143,14 +143,13 @@ export component Viewer inherits Rectangle {
     if root.movie: Rectangle {
         width:min(parent.width - 32px,620px);height:46px;y:footer.y - 54px;
         Round {x:root.animation ? (parent.width - self.width)/2 : 0px;label:Recorder.playing=="" || Recorder.note-paused ? "▶" : "Ⅱ";tap=>{Recorder.viewer(7);}}
-        if !root.animation: TouchArea {
+        if !root.animation: SeekArea {
             x:60px;width:parent.width - 68px;height:46px;
             Rectangle {height:4px;background:#ffffff50;border-radius:2px;
-                Rectangle {x:0px;width:parent.width*Recorder.fraction;background:white;}
-                Rectangle {x:parent.width*Recorder.fraction - 6px;width:12px;height:12px;border-radius:6px;background:white;}
+                Rectangle {x:0px;width:parent.width*Recorder.progress;background:white;}
+                Rectangle {x:parent.width*Recorder.progress - 6px;width:12px;height:12px;border-radius:6px;background:white;}
             }
-            clicked=>{Recorder.seek(clamp(self.mouse-x/self.width,0,1));}
-            moved=>{if self.pressed {Recorder.seek(clamp(self.mouse-x/self.width,0,1));}}
+
         }
     }
     if Recorder.load-failed: GlassSurface {

@@ -168,6 +168,13 @@ impl JavaHelper {
         })
     }
 
+    pub fn hide_input_handles(&self) -> Result<(), jni::errors::Error> {
+        self.with_jni_env(|env, helper| {
+            env.call_method(helper, "hide_input_handles", "()V", &[])?;
+            Ok(())
+        })
+    }
+
     pub fn set_imm_data(
         &self,
         data: &i_slint_core::window::InputMethodProperties,
@@ -306,6 +313,13 @@ impl JavaHelper {
     pub fn set_app_back_layer(&self, layer: jint) -> Result<(), jni::errors::Error> {
         self.with_jni_env(|env, helper| {
             env.call_method(helper, "setAppBackLayer", "(I)V", &[JValue::Int(layer)])?;
+            Ok(())
+        })
+    }
+
+    pub fn prefer_motion_rate(&self, rate: f32) -> Result<(), jni::errors::Error> {
+        self.with_jni_env(|env, helper| {
+            env.call_method(helper, "preferMotionRate", "(F)V", &[JValue::Float(rate)])?;
             Ok(())
         })
     }
@@ -567,6 +581,13 @@ extern "system" fn android_back(_env: JNIEnv, _class: JClass, layer: jint) {
     // The JNI callback is on the Activity UI thread; Slint is on the
     // NativeActivity application's looper.
     let _ = i_slint_core::api::invoke_from_event_loop(move || {
+        // A system edge gesture never generates a touch in our window.
+        // Prime frame pacing when predictive Back begins, as for a button press.
+        if let Some(window) = crate::CURRENT_WINDOW.with_borrow(|slot| slot.upgrade()) {
+            let now = std::time::Instant::now();
+            window.back_started.set((layer < 0).then_some(now));
+            window.last_drag.set(Some(now));
+        }
         BACK_OBSERVER.with(|slot| {
             if let Some(callback) = slot.borrow().as_ref() {
                 callback(layer);

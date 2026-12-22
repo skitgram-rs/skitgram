@@ -33,6 +33,7 @@ component MenuItem inherits Rectangle {
 
 export component SettingsMenu inherits VerticalLayout {
     in property <int> section: -1;
+    in property <bool> live-toolbar;
     in property <bool> show-profile: true;
     callback select(int);
     callback saved;
@@ -52,12 +53,13 @@ export component SettingsMenu inherits VerticalLayout {
         }
     }
     GroupCard {
-        height: 6 * Metrics.menu-row;
+        height: (root.live-toolbar ? 7 : 6) * Metrics.menu-row;
         VerticalLayout {
             MenuItem { title: NavStrings.sections[2]; selected: root.section == 2; icon: @image-url("icons/bell.svg"); tint: #ff453a; tapped => { root.settings(2, self.title); } }
             MenuItem { title: NavStrings.sections[3]; selected: root.section == 3; icon: @image-url("icons/lock.svg"); tint: #8e8e93; divider: true; tapped => { root.settings(3, self.title); } }
             MenuItem { title: NavStrings.sections[4]; selected: root.section == 4; icon: @image-url("icons/data.svg"); tint: #32b65e; divider: true; tapped => { root.settings(4, self.title); } }
             MenuItem { title: NavStrings.sections[0]; selected: root.section == 0; icon: @image-url("icons/theme.svg"); tint: #0a84ff; divider: true; tapped => { root.settings(0, self.title); } }
+            if root.live-toolbar: MenuItem { title: @tr("nav.tab.title" => "Tab Bar"); selected: root.section == 8; icon: @image-url("icons/chats.svg"); tint: #5856d6; divider: true; tapped => { root.settings(8,self.title); } }
             MenuItem { title: NavStrings.sections[6]; selected: root.section == 6; icon: @image-url("icons/language.svg"); tint: #af52de; divider: true; tapped => { root.settings(6, self.title); } }
             MenuItem { title: NavStrings.sections[7]; selected: root.section == 7; icon: @image-url("icons/star.svg"); tint: #8864ef; divider: true; tapped => { root.settings(7, self.title); } }
         }

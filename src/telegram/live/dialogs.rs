@@ -29,6 +29,7 @@ pub(super) struct Sent {
 
 impl Inbox {
     pub(super) fn dialog_patch(&mut self) -> Option<Patch> {
+        let list = self.list_id;
         let sent = &mut self.dialogs;
         // A date rollover changes labels even if the underlying times did not.
         let context = (
@@ -52,6 +53,7 @@ impl Inbox {
             order.push(h);
             unread += u64::from(chat.unread_count);
             let m = self.meta.entry(id).or_default();
+            m.pinned = self.pinned_in.get(&id).is_some_and(|pins| pins.contains(&list));
             m.online = m.peer != 0
                 && m.peer != 777000
                 && m.peer != self.own_user

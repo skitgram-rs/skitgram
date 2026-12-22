@@ -1,6 +1,8 @@
 import "fonts/InterRegular.ttf";
 import "fonts/InterSemiBold.ttf";
 import "fonts/InterBold.ttf";
+import { Dock, PinnedRow } from "dock.slint";
+export { Dock, PinnedRow }
 import { Viewer } from "viewer.slint";
 import { Telegram, TelegramPage, AlertState, SettingsNoticeKind, ChatLoadNoticeKind } from "telegram.slint";
 import { MediaNoticeKind } from "media-notice-copy.slint";
@@ -38,8 +40,8 @@ export { ChatAction, ListItem, PreviewLayout, PreviewLines, Emoji, TitlePart }
 
 import { StickerPanel, StickerItem, StickerPack, StickerSection, StickerChip, StickerBand, EmojiEdit, EmojiChoice, PickerStatusKind, StickerTitleKind } from "sticker-panel.slint";
 export { StickerPanel, StickerItem, StickerPack, StickerSection, StickerChip, StickerBand, EmojiEdit, EmojiChoice, PickerStatusKind, StickerTitleKind }
-import { Conversation, ReactionCount, MessageItem, EditorKeys, Recorder, Pick, HistoryProbe, Timeline, ReadArea } from "conversation.slint";
-export { ReactionCount, MessageItem, EditorKeys, Recorder, Metrics, HistoryProbe, Timeline, ReadArea }
+import { Conversation, PlaybackTrack, ReactionCount, MessageItem, EditorKeys, Recorder, Pick, HistoryProbe, Timeline, ReadArea } from "conversation.slint";
+export { PlaybackTrack, ReactionCount, MessageItem, EditorKeys, Recorder, Metrics, HistoryProbe, Timeline, ReadArea }
 import { ViewerCreditData, ViewerCreditAuthorKind } from "viewer-credit-copy.slint";
 export { ViewerCreditData, ViewerCreditAuthorKind }
 import { ViewerAlbumKind, ViewerAlbumRow, ViewerAlbumData } from "viewer-album-copy.slint";
@@ -103,6 +105,7 @@ component GlassPill inherits Rectangle {
 }
 
 export component MainWindow inherits Window {
+    icon: @image-url("icons/skitgram.svg");
     title: "SkitGram";
     in-out property <length> caption-inset;
     in-out property <bool> caption-zoom;
@@ -209,6 +212,7 @@ export component MainWindow inherits Window {
     // Android usually consumes Back itself and reports only the final IME inset.
     property <bool> keyboard-visible: Metrics.mobile && root.virtual-keyboard-size.height > 0px;
     property <bool> ime-was-visible;
+    property <int> ime-close-gesture;
     changed keyboard-visible => {
         if root.keyboard-visible {
             root.ime-was-visible = true;
@@ -218,11 +222,16 @@ export component MainWindow inherits Window {
             // Native Back may dismiss IME without delivering an app key.
             // Focus must leave picker Search now, not on the next Back.
             if StickerPanel.tab >= 0 && StickerPanel.search-focused { root.dismiss-input(); }
-            else { ime-close.start(); }
+            else {
+                root.ime-close-gesture = Metrics.gesture;
+                ime-close.start();
+            }
         }
     }
     ime-close := Timer {interval:130ms;running:false;triggered=>{
         self.stop();
+        // An intervening touch can already be focusing a different field.
+        if Metrics.gesture != root.ime-close-gesture || Metrics.touching { return; }
         if !root.keyboard-visible && Telegram.opened { root.dismiss-input(); }
         else if !root.keyboard-visible && root.active-tab == 0 && root.popup-kind == 0
             && (!root.compact || root.detail-open) {
@@ -231,18 +240,32 @@ export component MainWindow inherits Window {
     }}
     property <bool> can-pop: Telegram.available ? (Telegram.ready && (Telegram.tab != 0 || Telegram.can-return || Telegram.selected != 0 || Telegram.expanded || Telegram.archive || Telegram.chat-edit || Telegram.picker || Telegram.folder-title != ""
         || Telegram.peer-open || Telegram.call-sheet || Telegram.call-info || Telegram.call-confirm || Telegram.adding || Telegram.confirm-logout || Telegram.confirm-photo || Telegram.confirm-key
-        || Recorder.showing || Recorder.busy || Pick.menu >= 0 || Pick.panel != 0 || Pick.count > 0 || StickerPanel.tab >= 0)) : root.popup-kind != 0 || root.editing-profile || root.chat-editing
+        || Recorder.queue-open || Recorder.showing || Recorder.busy || Pick.menu >= 0 || Pick.panel != 0 || Pick.count > 0 || StickerPanel.tab >= 0)) : root.popup-kind != 0 || root.editing-profile || root.chat-editing
         || root.detail-open || root.active-tab != 0 || root.chat-list-expanded || root.archive-peek || root.archive-open;
     forward-focus: frame;
     // Android owns the IME layer. This property registers a predictive Back
     // callback only while there is something the app can pop.
     out property <int> app-back-layer: StickerPanel.tab >= 0
-        ? (StickerPanel.search-focused ? 1 : 2) : root.can-pop ? 3 : 0;
+        ? (StickerPanel.search-focused ? 1 : 2) : !root.can-pop ? 0
+        : Recorder.queue-open ? 25
+        : Recorder.showing ? (Recorder.menu ? 5 : Recorder.album ? 6 : 7)
+        : Pick.menu >= 0 ? 8 : Telegram.confirm-key || Telegram.confirm-photo || Telegram.confirm-logout ? 9
+        : Telegram.adding || Telegram.call-info || Telegram.call-confirm || Telegram.call-sheet ? 10
+        : Vault.panel != 0 ? 11 : Vault.large ? 12 : Recorder.busy ? 13
+        : Pick.panel != 0 ? 14 : Pick.count > 0 ? 15 : Telegram.peer-open ? 16
+        : Telegram.call-edit || Telegram.picker || Telegram.editing ? 17
+        : Telegram.section >= 0 ? 18 : Telegram.tab != 0 ? 19
+        : Telegram.selected != 0 ? (Pick.edit-key != "" || Pick.reply != "" ? 20 : 3)
+        : Telegram.chat-edit ? 21 : Telegram.expanded ? 22 : Telegram.archive ? 23 : 24;
     callback publish-back-layer(int);
     changed app-back-layer => { root.publish-back-layer(root.app-back-layer); }
 
     // Unfocus the TextInput while it still exists so Android can dismiss the IME.
     public function dismiss-input() {
+        // Explicit Back already clears focus here. Its later zero inset must
+        // not schedule another blur over the user's next tap.
+        ime-close.stop();
+        root.ime-was-visible = false;
         frame.focus();
         Preferences.switch-dragging = false;
         if Metrics.mobile && root.keyboard-visible { Metrics.hide-ime(); }
@@ -265,22 +288,10 @@ export component MainWindow inherits Window {
         }
         // An overlay presented mid-gesture may not turn a previous press
         // into an action against a different layer.
-        if layer != 3 || !root.can-pop || StickerPanel.tab >= 0 { return false; }
-        // A settled live compact chat already dismisses via the same
-        // synchronous Telegram.back callback as its onscreen Back button.
-        let chat-owns-dismiss = Metrics.mobile && root.compact
-            && Telegram.available && Telegram.opened && Telegram.ready
-            && Telegram.tab == 0 && Telegram.selected != 0 && !Telegram.can-return
-            && !Telegram.peer-open && !Telegram.editing && !Telegram.saving && Telegram.section < 0
-            && !Telegram.picker && !Telegram.call-edit && !Telegram.call-sheet && !Telegram.call-info
-            && !Telegram.call-confirm && !Telegram.adding && !Telegram.confirm-key
-            && !Telegram.confirm-photo && !Telegram.confirm-logout
-            && !Telegram.chat-edit && !Telegram.expanded && !Telegram.archive && Telegram.folder-title == ""
-            && !Recorder.showing && !Recorder.busy && Pick.menu < 0 && Pick.panel == 0 && Pick.count == 0
-            && Pick.edit-key == "" && Pick.reply == "" && !StickerPanel.search-focused
-            && !Metrics.keyboard-moving && !ime-close.running
-            && root.popup-kind == 0 && !root.editing-profile && !root.chat-editing && !root.detail-open;
-        if !chat-owns-dismiss { root.dismiss-input(); }
+        if layer != root.app-back-layer { return true; }
+        // Live views dismiss focus exactly once in the button callback.
+        ime-close.stop();
+        if !Telegram.opened { root.dismiss-input(); }
         if Telegram.opened { Telegram.back(); }
         else if root.popup-kind != 0 { root.go-back(); }
         else if root.editing-profile { root.editing-profile = false; }

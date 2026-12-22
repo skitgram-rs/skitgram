@@ -107,8 +107,19 @@ fn render(run: &Run, path: &str, notify: &mut impl FnMut(Signal) -> bool) -> Out
     let Some((mut decoder,mut clock,w,h))=asset else {return Outcome::Unusable;};
     let mut argb = vec![0u32; w * h];
     let mut rgba = Pixels::new(w as u32,h as u32);
+    let last = clock.last();
+    let mut initial_alpha = 0;
+    let coverage = |pixels: &[u32]| pixels.iter().map(|p| p >> 24).sum::<u32>();
     if drive(run,&mut clock,notify,|index| {
         decoder.draw(index as usize,w,h,&mut argb);
+        // A clip may fade out even before its out point. Use the original
+        // resting pose as the poster when only a glint or nothing remains.
+        // Inspect only the boundaries and reuse the worker's pixel buffer.
+        if index == 0 {
+            initial_alpha = coverage(&argb);
+        } else if index == last && coverage(&argb) * 4 < initial_alpha {
+            decoder.draw(0,w,h,&mut argb);
+        }
         for (&p,b) in argb.iter().zip(rgba.make_mut_bytes().chunks_exact_mut(4)) {
             b.copy_from_slice(&[(p >> 16) as u8,(p >> 8) as u8,p as u8,(p >> 24) as u8]);
         }

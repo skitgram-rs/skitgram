@@ -1870,3 +1870,166 @@ msgstr "Анимация превью в панели"
 msgctxt "settings.data.picker.previews.help"
 msgid "Only in the sticker and GIF picker. Chat and media playback stay the same."
 msgstr "Только в панели стикеров и GIF. Воспроизведение в чатах и медиаплеере не меняется."
+
+#: ui/preferences.slint
+msgctxt "settings.data.autoplay.emoji.label"
+msgid "Animated emoji"
+msgstr "Анимированные эмодзи"
+
+#: ui/preferences.slint
+msgctxt "settings.data.autoplay.emoji.help"
+msgid "Play once after sending"
+msgstr "Проигрывать один раз после отправки"
+
+#: ui/preferences.slint
+msgctxt "settings.appearance.compact.label"
+msgid "Compact controls"
+msgstr "Компактный интерфейс"
+
+#: ui/preferences.slint
+msgctxt "settings.appearance.compact.help"
+msgid "Smaller buttons, toolbars and message field"
+msgstr "Уменьшить кнопки, панели и поле сообщения"
+
+#: ui/preferences.slint
+msgctxt "settings.appearance.chat.heading"
+msgid "CHAT MESSAGES"
+msgstr "СООБЩЕНИЯ"
+
+#: ui/preferences.slint
+msgctxt "settings.appearance.chat.grid"
+msgid "Photo and video mosaic"
+msgstr "Мозаика фото и видео"
+
+#: ui/preferences.slint
+msgctxt "settings.appearance.chat.help"
+msgid "Show albums in rows of two or three"
+msgstr "Показывать альбомы по два или три снимка в ряд"
+
+#: ui/preferences.slint
+msgctxt "settings.appearance.chat.emoji"
+msgid "Single emoji size"
+msgstr "Размер одиночного эмодзи"
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.profile"
+msgid "Profile"
+msgstr "Профиль"
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.archive"
+msgid "Archive"
+msgstr "Архив"
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.saved"
+msgid "Saved"
+msgstr "Избранное"
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.title"
+msgid "Tab Bar"
+msgstr "Панель вкладок"
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.up"
+msgid "Move up"
+msgstr "Выше"
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.down"
+msgid "Move down"
+msgstr "Ниже"
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.add"
+msgid "Show"
+msgstr "Показать"
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.hide"
+msgid "Hide"
+msgstr "Скрыть"
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.help"
+msgid "Use the arrows to reorder tabs. Chats and Settings always stay visible."
+msgstr "Меняйте порядок стрелками. «Чаты» и «Настройки» всегда остаются на панели."
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.hidden"
+msgid "HIDDEN TABS"
+msgstr "СКРЫТЫЕ ВКЛАДКИ"
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.reset"
+msgid "Restore default tabs"
+msgstr "Вернуть стандартные вкладки"
+
+msgctxt "directory.call.out"
+msgid "Outgoing"
+msgstr "Исходящий"
+
+msgctxt "directory.call.missed"
+msgid "Missed"
+msgstr "Пропущенный"
+
+msgctxt "directory.call.in"
+msgid "Incoming"
+msgstr "Входящий"
+
+msgctxt "profile.field.phone"
+msgid "mobile"
+msgstr "мобильный"
+
+msgctxt "profile.field.username"
+msgid "username"
+msgstr "имя пользователя"
+
+msgctxt "profile.field.birthday"
+msgid "birthday"
+msgstr "день рождения"
+
+msgctxt "profile.field.bio"
+msgid "bio"
+msgstr "о себе"
+
+msgctxt "dock.all"
+msgid "All"
+msgstr "Все"
+
+msgctxt "dock.circle"
+msgid "Video message"
+msgstr "Видеосообщение"
+
+msgctxt "dock.voice"
+msgid "Voice message"
+msgstr "Голосовое сообщение"
+
+msgctxt "dock.pin"
+msgid "Pinned message"
+msgstr "Закреплённое сообщение"
+
+msgctxt "dock.more"
+msgid "Show earlier messages"
+msgstr "Показать более ранние"
+
+msgctxt "dock.empty"
+msgid "No pinned messages found"
+msgstr "Закреплённых сообщений не найдено"
+
+msgctxt "dock.count"
+msgid "Pinned {}"
+msgstr "Закреплено {}"
+
+msgctxt "dock.confirm"
+msgid "Confirm unpin all"
+msgstr "Точно открепить все?"
+
+msgctxt "dock.clear"
+msgid "Unpin all messages"
+msgstr "Открепить все сообщения"
+
+msgctxt "dock.find"
+msgid "Search pinned messages"
+msgstr "Поиск по закреплённым"

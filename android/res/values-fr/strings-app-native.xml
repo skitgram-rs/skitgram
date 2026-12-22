@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_share_chooser_title">Partager</string>
+    <string name="app_record_permission_granted">Autorisation accordée. Maintenez le bouton enfoncé pour enregistrer.</string>
+    <string name="app_record_permission_required">L’accès au micro est nécessaire pour enregistrer, et à la caméra pour la vidéo.</string>
+    <string name="app_media_open_failed">Impossible d’ouvrir le fichier.</string>
+    <string name="app_media_saved">Fichier enregistré.</string>
+    <string name="app_media_save_failed">Impossible d’enregistrer le fichier.</string>
+    <string name="app_media_clipboard_label">Média</string>
+    <string name="app_media_copy_failed">Impossible de copier le média.</string>
+</resources>

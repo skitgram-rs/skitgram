@@ -13,9 +13,9 @@ half4 main(float2 p) {
     // saturation and brightness from the same fetch, not from a new pass.
     half body = half(1.0) - edge;
     half3 tint = half3(0.12) * color.a;
-    color.rgb = clamp(mix(color.rgb, tint, body * 0.16)
-                       + (color.rgb - luma) * (edge * 0.40)
-                       + color.rgb * (edge * 0.16), half3(0.0), half3(color.a));
+    color.rgb = clamp(mix(color.rgb, tint, body * 0.26)
+                       + (color.rgb - luma) * (edge * 0.26)
+                       + color.rgb * (edge * 0.12), half3(0.0), half3(color.a));
     return color;
 }
 

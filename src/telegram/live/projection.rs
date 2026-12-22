@@ -42,6 +42,7 @@ fn project(_ui: &MainWindow, m: MessageView, picked: bool) -> MessageItem {
     #[cfg(not(all(target_os = "android", feature = "animated-tgs")))]
     let held: Option<ModelRc<Image>> = None;
     MessageItem {
+        album: if m.media_album_id == 0 { Default::default() } else { m.media_album_id.to_string().into() },
         key: m.id.to_string().into(),
         picked,
         reactions: {
@@ -68,7 +69,8 @@ fn project(_ui: &MainWindow, m: MessageView, picked: bool) -> MessageItem {
             }
         }
         .into(),
-        author: m.sender_id.to_string().into(),
+        service: m.service,
+        author: if m.service { format!("event-{}",m.id) } else {m.sender_id.to_string()}.into(),
         letter: m.sender_name.chars().take(1).collect::<String>().into(),
         portrait_id: m.sender_photo as i32,
         portrait: CACHE.with_borrow(|c| c.photos.get(&m.sender_photo).cloned().unwrap_or_default()),

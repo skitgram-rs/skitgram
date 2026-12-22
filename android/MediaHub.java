@@ -34,7 +34,17 @@ final class MediaHub {
         ui.post(() -> Toast.makeText(a, NativeNotices.appText(a, key), Toast.LENGTH_SHORT).show());
     }
     int call(int code,String path){
+        if(code==44)return activeSerial==noteSerial.get() ? noteSeconds : 0;
         if(code>=40 && code<=42){ui.post(()->copyMedia(path,code-39));return 0;}
+        if(code==43){
+            int request=noteSerial.get();
+            ui.post(()->{
+                if(request!=noteSerial.get() || note==null)return;
+                rate=Math.min(2f,Math.max(1f,Float.parseFloat(path)));
+                if(prepared && !pausedNote)applyRate(note);
+            });
+            return 0;
+        }
         if(code>=31 && code<=39){
             // A queued prepare/seek for A must never operate on its successor B.
             boolean replace=code==31 || code==34 || code==35 || code>=37;
@@ -45,10 +55,10 @@ final class MediaHub {
                 try{
                     if(code==31)stopNote(-1);
                     else if(code==36){
-                        if(note!=null && prepared){
-                            int fraction=Math.max(0,Math.min(10000,Integer.parseInt(path)));
-                            frame.set(null);
-                            note.seekTo((long)note.getDuration()*fraction/10000,MediaPlayer.SEEK_CLOSEST);
+                        if(note!=null){
+                            queuedFraction=Math.max(0,Math.min(10000,Integer.parseInt(path)));
+                            seekRequested=request;
+                            if(prepared && !seeking)seekNote(note);
                         }else seekRequested=-1;
                     }else if(code==32 && note!=null){
                         pausedNote=true;
@@ -56,7 +66,7 @@ final class MediaHub {
                         dropFocus();
                     }else if(code==33 && note!=null){
                         pausedNote=false;
-                        if(prepared)startNote(note);
+                        if(prepared && !seeking)startNote(note);
                     }else if(code==39)playNote(path,true,256,request,true);
                     else if(replace)playNote(path,code!=34,code>=37?640:256,request,code==38);
                 }catch(Exception e){stopNote(-2);}
@@ -119,7 +129,7 @@ final class MediaHub {
     }
     private final java.util.concurrent.atomic.AtomicInteger noteSerial = new java.util.concurrent.atomic.AtomicInteger();
     private volatile int activeSerial,seekRequested=-1;
-    private volatile int progress=-1;
+    private volatile int progress=-1,noteSeconds;
     private boolean prepared,pausedNote,silentLoop;
     private MediaPlayer note;
     private TextureView sink;
@@ -136,6 +146,19 @@ final class MediaHub {
             a.getSystemService(AudioManager.class).abandonAudioFocusRequest(old);
         }
     }
+    private float rate=1f;
+    private void applyRate(MediaPlayer p){
+        try{p.setPlaybackParams(p.getPlaybackParams().setSpeed(rate));}
+        catch(IllegalArgumentException | IllegalStateException ignored){}
+    }
+    private boolean seeking;
+    private int queuedFraction=-1;
+    private void seekNote(MediaPlayer p){
+        frame.set(null);
+        seeking=true;
+        p.seekTo((long)p.getDuration()*queuedFraction/10000,MediaPlayer.SEEK_CLOSEST);
+        queuedFraction=-1;
+    }
     void startNote(MediaPlayer p){
         if(!silentLoop && focus==null){
             AudioFocusRequest wanted=new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
@@ -151,13 +174,16 @@ final class MediaHub {
             focus=wanted;
         }
         p.start();
+        if(rate!=1f)applyRate(p);
     }
     void stopNote(int result){
+        rate=1f;
         MediaPlayer old=note;
         note=null;
         if(old!=null)old.release();
         dropFocus();
         detach(sink);prepared=false;pausedNote=false;
+        seeking=false;queuedFraction=-1;noteSeconds=0;
         sink=null;frame.set(null);progress=result;seekRequested=-1;
     }
     void playNote(String path,boolean round,int side,int request,boolean loop)throws Exception{
@@ -170,14 +196,21 @@ final class MediaHub {
         p.setOnCompletionListener(mp->{if(note==mp && !loop)stopNote(-1);});
         p.setOnSeekCompleteListener(mp->{
             if(note!=mp || noteSerial.get()!=request)return;
-            try{progress=(int)(10000L*mp.getCurrentPosition()/Math.max(1,mp.getDuration()));}
-            catch(IllegalStateException ex){stopNote(-2);}
-            seekRequested=-1;
+            try{
+                if(queuedFraction>=0){seekNote(mp);return;}
+                seeking=false;
+                progress=(int)(10000L*mp.getCurrentPosition()/Math.max(1,mp.getDuration()));
+                seekRequested=-1;
+                if(!pausedNote && !mp.isPlaying())startNote(mp);
+            }catch(RuntimeException ex){stopNote(-2);}
         });
         p.setOnPreparedListener(mp->{
             if(note!=mp || noteSerial.get()!=request)return;
             prepared=true;
-            try{if(!pausedNote)startNote(mp);}
+            try{
+                noteSeconds=Math.max(0,mp.getDuration()/1000);
+                if(queuedFraction>=0)seekNote(mp);else if(!pausedNote)startNote(mp);
+            }
             catch(RuntimeException ex){stopNote(-2);return;}
             // Preview frames are consumed directly, without a progress bar.
             if(loop && side==256)return;

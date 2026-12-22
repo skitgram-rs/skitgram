@@ -13,7 +13,37 @@ public final class SkitActivity extends NativeActivity {
     private static int noticeResumedCount;
     // NativeActivity's loader need not register symbols for Java native calls.
     // Only the Rust bridge may opt us in after it registers the callbacks.
-    private static boolean noticeCallbacksReady;
+    private static volatile boolean noticeCallbacksReady;
+    private static native void nativeNetworkChanged(int kind);
+    private android.net.ConnectivityManager.NetworkCallback connectivity;
+    private void monitorNetwork(){
+        android.net.ConnectivityManager mgr=getSystemService(android.net.ConnectivityManager.class);
+        if(mgr==null)return;
+        connectivity=new android.net.ConnectivityManager.NetworkCallback(){
+            private android.net.Network current;
+            @Override public void onCapabilitiesChanged(android.net.Network network,android.net.NetworkCapabilities caps){
+                if(!network.equals(mgr.getActiveNetwork()))return;
+                current=network;
+                int kind=caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)?1:
+                    caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)?2:3;
+                if(noticeCallbacksReady)nativeNetworkChanged(kind);
+            }
+            @Override public void onLost(android.net.Network network){
+                if(network.equals(current)&&mgr.getActiveNetwork()==null&&noticeCallbacksReady)
+                    nativeNetworkChanged(0);
+            }
+        };
+        try{mgr.registerDefaultNetworkCallback(connectivity);}
+        catch(RuntimeException e){connectivity=null;}
+    }
+    @Override protected void onDestroy(){
+        if(connectivity!=null){
+            try{getSystemService(android.net.ConnectivityManager.class).unregisterNetworkCallback(connectivity);}
+            catch(RuntimeException ignored){}
+            connectivity=null;
+        }
+        super.onDestroy();
+    }
     private boolean noticeResumed;
     boolean noticePermissionPending;
     private static native void nativeNoticeForeground(boolean foreground);
@@ -57,12 +87,18 @@ public final class SkitActivity extends NativeActivity {
     void reportNoticePermission(){
         if (noticeCallbacksReady) nativeNoticePermissionChanged(NativeNotices.permissionStatus());
     }
+    public void replyHaptic() {
+        runOnUiThread(() -> getWindow().getDecorView().performHapticFeedback(
+            android.view.HapticFeedbackConstants.VIRTUAL_KEY));
+    }
+
     public void requestNoticePermission(){runOnUiThread(() -> NativeNotices.requestPermission(this));}
     public void openNoticeSettings(){runOnUiThread(() -> NativeNotices.openSettings(this));}
 
     @Override protected void onCreate(android.os.Bundle state) {
         NativeNotices.init(this);
         super.onCreate(state);
+        monitorNetwork();
         // Keep the system icons. Slint reserves the reported insets for
         // controls while the list paints all the way to the screen edges.
         android.view.Window window = getWindow();
@@ -195,6 +231,74 @@ public final class SkitActivity extends NativeActivity {
         if(hub!=null)hub.background();
         super.onPause();
     }
+    private static final int ALBUM = 146;
+    private volatile int albumResult, batchId;
+    public int albumState(){return albumResult;}
+    public int pickAlbum(){
+        albumResult=0;
+        batchId=1+new java.security.SecureRandom().nextInt(Integer.MAX_VALUE-1);
+        runOnUiThread(()->{
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true), ALBUM);
+            } catch(RuntimeException e){albumResult=-1;}
+        });
+        return batchId;
+    }
+    private void albumPicked(Intent data){
+        if(data==null){albumResult=-1;return;}
+        android.content.ClipData clip=data.getClipData();
+        int n=clip==null?1:clip.getItemCount();
+        if(n<1||n>10){
+            android.widget.Toast.makeText(this,"Выберите до 10 фото",android.widget.Toast.LENGTH_SHORT).show();
+            albumResult=-1;return;
+        }
+        Uri[] photos=new Uri[n];
+        for(int i=0;i<n;i++) photos[i]=clip==null?data.getData():clip.getItemAt(i).getUri();
+        new android.app.AlertDialog.Builder(this).setMessage("Отправить фото ("+n+")?")
+            .setOnCancelListener(d->albumResult=-1)
+            .setNegativeButton("Отмена",(d,w)->albumResult=-1)
+            .setPositiveButton("Отправить",(d,w)->new Thread(()->prepareAlbum(photos,batchId)).start()).show();
+    }
+    private void prepareAlbum(Uri[] photos,int id){
+        try {
+            File[] old=getFilesDir().listFiles((dir,name)->name.matches("album-[0-9]+-[0-9]+[.]jpg"));
+            if(old!=null)for(File file:old)if(file.lastModified()<System.currentTimeMillis()-604800000L)file.delete();
+            for(int i=0;i<photos.length;i++){
+                Bitmap image;
+                if(android.os.Build.VERSION.SDK_INT<28){
+                    BitmapFactory.Options opts=new BitmapFactory.Options();
+                    opts.inJustDecodeBounds=true;
+                    try(InputStream input=getContentResolver().openInputStream(photos[i])){
+                        BitmapFactory.decodeStream(input,null,opts);
+                    }
+                    opts.inJustDecodeBounds=false;
+                    opts.inSampleSize=1;
+                    while(Math.max(opts.outWidth,opts.outHeight)/opts.inSampleSize>2048)opts.inSampleSize*=2;
+                    try(InputStream input=getContentResolver().openInputStream(photos[i])){
+                        image=BitmapFactory.decodeStream(input,null,opts);
+                    }
+                    if(image==null)throw new IOException();
+                }else{
+                android.graphics.ImageDecoder.Source source=android.graphics.ImageDecoder.createSource(getContentResolver(),photos[i]);
+                image=android.graphics.ImageDecoder.decodeBitmap(source,(decoder,info,s)->{
+                    int side=Math.max(info.getSize().getWidth(),info.getSize().getHeight());
+                    decoder.setAllocator(android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE);
+                    if(side>2048)decoder.setTargetSize(Math.max(1,(int)(info.getSize().getWidth()*2048L/side)),Math.max(1,(int)(info.getSize().getHeight()*2048L/side)));
+                });
+                }
+                try(FileOutputStream stream=openFileOutput("album-"+id+"-"+i+".jpg",MODE_PRIVATE)){
+                    if(!image.compress(Bitmap.CompressFormat.JPEG,93,stream))throw new IOException();
+                }finally{image.recycle();}
+            }
+            albumResult=photos.length;
+        }catch(Exception e){
+            for(int i=0;i<photos.length;i++)deleteFile("album-"+id+"-"+i+".jpg");
+            runOnUiThread(()->android.widget.Toast.makeText(this,"Не удалось открыть фото",android.widget.Toast.LENGTH_SHORT).show());
+            albumResult=-1;
+        }
+    }
     private static final int PHOTO = 145;
     private volatile int state;
     public int photoState() { return state; }
@@ -211,6 +315,7 @@ public final class SkitActivity extends NativeActivity {
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request,result,data);
         if(request==MediaHub.SAVE && hub!=null){hub.save(result==RESULT_OK?data:null);return;}
+        if(request==ALBUM){albumPicked(result==RESULT_OK?data:null);return;}
         if (request != PHOTO) return;
         if (result != RESULT_OK || data == null || data.getData() == null) { state = 2; return; }
         Uri uri = data.getData();

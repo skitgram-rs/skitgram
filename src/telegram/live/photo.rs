@@ -112,3 +112,65 @@ pub fn bind(ui: &MainWindow, _path: PathBuf) {
         }
     });
 }
+
+// The picker confirms a single batch. Keep the completion closure on the UI
+// thread, so it can validate the original session before using its channel.
+type Batch = Box<dyn FnOnce(&MainWindow, Vec<PathBuf>)>;
+thread_local! {
+    static BATCH: std::cell::RefCell<Option<Batch>> = const { std::cell::RefCell::new(None) };
+}
+fn finish_batch(ui:&MainWindow, files:Vec<PathBuf>) {
+    let done=BATCH.with_borrow_mut(Option::take);
+    if let Some(done)=done.filter(|_|(1..=10).contains(&files.len())) {done(ui,files);}
+}
+pub(super) fn choose_album(ui:&MainWindow, dir:&Path, done:impl FnOnce(&MainWindow,Vec<PathBuf>)+'static)->bool {
+    if BATCH.with_borrow(Option::is_some) {return false;}
+    BATCH.with_borrow_mut(|b|*b=Some(Box::new(done)));
+    if launch_album(ui,dir) {return true;}
+    finish_batch(ui,Vec::new());
+    false
+}
+#[cfg(windows)]
+fn launch_album(ui:&MainWindow,_:&Path)->bool {
+    use std::os::windows::process::CommandExt;
+    let weak=ui.as_weak();
+    std::thread::Builder::new().spawn(move||{
+        let script=r#"
+$ErrorActionPreference='Stop'
+[Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false)
+Add-Type -AssemblyName System.Windows.Forms
+$d=New-Object Windows.Forms.OpenFileDialog
+$d.Multiselect=$true
+$d.Filter='Photos|*.jpg;*.jpeg;*.png;*.webp'
+if ($d.ShowDialog() -ne 'OK'){exit 2}
+if ($d.FileNames.Count -gt 10){[void][Windows.Forms.MessageBox]::Show('Select up to 10 photos.');exit 2}
+if ([Windows.Forms.MessageBox]::Show(('Send '+$d.FileNames.Count+' photo(s)?'),'SkitGram','YesNo') -ne 'Yes'){exit 2}
+$d.FileNames | ForEach-Object {[Console]::WriteLine($_)}
+"#;
+        let exe=PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_default()).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+        let files=std::process::Command::new(exe).creation_flags(0x08000000)
+            .args(["-STA","-NoProfile","-NonInteractive","-Command",script]).output().ok()
+            .filter(|o|o.status.success()).and_then(|o|String::from_utf8(o.stdout).ok())
+            .map(|s|s.lines().map(PathBuf::from).collect()).unwrap_or_default();
+        let _=weak.upgrade_in_event_loop(move|ui|finish_batch(&ui,files));
+    }).is_ok()
+}
+#[cfg(target_os="android")]
+fn launch_album(ui:&MainWindow,dir:&Path)->bool {
+    let Ok(batch)=activity("pickAlbum") else{return false};
+    if batch<=0 {return false;}
+    poll_album(ui.as_weak(),dir.to_owned(),batch);
+    true
+}
+#[cfg(target_os="android")]
+fn poll_album(weak:slint::Weak<MainWindow>, dir:PathBuf, batch:i32) {
+    slint::Timer::single_shot(Duration::from_millis(200),move||{
+        let Some(ui)=weak.upgrade() else{return};
+        let count=activity("albumState").unwrap_or(-1);
+        if count==0 {poll_album(weak,dir,batch);return;}
+        let files=(0..count.min(10)).map(|i|dir.join(format!("album-{batch}-{i}.jpg"))).collect();
+        finish_batch(&ui,files);
+    });
+}
+#[cfg(not(any(windows,target_os="android")))]
+fn launch_album(_:&MainWindow,_:&Path)->bool {false}

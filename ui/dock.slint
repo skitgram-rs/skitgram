@@ -1,0 +1,44 @@
+export struct PinnedRow { key:string, body:string, stamp:string, author:string, outgoing:bool }
+export global Dock {
+    in-out property<[string]> names;
+    in-out property<[int]> counts;
+    in-out property<int> folder;
+    callback list(int);
+    pure callback badge(int,int)->image;
+    in-out property<int> revision;
+    in-out property<int> chat;
+    callback draft-edited(string);
+    callback saved-draft() -> string;
+    callback pins(string,string);
+    in-out property<[PinnedRow]> rows;
+    in-out property<PinnedRow> head;
+    in-out property<int> total;
+    in-out property<bool> hidden;
+    in-out property<bool> panel;
+    in-out property<bool> searching;
+    in-out property<string> query;
+    in-out property<bool> confirm;
+    in-out property<bool> more;
+    in-out property<bool> busy;
+    out property<bool> pinned: self.total>0 && self.head.key!="" && !self.hidden;
+    public function search(q:string){
+        self.query=q;self.busy=true;self.more=false;self.rows=[];
+        self.pins("search",q);
+    }
+    public function close(){
+        self.confirm=false;self.panel=false;self.searching=false;
+        if self.query!="" {self.search("");}
+    }
+    public function back(){
+        if self.confirm {self.confirm=false;}
+        else if self.searching {self.searching=false;if self.query!="" {self.search("");}}
+        else {self.close();}
+    }
+    public function reset-pins(){
+        self.query="";self.close();self.total=0;self.rows=[];self.hidden=false;self.busy=false;self.more=false;
+        self.head={key:"",body:"",stamp:"",author:"",outgoing:false};
+    }
+    public function reset(){
+        self.reset-pins();self.names=[];self.counts=[];self.folder=0;self.chat=0;self.revision+=1;
+    }
+}

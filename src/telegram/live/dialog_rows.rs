@@ -75,6 +75,7 @@ pub(super) fn apply(g: &Telegram, index: i32, open: u64, patch: dialogs::Patch) 
                 row.title.into()
             },
             muted: row.is_muted,
+            draft: CACHE.with_borrow(|c| draft_ui::preview(c.drafts.get(&id))),
             preview: row.last_message.unwrap_or_default().into(),
             preview_kind: match m.dialog_media_preview {
                 Some(DialogMediaPreview::VoiceNote(_)) => crate::DialogMediaPreviewKind::VoiceNote,

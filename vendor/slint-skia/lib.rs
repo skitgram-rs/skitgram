@@ -14,6 +14,26 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use i_slint_common::sharedfontique;
+
+/// Extend Slint's last generic family before the first Parley layout. Keeping
+/// this in the shared collection gives measurement, hit testing and rendering
+/// the same glyph advances. Family IDs do not copy font files into the app.
+pub fn add_system_text_fallbacks(names: &[&str]) {
+    use sharedfontique::fontique::GenericFamily;
+    let mut fonts = sharedfontique::get_collection();
+    let mut existing = fonts.generic_families(GenericFamily::SystemUi).collect::<Vec<_>>();
+    let original = existing.len();
+    for name in names {
+        if let Some(id) = fonts.family_id(name) {
+            if !existing.contains(&id) {
+                existing.push(id);
+            }
+        }
+    }
+    if existing.len() > original {
+        fonts.append_generic_families(GenericFamily::SystemUi, existing[original..].iter().copied());
+    }
+}
 use i_slint_core::Brush;
 use i_slint_core::api::{
     GraphicsAPI, PhysicalSize as PhysicalWindowSize, RenderingNotifier, RenderingState,

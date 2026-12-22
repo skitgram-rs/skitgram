@@ -7,7 +7,7 @@ const PENDING: usize = 6;
 const STILLS: usize = 6; // At most six 256px RGBA last frames per live chat.
 const RESOLVE_AGE: Duration = Duration::from_secs(12);
 const FETCH_AGE: Duration = Duration::from_secs(16);
-const MOUNT_GRACE: Duration = Duration::from_millis(900);
+const MOUNT_GRACE: Duration = Duration::from_secs(5);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Scope {
@@ -67,6 +67,8 @@ struct Owner {
     seen: VecDeque<(Scope,i64)>,
     active: Option<Playing>,
     stills: VecDeque<Still>,
+    // Retain pixels only, never a previous chat model or media handle.
+    posters: VecDeque<(Key,Image)>,
     rejected: VecDeque<Key>,
 }
 thread_local! {
@@ -166,6 +168,9 @@ pub(super) fn held(ui:&MainWindow,m:&crate::domain::MessageView)->Option<ModelRc
     OWNER.with_borrow(|o| {
         o.active.as_ref().filter(|p|p.key==key).map(|p|p.model.clone())
             .or_else(||o.stills.iter().find(|s|s.key==key).map(|s|s.model.clone()))
+            .or_else(||o.posters.iter().find(|(k,_)| key.asset>0 && k.asset==key.asset &&
+                k.scope.epoch==key.scope.epoch && k.version==key.version)
+                .map(|(_,image)|ModelRc::new(slint::VecModel::from(vec![image.clone()]))))
     })
 }
 pub(super) fn observe(ui:&MainWindow,view:&planner::Viewport,on:bool){
@@ -176,19 +181,17 @@ pub(super) fn observe(ui:&MainWindow,view:&planner::Viewport,on:bool){
     if active && OWNER.with_borrow(|o|o.active.as_ref().is_some_and(|p|!valid(o,ui,p.key))) {
         discard_active();
     }
-    if pending {
-        if !OWNER.with_borrow(|o|scope_allowed(o,ui)) {
-            OWNER.with_borrow_mut(|o|o.pending.clear());
-        } else {next(ui);}
-    }
+    // A delivery can arrive while the emoji tray is closing. Keep that
+    // short-lived intent until the visible chat is ready. Lifecycle pauses
+    // and changing chat still clear it immediately.
+    if pending {next(ui);}
 }
 fn sent(ui:&MainWindow,raw:SharedString,symbol:SharedString){
     let Ok(id)=raw.parse() else{return};
-    if symbol.is_empty() || symbol.len()>96 {return;}
+    if !ui.global::<crate::Preferences>().get_emoji_autoplay() || symbol.is_empty() || symbol.len()>96 {return;}
     let s=Scope::current(ui);
     let admitted=OWNER.with_borrow_mut(|o|{
-        if id<=0 || !scope_allowed(o,ui)
-            || !o.view.as_ref().is_some_and(|(v,_)|v.open==s.open && v.handle==s.chat && v.pinned)
+        if id<=0 || !o.resumed || !o.surface || !o.has_focus
             || o.seen.contains(&(s,id)) {return false;}
         o.seen.push_back((s,id));
         if o.seen.len()>32 {o.seen.pop_front();}
@@ -198,14 +201,19 @@ fn sent(ui:&MainWindow,raw:SharedString,symbol:SharedString){
     });
     if admitted { next(ui); }
 }
+// The delivery can arrive before projection, and a resolved TGS asset
+// does not necessarily change the visible indices of the list.
+pub(super) fn rows_updated(ui:&MainWindow) {
+    if OWNER.with_borrow(|o| !o.pending.is_empty()) {next(ui);}
+}
 fn next(ui:&MainWindow){
     // Pull a typed, truly visible intent. Near/overscan/history cannot arm one.
     let item=OWNER.with_borrow_mut(|o|{
-        if o.active.is_some() || !scope_allowed(o,ui) {return None;}
+        if o.active.is_some() || !scope_allowed(o,ui) || !ui.global::<crate::Preferences>().get_emoji_autoplay() {return None;}
         let scope=Scope::current(ui);
         let g=ui.global::<Telegram>();
         let view=o.view.as_ref()?;
-        if !view.1 || !view.0.pinned || view.0.open!=scope.open || view.0.handle!=scope.chat {return None;}
+        if !view.1 || view.0.open!=scope.open || view.0.handle!=scope.chat {return None;}
         let items=&mut o.pending;
         items.retain(|p|p.scope==scope && p.created.elapsed()<RESOLVE_AGE);
         let mut chosen=None;
@@ -313,9 +321,9 @@ fn ready(ui:&MainWindow,nonce:u64){
     let owner=OWNER.with_borrow(|o|{
         let p=o.active.as_ref().filter(|p|p.nonce==nonce)?;
         if !valid(o,ui,p.key){return Some(None);}
-        Some(p.run.as_ref().map(|r|(r.clone(),p.model.clone())))
+        Some(p.run.as_ref().map(|r|(r.clone(),p.model.clone(),p.key)))
     });
-    let (run,model)=match owner {
+    let (run,model,key)=match owner {
         Some(Some(pair))=>pair,
         Some(None)=>{discard_active();return;}
         None=>return,
@@ -326,6 +334,13 @@ fn ready(ui:&MainWindow,nonce:u64){
     });
     let image=Image::from_rgba8_premultiplied(frame.pixels);
     set_frame(&model,image.clone());
+    if frame.index==0 || frame.last {
+        OWNER.with_borrow_mut(|o|{
+            o.posters.retain(|(k,_)| k.scope.epoch==key.scope.epoch && k.asset!=key.asset);
+            o.posters.push_front((key,image.clone()));
+            o.posters.truncate(12);
+        });
+    }
     if frame.last {
         let replaced=OWNER.with_borrow_mut(|o|{
             let p=o.active.as_mut().filter(|p|p.nonce==nonce)?;

@@ -25,6 +25,11 @@ $archive = '/absolute/path/to/rlottie-ea06d2f29ba01b8d06c00a838d107f5e484ae59b.t
 $env:SKITGRAM_RLOTTIE_NATIVE_DIR = "$work/lib"
 ```
 
+  Rebuild both native archives with this script when upgrading from b13 or
+  earlier. The script applies a local change after verifying the upstream
+  archive. Animated paths now count their largest keyframe against the same
+  geometry budget as static paths. Older binaries can drop entire layers
+  halfway through a built-in emoji. The smoke test checks both halves.
   Use an empty, dedicated local staging directory assured to be writable.
   If CMake cannot discover Visual Studio, run the script in the MSVC x64
   developer shell or pass the installed `-VsDevCmd` path to start that shell.

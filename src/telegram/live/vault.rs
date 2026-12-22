@@ -6,6 +6,7 @@ struct ShelfWindow {
     generation: i32,
     kind: i32,
     rows: std::ops::Range<usize>,
+    by_file: std::collections::HashMap<i64, Vec<usize>>,
 }
 impl ShelfWindow {
     fn current(&self, v: &Vault) -> bool {
@@ -77,15 +78,24 @@ pub(super) fn request_band(v: &Vault, arg: &str) -> Option<String> {
     let media=v.get_media();
     let count=if kind==6 {entries.row_count()} else {media.row_count()};
     let rows=band(first,screen,count);
-    let next=ShelfWindow { epoch:v.get_epoch(),generation,kind,rows:rows.clone() };
-    let old=SHELF_WINDOW.with_borrow_mut(|current| current.replace(next));
-    if let Some(old)=old {detach(v,&old,rows.clone());}
-    let mut unique=std::collections::HashSet::new();
-    let mid=first.clamp(rows.start,rows.end);
-    let ids=(mid..rows.end).chain(rows.start..mid).filter_map(|i| {
-        if kind==6 {entries.row_data(i)?.pic_key.parse::<i64>().ok()}
-        else {media.row_data(i)?.key.parse::<i64>().ok()}
-    }).filter(|id| *id>0 && unique.insert(*id)).map(|id|id.to_string()).collect::<Vec<_>>();
+    let mut by_file = std::collections::HashMap::<i64, Vec<usize>>::new();
+    let mut ids = Vec::new();
+    let mid = first.clamp(rows.start, rows.end);
+    for i in (mid..rows.end).chain(rows.start..mid) {
+        let id = if kind == 6 {
+            entries.row_data(i).and_then(|r| r.pic_key.parse::<i64>().ok())
+        } else {
+            media.row_data(i).and_then(|r| r.key.parse::<i64>().ok())
+        };
+        if let Some(id) = id.filter(|id| *id > 0) {
+            let slots = by_file.entry(id).or_default();
+            if slots.is_empty() { ids.push(id.to_string()); }
+            slots.push(i);
+        }
+    }
+    let next = ShelfWindow { epoch: v.get_epoch(), generation, kind, rows: rows.clone(), by_file };
+    let old = SHELF_WINDOW.with_borrow_mut(|current| current.replace(next));
+    if let Some(old) = old { detach(v, &old, rows); }
     Some(format!("{generation}:{}",ids.join(",")))
 }
 
@@ -109,15 +119,21 @@ pub(super) fn shelf_pending(ui: &MainWindow, pending: gallery::ShelfPending) {
 
 pub(super) fn shelf_image(ui: &MainWindow, epoch:i32, generation:u64, id:i64, img:image::RgbaImage) {
     let v=ui.global::<Vault>();
-    let window=SHELF_WINDOW.with_borrow(|band| band.clone());
-    let Some(w)=window.filter(|w| w.current(&v) && w.epoch==epoch && w.generation as u64==generation) else {return;};
+    // Release the borrow before notifying the Slint model. Clone only the
+    // handful of indices for this file, never the whole thumbnail window.
+    let hit = SHELF_WINDOW.with_borrow(|band| {
+        let w = band.as_ref().filter(|w| w.current(&v) && w.epoch == epoch
+            && w.generation as u64 == generation)?;
+        Some((w.kind, w.by_file.get(&id)?.clone()))
+    });
+    let Some((kind, slots)) = hit else { return };
     if img.as_raw().len()>gallery::SHELF_THUMB_BUDGET/gallery::SHELF_THUMB_LIMIT {return;}
     let key=id.to_string();
     let pic=|| Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(img.as_raw(),img.width(),img.height()));
-    if w.kind==6 {
+    if kind==6 {
         let model=v.get_entries();
         let mut shared=None;
-        for i in w.rows {
+        for i in slots {
             if let Some(mut row)=model.row_data(i).filter(|r|r.pic_key.as_str()==key.as_str()) {
                 row.pic=shared.get_or_insert_with(&pic).clone();
                 model.set_row_data(i,row);
@@ -126,7 +142,7 @@ pub(super) fn shelf_image(ui: &MainWindow, epoch:i32, generation:u64, id:i64, im
     } else {
         let model=v.get_media();
         let mut shared=None;
-        for i in w.rows {
+        for i in slots {
             if let Some(mut row)=model.row_data(i).filter(|r|r.key.as_str()==key.as_str()) {
                 row.pic=shared.get_or_insert_with(&pic).clone();
                 model.set_row_data(i,row);
@@ -135,7 +151,28 @@ pub(super) fn shelf_image(ui: &MainWindow, epoch:i32, generation:u64, id:i64, im
     }
 }
 
+// These three models only append within a profile epoch. Files can occur
+// on multiple pages and in several grids. Keep row indices, never images.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Grid { Photos, Stories, Archive }
+
+#[derive(Default)]
+struct TileLocations(std::collections::HashMap<i64, Vec<(Grid, usize)>>);
+impl TileLocations {
+    fn append(&mut self, grid: Grid, start: usize, rows: &[Tile]) {
+        for (i, tile) in rows.iter().enumerate() {
+            if let Some(id) = tile.key.parse::<i64>().ok().filter(|id| *id > 0) {
+                self.0.entry(id).or_default().push((grid, start + i));
+            }
+        }
+    }
+}
+thread_local! {
+    static TILE_LOCATIONS: std::cell::RefCell<TileLocations> = Default::default();
+}
+
 pub(super) fn reset(v: &Vault) {
+    TILE_LOCATIONS.with_borrow_mut(|locations| locations.0.clear());
     #[cfg(target_os = "android")]
     v.set_media_pending_keys(Default::default());
     SHELF_WINDOW.with_borrow_mut(|window| *window=None);
@@ -219,12 +256,14 @@ pub(super) fn image(ui: &MainWindow, e: i32, id: i64, img: image::RgbaImage) {
     if v.get_badge_key() == key.as_str() {
         v.set_badge(pic.clone())
     }
-    for m in [
-        v.get_photos(),
-        v.get_archive(),
-        v.get_stories(),
-    ] {
-        apply_image(&m, &key, &pic);
+    let slots = TILE_LOCATIONS.with_borrow(|locations| locations.0.get(&id).cloned());
+    for (grid, i) in slots.into_iter().flatten() {
+        let model = match grid {
+            Grid::Photos => v.get_photos(),
+            Grid::Stories => v.get_stories(),
+            Grid::Archive => v.get_archive(),
+        };
+        apply_image(&model, i, &key, &pic);
     }
     let gifts = v.get_gifts();
     for i in pictures::gift_tiles(&key) {
@@ -243,12 +282,10 @@ fn remember(key: &str, image: &Image) {
 fn pic(key: &str) -> Image {
     CACHE.with_borrow(|c| c.gallery_images.get(key).cloned().unwrap_or_default())
 }
-fn apply_image(m: &ModelRc<Tile>, key: &str, image: &Image) {
-    for (i, mut r) in m.iter().enumerate() {
-        if r.key == key {
-            r.pic = image.clone();
-            m.set_row_data(i, r);
-        }
+fn apply_image(m: &ModelRc<Tile>, i: usize, key: &str, image: &Image) {
+    if let Some(mut row) = m.row_data(i).filter(|r| r.key == key) {
+        row.pic = image.clone();
+        m.set_row_data(i, row);
     }
 }
 #[test]
@@ -262,7 +299,16 @@ fn shared_gift_thumbnail_in_either_order() {
     remember("41", &img);
     assert_eq!(row("41").pic.size().width, 3);
     let list = ModelRc::new(VecModel::from(vec![row("42"), row("43"), row("42")]));
-    apply_image(&list, "42", &img);
+    let mut index = TileLocations::default();
+    index.append(Grid::Stories, 0, &[row("42"), row("43")]);
+    index.append(Grid::Stories, 2, &[row("42")]);
+    index.append(Grid::Archive, 3, &[row("42"), row("0")]);
+    assert_eq!(index.0.len(), 2);
+    assert_eq!(index.0[&42], [(Grid::Stories, 0), (Grid::Stories, 2), (Grid::Archive, 3)]);
+    for &(grid, i) in &index.0[&42] {
+        if grid == Grid::Stories { apply_image(&list, i, "42", &img); }
+    }
+    apply_image(&list, 1, "42", &img); // stale slot must be ignored
     assert_eq!(
         list.iter().map(|t| t.pic.size().width).collect::<Vec<_>>(),
         [3, 0, 3]
@@ -587,6 +633,8 @@ pub(super) fn receive(
                     pic: pic(&key),
                     key: key.into(),
                     title: text(&item["label"]),
+                    collectible: item["collectible"]==true,
+                    featured: item["featured"]==true,
                     sid: id,
                     hidden: item["hidden"] == true,
                     video: item["video"] == true,
@@ -609,14 +657,17 @@ pub(super) fn receive(
             let n = current.row_count().saturating_add(rows.len()).min(i32::MAX as usize) as i32;
             match k {
                 "stories" => {
+                    TILE_LOCATIONS.with_borrow_mut(|index| index.append(Grid::Stories, current.row_count(), &rows));
                     append_page(current, rows, |m| v.set_stories(m));
                     v.set_more_stories(more)
                 }
                 "archive" => {
+                    TILE_LOCATIONS.with_borrow_mut(|index| index.append(Grid::Archive, current.row_count(), &rows));
                     append_page(current, rows, |m| v.set_archive(m));
                     v.set_more_archive(more)
                 }
                 "photos" => {
+                    TILE_LOCATIONS.with_borrow_mut(|index| index.append(Grid::Photos, current.row_count(), &rows));
                     append_page(current, rows, |m| v.set_photos(m));
                     v.set_more_photos(more)
                 }

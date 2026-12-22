@@ -1,4 +1,6 @@
 //! App-local appearance and preview preferences. No account data is stored here.
+#[path = "tab_order.rs"]
+mod tabs;
 use crate::i18n::{self, LanguagePreference, RELEASE_LANGUAGES};
 use crate::{LanguageOption, MainWindow, Preferences, PreferencesFeedback};
 use slint::{Color, ComponentHandle, ModelRc, VecModel};
@@ -80,12 +82,17 @@ pub(crate) fn refresh_android_system_language() {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Settings {
+    tabs: Vec<i32>,
     preset: usize,
     language: LanguagePreference,
     accent: u32,
     canvas: u32,
     gifs: bool,
     animate_picker_previews: bool,
+    album_grid: bool,
+    emoji_scale: i32,
+    compact_controls: bool,
+    emoji_autoplay: bool,
     circles: bool,
     prefetch: bool,
     tap_media_edges: bool,
@@ -105,6 +112,11 @@ impl Default for Settings {
             canvas: 0x101822,
             gifs: true,
             animate_picker_previews: true,
+            album_grid: true,
+            emoji_scale: 2,
+            tabs: tabs::DEFAULT.to_vec(),
+            compact_controls: true,
+            emoji_autoplay: true,
             circles: true,
             prefetch: true,
             tap_media_edges: false,
@@ -192,6 +204,11 @@ impl Settings {
                         p.animate_picker_previews = b
                     }
                 }
+                "album_grid" => if let Ok(b) = v.parse() { p.album_grid = b },
+                "emoji_scale" => if let Ok(b @ 0..=2) = v.parse::<i32>() { p.emoji_scale = b },
+                "tabs" => if let Some(order) = tabs::decode(v) { p.tabs = order },
+                "compact_controls" => if let Ok(b) = v.parse() { p.compact_controls = b },
+                "emoji_autoplay" => if let Ok(b) = v.parse() { p.emoji_autoplay = b },
                 "circles" => {
                     if let Ok(b) = v.parse() {
                         p.circles = b
@@ -247,8 +264,8 @@ impl Settings {
         }
         let tmp = path.with_extension(format!("{}.new", std::process::id()));
         let body = format!(
-            "preset={}\naccent={:06X}\ncanvas={:06X}\ngifs={}\ncircles={}\nprefetch={}\nreduce_navigation={}\nsave_to_downloads={}\ntab_unread_badge={}\nsystem_notifications={}\n",
-            self.preset, self.accent, self.canvas, self.gifs, self.circles, self.prefetch, self.reduce_navigation, self.save_to_downloads, self.tab_unread_badge, self.system_notifications
+            "preset={}\naccent={:06X}\ncanvas={:06X}\ngifs={}\ntabs={}\nalbum_grid={}\nemoji_scale={}\ncompact_controls={}\nemoji_autoplay={}\ncircles={}\nprefetch={}\nreduce_navigation={}\nsave_to_downloads={}\ntab_unread_badge={}\nsystem_notifications={}\n",
+            self.preset, self.accent, self.canvas, self.gifs, tabs::encode(&self.tabs), self.album_grid, self.emoji_scale, self.compact_controls, self.emoji_autoplay, self.circles, self.prefetch, self.reduce_navigation, self.save_to_downloads, self.tab_unread_badge, self.system_notifications
         );
         #[cfg(target_os = "android")]
         let body=format!("{body}android_notice_previews={}\n",self.android_notice_previews);
@@ -325,6 +342,11 @@ impl Settings {
         if stop_picker_previews {
             g.invoke_stop_picker_previews();
         }
+        g.set_tab_routes(ModelRc::new(VecModel::from(self.tabs.clone())));
+        g.set_album_grid(self.album_grid);
+        g.set_emoji_scale(self.emoji_scale);
+        g.set_compact_controls(self.compact_controls);
+        g.set_emoji_autoplay(self.emoji_autoplay);
         g.set_circles(self.circles);
         g.set_prefetch(self.prefetch);
         g.set_tap_media_edges(self.tap_media_edges);
@@ -421,6 +443,11 @@ pub fn bind(ui: &MainWindow, dir: Option<PathBuf>) {
                 }
                 "gifs" => next.gifs = arg != 0,
                 "animate-picker-previews" if (0..=1).contains(&arg) => next.animate_picker_previews = arg != 0,
+                "album-grid" => next.album_grid = arg != 0,
+                "emoji-scale" if (0..=2).contains(&arg) => next.emoji_scale = arg,
+                "toolbar" => if !tabs::apply(&mut next.tabs,arg,value.as_str()) {return;},
+                "compact-controls" => next.compact_controls = arg != 0,
+                "emoji-autoplay" => next.emoji_autoplay = arg != 0,
                 "circles" => next.circles = arg != 0,
                 "prefetch" => next.prefetch = arg != 0,
                 "tap-media-edges" if (0..=1).contains(&arg) => next.tap_media_edges = arg != 0,
@@ -479,7 +506,7 @@ mod tests {
     use super::*;
     #[test]
     fn locale_mode_preserves_legacy_profiles_and_fails_closed() {
-        for input in ["preset=0\n", "language=broken\n", "language=en\n"] {
+        for input in ["preset=0\n", "language=broken\n", "language=xx\n"] {
             assert_eq!(Settings::read(input).language.stored(), "ru");
         }
         assert_eq!(Settings::read("language=system\n").language.stored(), "system");
@@ -517,6 +544,11 @@ mod tests {
             ..Settings::default()
         };
         p.save(&path).unwrap();
+        p.tabs = vec![2,6,5,0,3];
+        p.album_grid = false;
+        p.emoji_scale = 1;
+        p.compact_controls = false;
+        p.emoji_autoplay = false;
         p.prefetch = false;
         p.animate_picker_previews = false;
         p.tab_unread_badge = false;

@@ -9,7 +9,8 @@ param(
     [switch]$AnimatedTgs,
     [ValidateRange(1,9999)][int]$BuildNumber,
     [string]$Target = $env:CARGO_TARGET_DIR,
-    [switch]$RequireExistingSigningIdentity
+    [switch]$RequireExistingSigningIdentity,
+    [switch]$Preview
 )
 $ErrorActionPreference = 'Stop'
 if (!$Sdk -or !$Ndk) { throw 'Set ANDROID_HOME and ANDROID_NDK_HOME' }
@@ -67,7 +68,8 @@ function Invoke-BuildTool($Tool) {
     & $Tool @args
     if ($LASTEXITCODE -ne 0) { throw "$Tool failed ($LASTEXITCODE)" }
 }
-$out = "$env:CARGO_TARGET_DIR\apk"
+$profile = if ($Preview) { 'preview' } else { 'release' }
+$out = if ($Preview) { "$env:CARGO_TARGET_DIR\apk-preview" } else { "$env:CARGO_TARGET_DIR\apk" }
 New-Item -ItemType Directory -Force $out | Out-Null
 Push-Location $project
 try {
@@ -86,6 +88,13 @@ try {
         if (!(Test-Path $native)) { throw "Run scripts/fetch-tdlib.ps1 first" }
     }
     $cargoOptions = @()
+    # Optional for memory-constrained builds. Split just the application
+    # (including generated Slint code), keeping the dependency cache intact.
+    if (!$Preview -and $env:SKITGRAM_ANDROID_CODEGEN_UNITS) {
+        $units = [int]$env:SKITGRAM_ANDROID_CODEGEN_UNITS
+        if ($units -lt 1 -or $units -gt 256) { throw 'Invalid SKITGRAM_ANDROID_CODEGEN_UNITS (1..256)' }
+        $cargoOptions += @('--config', "profile.release.package.telegram-rust-desktop.codegen-units=$units")
+    }
     if ($AnimatedTgs) {
         $objects = @(Invoke-BuildTool "$llvm\bin\llvm-readelf.exe" -h $rlottie |
             Select-String '\bMachine:')
@@ -95,8 +104,8 @@ try {
         $features[1] += ',animated-tgs'
         $cargoOptions += '--offline'
     }
-    Invoke-BuildTool cargo build --locked --lib --release --target aarch64-linux-android @cargoOptions @features
-    $lib = "$env:CARGO_TARGET_DIR\aarch64-linux-android\release\libskitgram_core.so"
+    Invoke-BuildTool cargo rustc --locked --lib --crate-type cdylib --profile $profile --target aarch64-linux-android @cargoOptions @features
+    $lib = "$env:CARGO_TARGET_DIR\aarch64-linux-android\$profile\libskitgram_core.so"
     $elf = Invoke-BuildTool "$llvm\bin\llvm-readelf.exe" --dyn-syms --dynamic --wide $lib
     if (!($elf -match 'GLOBAL.*DEFAULT\s+\d+\s+ANativeActivity_onCreate')) { throw 'Missing NativeActivity entry point' }
     # An APK shared library must use the process's initialized system Bionic.

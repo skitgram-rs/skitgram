@@ -197,9 +197,13 @@ impl i_slint_core::platform::Platform for AndroidPlatform {
                         PollEvent::Main(MainEvent::TerminateWindow { .. }) => {
                             visible = false;
                             self.window.last_drag.set(None);
+                            self.window.back_started.set(None);
                         }
                         PollEvent::Main(MainEvent::Resume { .. }) => resumed = true,
-                        PollEvent::Main(MainEvent::Pause) => resumed = false,
+                        PollEvent::Main(MainEvent::Pause) => {
+                            resumed = false;
+                            self.window.back_started.set(None);
+                        }
                         _ => (),
                     }
                     i_slint_core::platform::update_timers_and_animations();
@@ -224,7 +228,12 @@ impl i_slint_core::platform::Platform for AndroidPlatform {
                 let now = Instant::now();
                 let dragging = self.window.last_drag.get()
                     .is_some_and(|last| now.duration_since(last) < Duration::from_millis(70));
-                let active = visible && resumed && (dragging || self.window.window.has_active_animations()
+                // System gestures have no MOVE samples. Keep vsync primed
+                // until commit/cancel without redrawing an unchanged surface.
+                // Bound the vote if an OEM drops the terminal callback.
+                let preparing = self.window.back_started.get()
+                    .is_some_and(|start| now.duration_since(start) < Duration::from_secs(2));
+                let active = visible && resumed && (dragging || preparing || self.window.window.has_active_animations()
                     || self.window.fixture_motion.get());
                 if active != playing {
                     self.window.java_helper.set_animating(active)

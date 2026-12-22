@@ -968,12 +968,16 @@ impl Gallery {
                 } else {
                     &v["upgraded_gift_colors"]
                 };
+                let custom=super::dock::emoji_id(v);
+                if custom!=0 && status_type["@type"]!="emojiStatusTypeUpgradedGift" {
+                    self.send(c,"custom-status",json!({"@type":"getCustomEmojiStickers","custom_emoji_ids":[custom]}));
+                }
                 let gift = s(&style["gift_name"]);
                 for (key, field) in [
                     ("model", "model_custom_emoji_id"),
                     ("symbol", "symbol_custom_emoji_id"),
                 ] {
-                    if !style[field].is_null() {
+                    if !style[field].is_null() && (key!="model" || custom==0 || status_type["@type"]=="emojiStatusTypeUpgradedGift") {
                         self.send(c,key,json!({"@type":"getCustomEmojiStickers","custom_emoji_ids":[style[field]]}));
                     }
                 }
@@ -986,6 +990,7 @@ impl Gallery {
                     status,
                 ));
             }
+            "custom-status" => post("model", json!(self.file(c,&v["stickers"][0]["thumbnail"]["file"]))),
             "model" | "symbol" => post(
                 k,
                 json!(self.file(c, &v["stickers"][0]["thumbnail"]["file"])),
@@ -1159,7 +1164,7 @@ impl Gallery {
                     } else {
                         0
                     };
-                    items.push(json!({"file":file,"sender":sender,"date":x["date"],"id":x["id"],"label":label,"albums":x["album_ids"],"video":x["content"]["video"].is_object(),"hidden":gifts&&x["is_saved"]!=true}));
+                    items.push(json!({"collectible":gifts && x["gift"]["gift"]["model"].is_object() && x["is_saved"]==true,"featured":x["is_pinned"]==true,"file":file,"sender":sender,"date":x["date"],"id":x["id"],"label":label,"albums":x["album_ids"],"video":x["content"]["video"].is_object(),"hidden":gifts&&x["is_saved"]!=true}));
                 }
                 let cursor = if k == "photos" {
                     self.photo_offset += items.len();
@@ -1190,17 +1195,14 @@ impl Gallery {
     }
 }
 pub(super) fn decode_shelf(path: &str) -> Option<image::RgbaImage> {
-    let img = decode(path)?;
-    if img.width() <= SHELF_THUMB_EDGE && img.height() <= SHELF_THUMB_EDGE {
-        return Some(img);
-    }
-    let size = img.width().max(img.height());
-    Some(image::imageops::thumbnail(&img,
-        (img.width() * SHELF_THUMB_EDGE / size).max(1),
-        (img.height() * SHELF_THUMB_EDGE / size).max(1)))
+    decode_bounded(path, SHELF_THUMB_EDGE, SHELF_THUMB_EDGE)
 }
 
 pub(super) fn decode(path: &str) -> Option<image::RgbaImage> {
+    decode_bounded(path, 480, 640)
+}
+
+fn decode_bounded(path: &str, width: u32, height: u32) -> Option<image::RgbaImage> {
     let file = std::fs::File::open(path).ok()?;
     if file.metadata().ok()?.len() > 4_000_000 {
         return None;
@@ -1214,10 +1216,10 @@ pub(super) fn decode(path: &str) -> Option<image::RgbaImage> {
     limits.max_alloc = Some(48 << 20);
     r.limits(limits);
     let img = r.decode().ok()?;
-    if img.width() <= 480 && img.height() <= 640 {
+    if img.width() <= width && img.height() <= height {
         return Some(img.into_rgba8());
     }
-    Some(img.thumbnail(480, 640).into_rgba8())
+    Some(img.thumbnail(width, height).into_rgba8())
 }
 pub(super) struct Prepared(pub(super) PathBuf);
 impl Drop for Prepared {

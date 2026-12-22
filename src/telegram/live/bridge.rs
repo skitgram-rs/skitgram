@@ -2,6 +2,8 @@ use super::*;
 #[path="sticker_ui.rs"] mod sticker_ui;
 #[path = "dialog_rows.rs"]
 mod dialog_rows;
+#[path = "draft_ui.rs"]
+mod draft_ui;
 #[path = "pictures.rs"]
 mod pictures;
 #[path = "player.rs"]
@@ -22,6 +24,9 @@ use crate::{AlertState, AuthCopyStage, ConnectionCaptionKind, ListItem, MainWind
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, SharedString, VecModel};
 #[derive(Default)]
 struct Cache {
+    badges: HashMap<i32,i64>,
+    folder_ids: Vec<i64>,
+    folder_counts: HashMap<i64,i32>,
     navigation: u64,
     open: u64,
     recent: std::collections::VecDeque<(i32, Instant, Vec<MessageItem>)>,
@@ -43,6 +48,10 @@ struct Cache {
     gallery_images: HashMap<String, Image>,
     me: i64,
     drafts: HashMap<i32, slint::SharedString>,
+    draft_serial: u64,
+    draft_waiting: HashMap<i32,u64>,
+    draft_dirty: Option<i32>,
+    draft_timer: slint::Timer,
     rows: Vec<ListItem>,
     unread_total: u64,
     list_index: i32,
@@ -163,12 +172,10 @@ fn open_id() -> u64 {
 }
 fn change_chat(g: &Telegram, next: i32) {
     let previous = g.get_selected();
+    if previous != 0 { draft_ui::flush(); }
     let draft = CACHE.with_borrow_mut(|c| {
         c.navigation = c.navigation.wrapping_add(1);
-        if previous != 0 {
-            c.drafts.insert(previous, g.get_draft());
-        }
-        c.drafts.remove(&next).unwrap_or_default()
+        c.drafts.get(&next).cloned().unwrap_or_default()
     });
     g.set_draft(draft);
     CACHE.with_borrow_mut(|c| {
@@ -234,9 +241,14 @@ fn select_chat(ui: &MainWindow, pipe: &Rc<RefCell<Channel>>, h: i32, title: Shar
     }
     let g = ui.global::<Telegram>();
     ui.invoke_dismiss_input();
-    ui.global::<Pick>().invoke_reset();
-    player::reset(&ui);
+    let pick = ui.global::<Pick>();
+    // Never cache the body of an edit as an ordinary draft on chat change.
+    if !pick.get_edit_key().is_empty() { g.set_draft("".into()); }
+    pick.invoke_reset();
+    player::leave_chat(&ui);
     timeline::reset(&ui);
+    ui.global::<crate::Dock>().invoke_reset_pins();
+    ui.global::<crate::Dock>().set_chat(h);
     change_chat(&g, h);
     g.set_photo(Default::default());
     g.set_initials(title.chars().take(1).collect::<String>().into());
@@ -542,9 +554,19 @@ fn update_thumb(ui: &MainWindow, key: attachments::Key, image: Option<Image>) {
         }
     }
 }
+fn publish_counts(ui:&MainWindow) {
+    let counts=CACHE.with_borrow(|c|c.folder_ids.iter().map(|id|c.folder_counts.get(id).copied().unwrap_or(0)).collect::<Vec<_>>());
+    ui.global::<crate::Dock>().set_counts(ModelRc::new(VecModel::from(counts)));
+}
+
 fn display(ui: &MainWindow, update: Update) {
+    let d=ui.global::<crate::Dock>();
     let g = ui.global::<Telegram>();
     match update {
+        Update::Queue(seq,rows) => player::queue::loaded(ui,seq,rows),
+        Update::QueueFile(seq,file) => player::queue::ready(ui,seq,file),
+        Update::Draft(h,text) => draft_ui::incoming(ui,h,text),
+        Update::DraftResult(h,seq,ok) => draft_ui::result(&g,h,seq,ok),
         Update::Edited(open,id,attempt,ok) => {
             let pick=ui.global::<Pick>();
             if open!=open_id() || pick.get_edit_key().parse::<i64>().ok()!=Some(id) || !pick.get_saving_edit() { return; }
@@ -553,11 +575,15 @@ fn display(ui: &MainWindow, update: Update) {
             });
             let Some(text)=submitted else {return;};
             pick.set_saving_edit(false);
-            if ok && g.get_draft().as_str()==text {
-                pick.set_edit_key("".into()); pick.set_edit_text("".into()); g.set_draft("".into());
-            } else if ok {
-                pick.set_edit_text(text.into());
+            if ok {
+                // The editor is read-only while this exact attempt is in flight.
+                // A late IME composition must not re-arm an acknowledged edit.
+                pick.set_edit_key("".into());
+                pick.set_edit_text("".into());
+                pick.set_edit_snippet("".into());
+                g.set_draft(draft_ui::saved(g.get_selected()));
             } else {
+                g.set_draft(text.into());
                 g.invoke_show_notice("Не удалось сохранить изменение. Текст остался в поле ввода.".into());
             }
         }
@@ -650,9 +676,55 @@ fn display(ui: &MainWindow, update: Update) {
             }
             g.set_alerts(ModelRc::new(VecModel::from(rows)))
         }
-        Update::Folders(names) => g.set_folders(ModelRc::new(VecModel::from(
-            names.into_iter().map(Into::into).collect::<Vec<_>>(),
-        ))),
+        Update::Folders(names,ids) => {
+            let prior=CACHE.with_borrow_mut(|c|{
+                let old=c.folder_ids.get(d.get_folder().wrapping_sub(1) as usize).copied();
+                c.folder_ids=ids;
+                old.map(|key|c.folder_ids.iter().position(|v|*v==key).map_or(0,|i|i as i32+1))
+            });
+            let labels=ModelRc::new(VecModel::from(names.into_iter().map(SharedString::from).collect::<Vec<_>>()));
+            g.set_folders(labels.clone());
+            d.set_names(labels);
+            publish_counts(ui);
+            if let Some(i)=prior { g.invoke_change_list(i); }
+        }
+        Update::FolderCount(id,n)=>{
+            CACHE.with_borrow_mut(|c|{c.folder_counts.insert(id,n);});
+            publish_counts(ui);
+        }
+        Update::Statuses(ids)=>{
+            CACHE.with_borrow_mut(|c|c.badges=ids.into_iter().collect());
+            d.set_revision(d.get_revision().wrapping_add(1));
+        }
+        Update::PinFailure(h) => if g.get_selected()==h {
+            d.set_more(false);
+            d.set_busy(false);
+            if d.get_panel() { g.invoke_show_notice("Не удалось загрузить закреплённые сообщения".into()); }
+        }
+        Update::Pinned(h,query,append,total,more,rows) => {
+            if h!=g.get_selected() || d.get_query()!=query.as_str() {return;}
+            d.set_busy(false);
+            let mut list=if append {d.get_rows().iter().collect::<Vec<_>>()} else {Vec::new()};
+            let mut seen=list.iter().map(|r|r.key.to_string()).collect::<std::collections::HashSet<_>>();
+            for row in rows {
+                let key=row.id.to_string();
+                if !seen.insert(key.clone()){continue;}
+                let date=chrono::DateTime::from_timestamp(row.date,0).map(|t|t.with_timezone(&chrono::Local).format("%d.%m.%Y   %H:%M").to_string()).unwrap_or_default();
+                list.push(crate::PinnedRow{key:key.into(),body:row.text.into(),author:row.author.into(),stamp:date.into(),outgoing:row.outgoing});
+            }
+            // Do not request a redundant final cursor for an already complete list.
+            d.set_more(more && (total <= 0 || list.len() < total as usize));
+            if query.is_empty(){
+                d.set_total(total.max(list.len() as i32));
+                if !append {
+                    let latest=list.first().cloned().unwrap_or_default();
+                    if latest.key!=d.get_head().key {d.set_hidden(false);}
+                    d.set_head(latest);
+                    if list.is_empty() && !more { d.invoke_close(); }
+                }
+            }
+            d.set_rows(ModelRc::new(VecModel::from(list)));
+        }
         Update::Calls(rows) => {
             let old = g.get_calls();
             let marked = old
@@ -891,13 +963,10 @@ fn display(ui: &MainWindow, update: Update) {
                     format!("{text}\n{draft}").into()
                 }
             };
-            if g.get_selected() == h {
-                g.set_draft(restore(g.get_draft()))
-            } else {
-                CACHE.with_borrow_mut(|c| {
-                    let draft = c.drafts.remove(&h).unwrap_or_default();
-                    c.drafts.insert(h, restore(draft));
-                });
+            let restored: SharedString = restore(draft_ui::saved(h));
+            draft_ui::local(&g,h,restored.clone());
+            if g.get_selected()==h && ui.global::<Pick>().get_edit_key().is_empty() {
+                g.set_draft(restored);
             }
             g.invoke_show_notice("Не отправлено. Текст возвращён в черновик.".into());
         }
@@ -909,13 +978,20 @@ fn display(ui: &MainWindow, update: Update) {
                 &rgba, 128, 128,
             ));
             pictures::publish(ui, id, Some(image));
+            if CACHE.with_borrow(|c|c.badges.values().any(|&v|v==id || Some(v)==evicted)) {
+                d.set_revision(d.get_revision().wrapping_add(1));
+            }
         }
         Update::Rows(index, open, rows) => dialog_rows::apply(&g, index, open, rows),
         Update::Invalidate(h) => CACHE.with_borrow_mut(|c| {
             c.recent.retain(|(id, _, _)| *id != h);
             c.latest.remove(&h);
         }),
-        Update::History(patch) => projection::apply(ui, patch),
+        Update::History(patch) => {
+            projection::apply(ui, patch);
+            #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+            player::emoji_rows_updated(ui);
+        },
         #[cfg(all(target_os = "android", feature = "animated-tgs"))]
         Update::StandaloneEmojiSent(open,handle,id,symbol) => {
             if id>0 && g.get_ready() && g.get_selected()==handle && g.get_tab()==0 && !g.get_peer_open() && open_id()==open {
@@ -926,6 +1002,7 @@ fn display(ui: &MainWindow, update: Update) {
             vault::reset(&ui.global::<crate::Vault>());
             player::reset(ui);
             timeline::reset(ui);
+            ui.global::<crate::Dock>().invoke_reset();
             clear(&g);
             g.set_login_end_heading(text.into());
             g.set_auth_copy_stage(AuthCopyStage::Ended);
@@ -1050,12 +1127,31 @@ pub(crate) fn desktop_account_dir(local: &std::path::Path) -> PathBuf {
 }
 
 pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
+    draft_ui::bind(ui);
     bind_notice_deadline(ui);
     bind_returns(ui);
     native_notifications::bind(ui);
     ui.global::<crate::Emoji>().on_parts(emoji::parts);
     let base = base.map(client_base);
     let channel = Rc::new(RefCell::new(Channel::default()));
+    let deck=ui.global::<crate::Dock>();
+    deck.on_badge(|h,_|CACHE.with_borrow(|c|c.badges.get(&h).and_then(|id|c.photos.get(id)).cloned().unwrap_or_default()));
+    let weak=ui.as_weak();
+    deck.on_list(move |i|if let Some(ui)=weak.upgrade(){ui.global::<Telegram>().invoke_change_list(i);});
+    let weak=ui.as_weak();
+    let pipe=channel.clone();
+    deck.on_pins(move |action,value|{
+        let Some(ui)=weak.upgrade() else{return};
+        let g=ui.global::<Telegram>();
+        let d=ui.global::<crate::Dock>();
+        match action.as_str() {
+            "jump"=>{ui.invoke_dismiss_input();ui.global::<crate::Timeline>().invoke_jump(value);}
+            "dismiss"=>ui.invoke_dismiss_input(),
+            _=>if !pipe.borrow().send(Command::Pins(g.get_selected(),action.to_string(),value.to_string())) {
+                d.set_more(false);d.set_busy(false);g.invoke_show_notice("Клиент занят. Повторите попытку.".into());
+            }
+        }
+    });
     let g = ui.global::<Telegram>();
     let pipe = channel.clone();
     ui.global::<crate::Preferences>().on_system_notifications_changed(move |on| {
@@ -1125,6 +1221,27 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
         }
         .join("profile-upload.jpg");
         photo::bind(ui, path.clone());
+        let photos = channel.clone();
+        let owner = ui.as_weak();
+        let folder = path.parent().unwrap().to_owned();
+        ui.global::<crate::Timeline>().on_pick_photos(move || {
+            let Some(ui) = owner.upgrade() else { return false };
+            let g = ui.global::<Telegram>();
+            let (h,open,epoch) = (g.get_selected(),open_id(),g.get_epoch());
+            if !g.get_ready() || h <= 0 { return false; }
+            let reply = ui.global::<Pick>().get_reply().parse::<i64>().ok();
+            let pipe = std::rc::Rc::downgrade(&photos);
+            photo::choose_album(&ui, &folder, move |ui, files| {
+                let g=ui.global::<Telegram>();
+                if g.get_ready() && g.get_selected()==h && g.get_epoch()==epoch && open_id()==open
+                    && pipe.upgrade().is_some_and(|p|p.borrow().send(Command::Photos(h,open,files,reply))) {
+                    let pick = ui.global::<Pick>();
+                    if reply.is_some() && pick.get_reply().parse::<i64>().ok()==reply {
+                        pick.set_reply("".into());
+                    }
+                }
+            })
+        });
         let pipe = channel.clone();
         let weak = ui.as_weak();
         g.on_upload(move || {
@@ -1194,7 +1311,8 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
         vault::reset(&ui.global::<crate::Vault>());
         player::reset(&ui);
         timeline::reset(&ui);
-        clear(&g);
+        ui.global::<crate::Dock>().invoke_reset();
+            clear(&g);
         g.set_opened(true);
         stage_ui(&g, State::Starting);
         let epoch = g.get_epoch();
@@ -1262,7 +1380,7 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
                 Command::Refresh
             }) {
                 if h > 0 {
-                    player::reset(&ui);
+                    player::leave_chat(&ui);
                     CACHE.with_borrow_mut(|c| c.open = c.open.wrapping_add(1));
                     g.set_revision(0);
                 }
@@ -1292,7 +1410,10 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
         }
         let pick = ui.global::<Pick>();
         // A message picked with "Изменить" is replaced instead of sending a new one.
-        if let Ok(id) = pick.get_edit_key().parse::<i64>() {
+        let key = pick.get_edit_key();
+        if !key.is_empty() || !pick.get_edit_text().is_empty() || pick.get_saving_edit() {
+            let Ok(id) = key.parse::<i64>() else {return false;};
+            if id <= 0 {return false;}
             if pick.get_saving_edit() {return false;}
             let n=CACHE.with_borrow_mut(|c|{c.edit_attempt=c.edit_attempt.wrapping_add(1);c.edit_attempt});
             let ok=pipe.borrow().send(Command::Edit(h,id,open_id(),n,s.clone()));
@@ -1303,6 +1424,7 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
             .borrow()
             .send(Command::Send(h, s, pick.get_reply().parse().ok()));
         if ok {
+            draft_ui::sent(&g,h);
             pick.set_reply("".into());
         }
         ok
@@ -1596,6 +1718,8 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
                 c.rows.is_empty()
             });
             g.set_list_loading(loading);
+            ui.global::<crate::Dock>().set_folder(i.max(0));
+            g.set_folder_title(if i>0 { g.get_folders().row_data(i as usize-1).unwrap_or_default() }else{Default::default()});
             g.set_archive(i == -1);
             g.set_query("".into());
             g.set_filter_id(0);
@@ -1687,6 +1811,19 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
             .collect::<Vec<_>>()
             .join(",")
             .into()
+    });
+    let gifts_window=ui.as_weak();
+    ui.global::<crate::Vault>().on_featured_gifts(move |_|{
+        let Some(ui)=gifts_window.upgrade() else{return Default::default()};
+        let rows=ui.global::<crate::Vault>().get_gifts();
+        let mut ids=Vec::new();
+        for featured in [true,false] {
+            for (i,row) in rows.iter().enumerate(){
+                if ids.len()>=4 {break;}
+                if row.collectible && row.featured==featured {ids.push(i as i32);}
+            }
+        }
+        ModelRc::new(VecModel::from(ids))
     });
     ui.global::<crate::Vault>().on_gift_order(|_| ModelRc::new(VecModel::from(pictures::gift_order())));
     ui.global::<crate::Vault>().on_subset(|rows, key| {
@@ -1782,6 +1919,7 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
     g.on_back(move || {
         let Some(ui) = weak.upgrade() else { return };
         let recorder = ui.global::<crate::Recorder>();
+        if recorder.get_queue_open() {recorder.set_queue_open(false);return;}
         if recorder.get_showing() {
             if recorder.get_menu() {
                 recorder.set_menu(false)
@@ -1795,6 +1933,8 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
         ui.invoke_dismiss_input();
         let g = ui.global::<Telegram>();
         let pick = ui.global::<Pick>();
+        let deck=ui.global::<crate::Dock>();
+        if deck.get_panel() { deck.invoke_back(); return; }
         // System back first closes an open message menu.
         if pick.get_menu() >= 0 {
             pick.invoke_close_menu();
@@ -1864,8 +2004,22 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
         } else if g.get_tab() != 0 {
             g.set_tab(0)
         } else if g.get_selected() != 0 {
+            if !pick.get_edit_key().is_empty() || !pick.get_reply().is_empty() {
+                if pick.get_saving_edit() { return; }
+                if !pick.get_edit_key().is_empty() {
+                    pick.set_edit_key("".into());
+                    pick.set_edit_text("".into());
+                    g.set_draft(draft_ui::saved(g.get_selected()));
+                }
+                pick.set_reply("".into());
+                pick.set_snippet("".into());
+                pick.set_reply_author(Default::default());
+                return;
+            }
             pipe.borrow().send(Command::Back);
-            player::reset(&ui);
+            player::leave_chat(&ui);
+            ui.global::<crate::Dock>().invoke_reset_pins();
+            ui.global::<crate::Dock>().set_chat(0);
             change_chat(&g, 0);
             // Keep the outgoing page intact until its slide finishes.
             let window = ui.as_weak();
@@ -1902,6 +2056,7 @@ pub fn bind(ui: &MainWindow, base: Option<PathBuf>) -> Session {
         } else if !g.get_ready() {
             vault::reset(&ui.global::<crate::Vault>());
             g.invoke_clear_auth_notice();
+            ui.global::<crate::Dock>().invoke_reset();
             clear(&g);
             pipe.borrow_mut().stop();
         }
@@ -1944,6 +2099,12 @@ mod command_queue {
         let result=p.invoke_insert("Я здесь".into(),"👋".into(),2,2);
         assert_eq!(result.value,"Я👋 здесь"); assert_eq!(result.cursor,6);
         let text=format!("{}\nпоследняя строка","я".repeat(3500));
+        for key in ["bad", "0", ""] {
+            pick.set_edit_text(text.as_str().into());
+            pick.set_edit_key(key.into());
+            assert!(!g.invoke_send(1,text.as_str().into()));
+            assert!(rx.try_recv().is_err());
+        }
         pick.set_edit_key("17".into()); pick.set_edit_text(text.as_str().into());
         g.set_draft(text.as_str().into());
         assert!(g.invoke_send(1,g.get_draft()));
@@ -1953,8 +2114,34 @@ mod command_queue {
         assert!(!pick.get_saving_edit()); assert_eq!(pick.get_edit_key(),"17"); assert_eq!(g.get_draft().as_str(),text);
         assert!(g.invoke_send(1,g.get_draft()));
         let Ok(Command::Edit(1,17,_,token,_))=rx.try_recv() else {panic!("expected retry")};
+        g.set_draft("late IME composition".into());
+        display(&ui,Update::Edited(open,17,token.wrapping_sub(1),true));
+        assert!(pick.get_saving_edit());
         display(&ui,Update::Edited(open,17,token,true));
         assert!(g.get_draft().is_empty()); assert!(pick.get_edit_key().is_empty());
+
+        // The worker is simulated. A switch must flush before the debounce timer,
+        // never applying a stale server echo to an unsent local change.
+        display(&ui,Update::Draft(1,"remote".into()));
+        assert_eq!(g.get_draft(),"remote");
+        let dock=ui.global::<crate::Dock>();
+        g.set_draft("local\n🦀".into());
+        dock.invoke_draft_edited(g.get_draft());
+        display(&ui,Update::Draft(1,"stale".into()));
+        assert_eq!(g.get_draft(),"local\n🦀");
+        change_chat(&g,2);
+        let Ok(Command::SaveDraft(1,seq,body))=rx.try_recv() else {panic!("expected a draft")};
+        assert_eq!(body,"local\n🦀");
+        assert!(g.get_draft().is_empty());
+        display(&ui,Update::DraftResult(1,seq,true));
+        change_chat(&g,1);
+        assert_eq!(g.get_draft(),"local\n🦀");
+        pick.set_edit_key("17".into());
+        dock.invoke_draft_edited("not a draft".into());
+        assert_eq!(dock.invoke_saved_draft(),"local\n🦀");
+        pick.set_edit_key("".into());
+        display(&ui,Update::Draft(1,String::new()));
+        assert!(g.get_draft().is_empty());
     }
 
     #[cfg(not(target_os = "android"))]

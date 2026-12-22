@@ -1,4 +1,5 @@
-import { GlassSurface, BackButton, Palette, Metrics } from "theme.slint";
+import { Dock } from "dock.slint";
+import { GlassSurface, BackButton, Palette, Metrics, Preferences } from "theme.slint";
 import { ChatCopy, DialogMediaPreviewKind } from "chat-copy.slint";
 import { ProfileCopy } from "profile-copy.slint";
 import { NavStrings } from "navigation-strings.slint";
@@ -41,6 +42,9 @@ export component ColoredTitle inherits Rectangle {
     }
 }
 export component ChatScroll inherits Flickable {
+    // A caller can reserve extra native scroll space to work around an
+    // IME clip without exposing that space to drag, fling or wheel physics.
+    in property <length> scroll-extent: self.viewport-height;
     private property <length> sample-y;
     private property <duration> sample-time: -1s;
     callback moved();
@@ -75,9 +79,26 @@ export component ChatScroll inherits Flickable {
     private property <bool> tracking: root.native-touch && Metrics.touch-axis == 1
         && root.aligned-gesture == Metrics.gesture;
     private property <length> tracked-touch: root.tracking ? Metrics.touch-y : 0px;
+    // A focused editor can grab a slow press before Flickable emits its first
+    // flicked(). Retain the DOWN origin inside this viewport in that case.
+    // Do not infer ownership for lists, sheets, or the adjacent scroll grip.
+    in property <bool> editor-drag;
+    private property <int> editor-gesture: -1;
+    private property <duration> editor-down;
+    private property <bool> editor-moving: root.native-touch && root.editor-drag
+        && root.editor-gesture == Metrics.gesture && Metrics.touch-axis == 1;
+    changed editor-moving => {
+        if root.editor-moving && root.aligned-gesture != Metrics.gesture
+            && animation-tick() - root.editor-down < 450ms {
+            root.aligned-y = root.press-y;
+            root.aligned-touch = Metrics.touch-start-y;
+            root.aligned-gesture = Metrics.gesture;
+            root.follow-touch();
+        }
+    }
     function follow-touch() {
         let next=clamp(root.aligned-y + (Metrics.touch-y - root.aligned-touch),
-            min(0px,root.height - root.viewport-height),0px);
+            min(0px,root.height - root.scroll-extent),0px);
         if abs(root.viewport-y - next) > 0.001px {
             root.viewport-y=next;
             root.moved();
@@ -96,6 +117,14 @@ export component ChatScroll inherits Flickable {
             if root.press-gesture != Metrics.gesture {
                 root.press-gesture = Metrics.gesture;
                 root.press-y = root.viewport-y;
+            }
+            if root.editor-drag {
+                let x = Metrics.touch-start-x - root.absolute-position.x;
+                let y = Metrics.touch-start-y - root.absolute-position.y;
+                if x >= 0px && x < root.width - 10px && y >= 0px && y < root.height {
+                    root.editor-gesture = Metrics.gesture;
+                    root.editor-down = animation-tick();
+                }
             }
         }
     }
@@ -124,7 +153,7 @@ export component ChatScroll inherits Flickable {
         // touching is false the tracked-touch binding cannot apply that sample.
         root.follow-touch();
         root.aligned-gesture = -1;
-        if Metrics.touch-axis != 1 || Metrics.release-ms <= 0 || root.viewport-height <= root.height { return; }
+        if Metrics.touch-axis != 1 || Metrics.release-ms <= 0 || root.scroll-extent <= root.height { return; }
         root.travel = Metrics.release-ms * 1ms;
         root.coast = Metrics.release-speed * 1px * (root.travel / 3ms);
         root.last-fraction = 0;
@@ -143,17 +172,17 @@ export component ChatScroll inherits Flickable {
         root.viewport-y = 0px;
     }
     public function align(y:length) {
-        let new-y=clamp(y,min(0px,root.height - root.viewport-height),0px);
+        let new-y=clamp(y,min(0px,root.height - root.scroll-extent),0px);
         let change=new-y - root.viewport-y;
         root.sample-y+=change;
         root.from+=change;
-        root.target=clamp(root.target + change,min(0px,root.height - root.viewport-height),0px);
+        root.target=clamp(root.target + change,min(0px,root.height - root.scroll-extent),0px);
         root.viewport-y=new-y;
         if root.tracking {root.aligned-y+=change;}
     }
     public function wheel(delta: length) -> bool {
         if Metrics.mobile { root.gliding = false; return false; }
-        let low = min(0px, root.height - root.viewport-height);
+        let low = min(0px, root.height - root.scroll-extent);
         if abs(delta) < 24px {
             // Touchpad: the platform already smooths these small steps. Follow
             // them 1:1 and fold them into a running wheel glide if any.
@@ -189,7 +218,7 @@ export component ChatScroll inherits Flickable {
             }
             let progress=clamp((root.tick - root.started)/root.travel,0,1);
             if root.kinetic {
-                if !root.motion-active || root.glide-gesture != Metrics.gesture || root.viewport-height <= root.height {
+                if !root.motion-active || root.glide-gesture != Metrics.gesture || root.scroll-extent <= root.height {
                     root.gliding = false;
                     return;
                 }
@@ -200,7 +229,7 @@ export component ChatScroll inherits Flickable {
                 let left = 1 - progress;
                 let fraction = 1 - left * left * left;
                 let next = root.viewport-y + root.coast * (fraction - root.last-fraction);
-                let low = root.height - root.viewport-height;
+                let low = root.height - root.scroll-extent;
                 root.last-fraction = fraction;
                 let position = clamp(next,low,0px);
                 if abs(position - root.viewport-y) > 0.001px {
@@ -222,7 +251,7 @@ export component ChatScroll inherits Flickable {
         }
     }
     TouchArea {
-        width: root.viewport-width; height: root.viewport-height;
+        width: root.viewport-width; height: root.scroll-extent;
         scroll-event(e) => { if root.wheel(e.delta-y) { return accept; } return reject; }
     }
     @children
@@ -253,7 +282,7 @@ export component ChatScroll inherits Flickable {
                     // batch, before the queued native-touch change handler.
                     self.press-gesture = Metrics.gesture;
                     self.press-y = clamp(self.viewport-y - (Metrics.touch-y - Metrics.touch-start-y),
-                        min(0px,self.height - self.viewport-height),0px);
+                        min(0px,self.height - self.scroll-extent),0px);
                 }
                 if Metrics.touch-axis == 2 {
                     self.viewport-y = self.press-y;
@@ -297,7 +326,7 @@ export struct ListItem {
     marked: bool,
     initials: string,
     title: string,
-    preview: string,
+    preview: string, draft: string,
     preview_kind: DialogMediaPreviewKind, preview_duration: string,
     time: string,
     unread_count: string,
@@ -445,14 +474,17 @@ export component ChatRow inherits Rectangle {
     // A muted chat shows a speaker right after its name. When the name
     // does not fit, it is cut earlier so that the mark keeps its place.
     property <bool> quiet: root.entry.muted && !root.folder && !root.entry.saved;
+    property<image> status: Dock.badge(root.folder || root.entry.saved ? 0 : root.entry.id,Dock.revision);
+    property<length> status-width: root.status.width>0 ? 22px : 0px;
     title := ColoredTitle {
         x: root.start + (badge.visible ? 23px : 0px); y: Metrics.phone ? 5px : 10px; height: 24px;
         property <length> room: max(0px, time.x - self.x - (root.entry.read_status != "" || root.entry.pinned ? 23px : 6px));
-        width: root.quiet ? max(0px, min(self.natural + 1px, self.room - 20px)) : self.room;
+        width: max(0px,min(self.natural + 1px, self.room - root.status-width - (root.quiet ? 20px : 0px)));
         text: root.entry.title; size: Metrics.phone ? 17px : 18px;
     }
+    if root.status-width>0px: Image { x:title.x + title.width + 3px; y:title.y + 2.5px; width:19px;height:19px;source:root.status;image-fit:contain; }
     if root.quiet: Image {
-        x: title.x + title.width + 3px; y: title.y + (title.height - self.height) / 2;
+        x: title.x + title.width + root.status-width + 3px; y: title.y + (title.height - self.height) / 2;
         width: 15px; height: 15px; source: @image-url("icons/muted.svg"); colorize: #7c7c81;
     }
     preview := Rectangle {
@@ -460,7 +492,22 @@ export component ChatRow inherits Rectangle {
         x: root.start; y: Metrics.phone ? 29px : 35px; height: min(parent.height - self.y - 2px, 2 * line.preferred-height);
         width: parent.width - root.start - root.right - (!root.editing && (root.entry.pinned || root.badge != "") ? 38px : 0px);
         property <length> size: Metrics.phone ? 15px : 17px;
+        property <bool> drafting: !root.folder && root.entry.draft!="";
         property <bool> typing: !root.folder && root.entry.typing != "";
+        if preview.drafting: Rectangle {
+            y:0px;height:line.preferred-height;
+            prefix:=Text {
+                x:0px;text:Preferences.language-tag=="ru" ? "Черновик:" : Preferences.language-tag=="de" ? "Entwurf:" :
+                    Preferences.language-tag=="uk" ? "Чернетка:" : Preferences.language-tag=="be" ? "Чарнавік:" :
+                    Preferences.language-tag=="es" ? "Borrador:" : Preferences.language-tag=="fr" ? "Brouillon :" :
+                    Preferences.language-tag=="pl" ? "Szkic:" : "Draft:"; font-size:preview.size;
+                font-weight:500;color:#ff5058;
+            }
+            ColoredTitle {
+                x:prefix.preferred-width + 4px; width:max(0px,parent.width - self.x);
+                text:root.entry.draft;size:preview.size;weight:400;ink:#98989f;
+            }
+        }
         property <length> tile-size: !self.typing && root.entry.media_kind > 0 ? min(line.preferred-height,self.height / 2) : 0px;
         property <length> start: self.tile-size > 0px ? self.tile-size + 6px : 0px;
         property <length> available: max(0px,self.width - self.start);
@@ -470,7 +517,7 @@ export component ChatRow inherits Rectangle {
             { first: self.author, second: self.display-preview } :
             PreviewLayout.split(self.display-preview,self.available/1px,self.size/1px);
         line := Text { visible: false; text: "Mg"; font-size: preview.size; }
-        if preview.tile-size > 0px: Rectangle {
+        if !preview.drafting && preview.tile-size > 0px: Rectangle {
             x: 0px; y: preview.author == "" ? 0px : line.preferred-height; width: preview.tile-size; height: self.width;
             border-radius: root.entry.media_kind == 3 ? self.width/2 : 5px;
             background: #ffffff19; clip: true;
@@ -481,6 +528,7 @@ export component ChatRow inherits Rectangle {
             }
         }
         for content[i] in [preview.lines.first, preview.lines.second]: ColoredTitle {
+            visible:!preview.drafting;
             x: (preview.author != "") == (i == 1) ? preview.start : 0px;
             y: i * line.preferred-height;
             height: line.preferred-height; width: max(0px,preview.width - self.x);
@@ -544,7 +592,8 @@ export component ChatsPage inherits Rectangle {
     in property <bool> loading;
     in property <length> status-inset;
     property <float> header-shade: clamp(-list.viewport-y / 32px, 0, 1);
-    property <length> header: root.status-inset + (Metrics.phone ? 62px : 86px);
+    in property<length> rail;
+    property <length> header: root.rail + root.status-inset + (Metrics.phone ? 62px : 86px);
     property <length> extra: 160px + (root.searching || root.query != "" || root.filter != 0 ? 44px : 0px);
 
     // A clamped Flickable cannot report overscroll. Track only outward gestures
@@ -562,6 +611,8 @@ export component ChatsPage inherits Rectangle {
         ? clamp(root.resting + root.distance, root.reveal ? root.archive-height : 0px, root.extra + root.archive-height)
         : root.resting;
     animate exposed { duration: pull.swiping || root.fixed ? 0ms : 180ms; easing: ease-out; }
+    property <length> story-slot: min(122px, (root.width - 32px) / 3);
+    property <float> story-progress: clamp(root.stories-height / max(1px,root.extra),0,1);
     property <length> stories-height: max(0px, root.exposed - root.archive-height);
     property <bool> wheel-locked;
     wheel-delay := Timer {
@@ -713,22 +764,14 @@ export component ChatsPage inherits Rectangle {
                         if root.stories-height > 0px: Rectangle {
                             y: root.stories-height - root.extra; height: root.extra;
                             Flickable {
-                                property <length> slot: min(122px, (root.width - 32px) / 3);
+                                property <length> slot: root.story-slot;
                                 y: 10px; height: 92px;
-                                viewport-height: self.height; viewport-width: max(self.width, (root.contacts.length + 1) * self.slot + 32px);
-                                Rectangle {
-                                    x: 16px; width: parent.slot;
-                                    Avatar { y: 4px; width: 56px; height: 56px; uid: 6; initials: root.initials; photo: root.my-photo; }
-                                    Rectangle {
-                                        x: parent.width / 2 + 11px; y: 42px; width: 20px; height: 20px;
-                                        border-radius: 10px; background: white; border-width: 1.5px; border-color: black;
-                                        Text { text: "+"; color: black; font-size: 17px; horizontal-alignment: center; vertical-alignment: center; }
-                                    }
-                                    Text { y: 66px; width: parent.width - 6px; height: 18px; text: root.live ? ProfileCopy.my-profile : "Моя история"; font-size: 13px; color: white; horizontal-alignment: center; }
-                                    TouchArea { clicked => { root.story(); } }
-                                }
+                                viewport-height: self.height; viewport-width: max(self.width, root.contacts.length * self.slot + 32px);
                                 for item[i] in root.contacts: Rectangle {
-                                    x: 16px + parent.slot * (i + 1); width: parent.slot;
+                                    x: 16px + parent.slot * i; width: parent.slot;
+                                    opacity: heading.mini && i < (root.width < 400px ? 2 : 3)
+                                        ? clamp((root.story-progress - 0.84) / 0.16,0,1) : root.story-progress;
+                                    transform-scale: 0.46 + 0.54 * root.story-progress;
                                     Rectangle {
                                         y: 0px; width: 64px; height: 64px; border-radius: 32px;
                                         border-color: root.marker == #55D6F5 ? root.marker : #36dca2; border-width: 2px;
@@ -791,7 +834,7 @@ export component ChatsPage inherits Rectangle {
                     background: @linear-gradient(180deg, #00000000, #00000082 55%, #000000bc);
                 }
                 Rectangle {
-                    y: root.status-inset - list.viewport-y; height: root.header - root.status-inset;
+                    y: root.status-inset - list.viewport-y; height: root.header - root.status-inset - root.rail;
                     if !root.archive || root.editing: Pill {
                         x: root.side; y: Metrics.action-top;
                         width: root.editing ? 94px : Metrics.edit-width;
@@ -809,8 +852,8 @@ export component ChatsPage inherits Rectangle {
                     heading := Rectangle {
                         property <bool> connecting: root.connection != "" && !root.editing && !root.archive;
                         property <bool> spinner: self.connecting && !root.compact;
-                        property <bool> mini: !self.connecting && root.width >= 335px && !root.expanded && !root.archive && root.selected-count == 0;
-                        property <length> stack: self.mini ? (root.width < 400px ? 42px : 68px) : 0px;
+                        property <bool> mini: !self.connecting && root.width >= 335px && root.story-progress < 1 && !root.archive && root.selected-count == 0;
+                        property <length> stack: self.mini ? (1 - root.story-progress) * (root.width < 400px ? 42px : 68px) : 0px;
                         property <length> available: max(0px,parent.width - 2*root.side - Metrics.edit-width - 2*Metrics.action-height - (Metrics.phone ? 16px : 20px));
                         property <bool> selecting: root.selected-count > 0 && !self.connecting;
                         property <length> selection-room: max(1px, parent.width - (root.editing ? 112px : root.side) - root.side);
@@ -820,11 +863,22 @@ export component ChatsPage inherits Rectangle {
                         y: Metrics.action-top; height: Metrics.action-height;
                         if heading.mini: Rectangle {
                             x: 0px; width: heading.stack;
-                            for item[i] in root.contacts: Rectangle {
-                                visible: i < (root.width < 400px ? 2 : 3);
-                                x: i * (root.width < 400px ? 12px : 16px); width: root.width < 400px ? 25px : 32px;
-                                height: self.width; border-radius: self.width / 2; background: black;
-                                Avatar { width: parent.width - 3px; height: self.width; uid: item.saved ? -1 : item.id; initials: item.initials; photo: item.photo; }
+                            opacity:clamp((1 - root.story-progress)/0.16,0,1);
+                            for i in min(root.contacts.length,root.width < 400px ? 2 : 3): Rectangle {
+                                property <length> small:root.width < 400px ? 25px : 32px;
+                                property <length> start:i * (root.width < 400px ? 12px : 16px) + self.small/2;
+                                property <length> finish:16px + (i + 0.5) * root.story-slot - heading.x;
+                                width:self.small + (62px - self.small) * root.story-progress;
+                                height:self.width;
+                                x:self.start + (self.finish - self.start) * root.story-progress - self.width/2;
+                                y:(heading.height - self.height)/2 + root.story-progress *
+                                    (root.header - root.status-inset - heading.y - heading.height/2 + 42px);
+                                border-radius:self.width/2;background:black;
+                                Avatar {
+                                    width:parent.width - 3px;height:self.width;
+                                    uid:root.contacts[i].saved ? -1 : root.contacts[i].id;
+                                    initials:root.contacts[i].initials;photo:root.contacts[i].photo;
+                                }
                             }
                         }
                         if heading.spinner: Image {
@@ -835,7 +889,7 @@ export component ChatsPage inherits Rectangle {
                             visible: !heading.spinner && !heading.wrap-selection;
                             horizontal-alignment: center;
                             x: heading.stack; width: heading.connecting ? heading.width : self.preferred-width;
-                            text: heading.connecting ? root.connection : root.selected-count > 0 ? ChatCopy.selected-chats(root.selected-count) : root.archive ? ChatCopy.list-archive : root.folder-title != "" ? ChatCopy.list-folder : NavStrings.tabs[2];
+                            text: heading.connecting ? root.connection : root.selected-count > 0 ? ChatCopy.selected-chats(root.selected-count) : root.archive ? ChatCopy.list-archive : NavStrings.tabs[2];
                             color: white; font-size: heading.connecting ? clamp(heading.available/9,12px,18px) : 20px; font-weight: 700; vertical-alignment: center;
                         }
                         if heading.wrap-selection: Text {

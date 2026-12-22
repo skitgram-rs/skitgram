@@ -1,7 +1,10 @@
+import { Recorder } from "conversation.slint";
+import { Dock } from "dock.slint";
+import { HeaderRail, PinSheet, PlayQueue } from "rails.slint";
 import { GalleryPage, Vault } from "gallery.slint";
-import { MainToolbar } from "toolbar.slint";
+import { MainToolbar, TabCatalog } from "toolbar.slint";
 import { GlassSurface, BackButton, Palette, Metrics, Preferences, PreferencesFeedback, Segments, SettingsIndicatorKind } from "theme.slint";
-import { AppearanceSettings, DataSettings, StorageView, SettingsButton, SettingsCaption, SettingsSwitch } from "preferences.slint";
+import { ToolbarEditor, AppearanceSettings, DataSettings, StorageView, SettingsButton, SettingsCaption, SettingsSwitch } from "preferences.slint";
 import { ProfilePage, Account } from "profile.slint";
 import { ProfileCopy } from "profile-copy.slint";
 import { SettingsMenu } from "settings-menu.slint";
@@ -338,6 +341,7 @@ export global Telegram {
     callback select(int,string);
     callback refresh();
     callback logout();
+    in-out property <bool> back-preparing;
     callback back();
 }
 
@@ -479,6 +483,13 @@ component ValueRow inherits Rectangle {
         Text { text: root.value; font-size: 15px; color: Palette.secondary; horizontal-alignment: right; vertical-alignment: center; }
     }
 }
+global CallLabels {
+    public pure function describe(row: ListItem) -> string {
+        return (row.outgoing-call ? @tr("directory.call.out" => "Outgoing")
+            : row.missed ? @tr("directory.call.missed" => "Missed")
+            : @tr("directory.call.in" => "Incoming")) + row.preview;
+    }
+}
 component CallSwitch inherits Segments {
     height: Metrics.action-height;
     first-share: 0.38;
@@ -529,7 +540,7 @@ component DirectoryEntry inherits Rectangle {
         Text { x: 0px; y: 9px; height: 22px; width: parent.width - (root.calls ? 62px : 0px);
             text: root.data.title; color: root.data.missed ? #ff453a : white; font-size: 17px; font-weight: 600; overflow: elide; }
         Text { x: 0px; y: 32px; height: 20px; width: parent.width - (root.calls ? 60px : 0px);
-            text: root.calls ? root.data.preview : PresenceCopy.caption(
+            text: root.calls ? CallLabels.describe(root.data) : PresenceCopy.caption(
                 Telegram.contact-presence(root.data.id, Telegram.contact-presence-revision), root.data.preview);
             color: root.data.online ? Palette.accent : Palette.secondary; font-size: 14px; overflow: elide; }
         if root.calls: Text { width: 58px; x: parent.width - self.width; height: parent.height; text: root.data.time; horizontal-alignment: right; vertical-alignment: center; color: Palette.secondary; font-size: 14px; }
@@ -558,7 +569,11 @@ component Directory inherits Rectangle {
     // foreground, with the rows available to the glass backdrop underneath.
     in property <length> top-inset;
     property <bool> floating: !root.sheet && !root.picker;
-    property <length> top-room: search.y + search.height + (root.sheet ? 58px : 4px);
+    property <length> top-room: search.y + search.height + (root.sheet ? 58px : 4px) + (root.floating && Recorder.audio-kind!=0 ? 49px : 0px);
+    if root.floating && Recorder.audio-kind!=0: HeaderRail {
+        z:2;x:root.side;width:parent.width - root.side*2;
+        y:search.y + search.height + 5px;player:true;
+    }
     property<int> band-start:max(0,floor((-list.viewport-y - (root.floating ? root.top-room : 0px)) / 62px));
     property<int> band-length:max(1,ceil(list.height / 62px));
     property<{start:int,n:int,revision:int,query:string,indexed:bool,missed:bool}> demand:{
@@ -785,7 +800,7 @@ component Directory inherits Rectangle {
             TouchArea {}
             Avatar { y: 12px; width: 50px; height: 50px; uid: Telegram.call-details.id; initials: Telegram.call-details.initials; photo: Telegram.call-details.photo; }
             Text { y: 71px; height: 23px; width: parent.width - 28px; text: Telegram.call-details.title; overflow: elide; font-size: 18px; font-weight: 600; color: white; horizontal-alignment: center; }
-            Text { y: 99px; height: 22px; text: Telegram.call-details.preview + " · " + Telegram.call-details.time; color: Palette.secondary; font-size: 14px; horizontal-alignment: center; }
+            Text { y: 99px; height: 22px; text: CallLabels.describe(Telegram.call-details) + " · " + Telegram.call-details.time; color: Palette.secondary; font-size: 14px; horizontal-alignment: center; }
             HorizontalLayout { x: 12px; y: 133px; width: parent.width - 24px; spacing: 8px;
                 Action { label: CommonActions.close; clicked => { Telegram.call-info=false; } }
                 Action { label: DirectoryCopy.open-chat; primary: true; clicked => { Telegram.drill(0); Telegram.select(Telegram.call-details.id,Telegram.call-details.title); } }
@@ -817,8 +832,17 @@ component Details inherits Rectangle {
         width: min(self.preferred-width, max(0px,parent.width - 2 * root.edge));
         x: max(root.edge,(parent.width - self.width)/2);
         y: 10px; height: Metrics.action-height; text: NavStrings.section-title(Telegram.section, Telegram.section-name); font-size: 18px; font-weight: 700; color: white; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+    if Telegram.section == 8: MainToolbar {
+        y: 68px; width:min(parent.width - 24px,440px);
+        routes:Preferences.tab-routes;
+        property <int> preview:2;
+        active-tab:TabCatalog.index(self.routes,self.preview)>=0 ? self.preview : 2;
+        unread:Preferences.tab-unread-badge ? "3" : "";
+        archive-unread:Preferences.tab-unread-badge ? "1" : "";
+        select(i)=>{self.preview=i;}
+    }
     ChatScroll {
-        y: 74px; height: max(0px,parent.height - self.y); viewport-width: self.width; viewport-height: max(self.height,content.preferred-height + 36px + root.inset-bottom);
+        y: 74px + (Telegram.section == 8 ? Metrics.toolbar-height + 10px : 0px); height: max(0px,parent.height - self.y); viewport-width: self.width; viewport-height: max(self.height,content.preferred-height + 36px + root.inset-bottom);
         // Vertical movement can still start a scroll. Once the switch has
         // claimed a horizontal gesture, do not let an incidental dy steal it.
         interactive: !Preferences.switch-dragging;
@@ -826,6 +850,7 @@ component Details inherits Rectangle {
         property <int> revision: Telegram.section;
         content := VerticalLayout {
             x: (parent.width - self.width)/2; height: self.preferred-height; width: min(parent.width - 28px,550px); spacing: 12px;
+            if Telegram.section == 8: ToolbarEditor {}
             if Telegram.section == 0: AppearanceSettings {
                 live: true; text-offset: Telegram.text-offset;
                 resize-text(n) => { Telegram.resize-text(n); }
@@ -958,6 +983,7 @@ component AccountPane inherits Rectangle {
                 }
             }
             SettingsMenu {
+                live-toolbar:true;
                 section: Telegram.section; show-profile: false;
                 select(i) => { Telegram.drill(i); }
                 saved => { Telegram.open-saved(); }
@@ -969,7 +995,11 @@ component AccountPane inherits Rectangle {
     Rectangle {
         x: root.compact ? 0px : root.master; width: parent.width - self.x;
         if Telegram.section >= 0: Details { inset-bottom: root.bottom + (root.compact ? 0px : Metrics.toolbar-gap); }
-        if Telegram.section < 0: ProfilePage {
+        // Keep the compact settings list and its scroll position alive
+        // behind Details, including during a cancelled Android Back gesture.
+        if Telegram.section < 0 || (Metrics.mobile && root.compact && root.overview): ProfilePage {
+            visible: Telegram.section < 0;
+            page-active: Telegram.section < 0;
             top:root.top;bottom:root.bottom;
             account <=> Telegram.account; editing <=> Telegram.editing; edit-request <=> Telegram.edit-request; photo: Telegram.my-photo; phone: Telegram.phone;
             live: true; loaded: Telegram.profile-ready; saving: Telegram.saving; initials: Telegram.letter;
@@ -1002,24 +1032,29 @@ export component TelegramPage inherits Rectangle {
     changed gallery-mounted => { if !root.gallery-mounted { Vault.request("leave-media",""); } }
     background: Palette.canvas;
     TouchArea {}
-    if !Telegram.ready: Rectangle {
+    if !Telegram.ready && !(Metrics.mobile && Telegram.opened && Telegram.auth-copy-stage == AuthCopyStage.starting): Rectangle {
         if !Telegram.opened: Action { y: 14px; width: 150px; label: @tr("auth.action.sign-in" => "Log In"); clicked => { Telegram.start(); } }
         if Telegram.opened: Text { y: 12px; height: 44px; text: "SkitGram"; color: white; font-size: 19px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
         if Telegram.opened: Login { y: 66px; width: parent.width; height: max(0px,parent.height - 66px); }
     }
     property <float> tab-position: root.tab-index;
     animate tab-position {
-        duration: Preferences.reduce-navigation ? 0ms : Metrics.mobile ? 195ms : 235ms;
+        // Reordering the toolbar changes indices without changing pages.
+        duration: Preferences.reduce-navigation || Telegram.section >= 0 ? 0ms : Metrics.mobile ? 195ms : 235ms;
         easing: Metrics.mobile ? cubic-bezier(0.38,0,0.24,1) : cubic-bezier(0.23,0.78,0.24,1);
     }
-    property <int> tab-index: [2,1,3,3,0][Telegram.tab];
+    property <int> active-route: Telegram.tab == 0 && Telegram.selected != 0 && Telegram.selected == Telegram.saved-id
+        && TabCatalog.index(Preferences.tab-routes,6)>=0 ? 6
+        : Telegram.tab == 0 && Telegram.archive && TabCatalog.index(Preferences.tab-routes,5)>=0 ? 5
+        : Telegram.tab == 3 && TabCatalog.index(Preferences.tab-routes,3)<0 ? 2 : Telegram.tab;
+    property <int> tab-index: max(0,TabCatalog.index(Preferences.tab-routes,root.active-route));
     property <int> last-index: 2;
     property <int> span: 1;
     changed tab-index => {
         root.span = max(1,abs(root.tab-index - root.last-index));
         root.last-index = root.tab-index;
     }
-    property <float> lag: clamp((root.tab-index - root.tab-position)/root.span,-1,1);
+    property <float> lag: Telegram.section >= 0 ? 0 : clamp((root.tab-index - root.tab-position)/root.span,-1,1);
     // Each endpoint travels one width even if the tapped tabs aren't adjacent.
     // The toolbar stays fixed. Its live backdrop samples the composited pages.
     property <bool> paging: Metrics.mobile && root.compact && Telegram.previous-tab >= 0
@@ -1033,6 +1068,16 @@ export component TelegramPage inherits Rectangle {
     property <bool> cache-page: (root.paging || root.warming) && root.small-page;
     // While a chat slides in or out, the list only moves and scales: keep it
     // as one cached layer instead of drawing every row and its glass per frame.
+    // Render the incoming list behind the still-opaque conversation before
+    // starting the clock. Neither a down nor a cancelled edge swipe navigates.
+    property <bool> warming-list: Metrics.mobile && root.compact && root.small-page
+        && !Preferences.reduce-navigation && root.chat-open && Telegram.back-preparing;
+    // Retain the outgoing header while selected is already zero. In
+    // particular, Saved Messages must keep its bookmark during the slide.
+    property <int> active-chat: Telegram.selected;
+    property <int> last-chat;
+    changed active-chat => { if root.active-chat != 0 { root.last-chat = root.active-chat; } }
+    property <int> header-chat: root.active-chat == 0 && root.push > 0 ? root.last-chat : root.active-chat;
     property <bool> pushing: root.compact && root.push > 0.001 && root.push < 0.999;
     pure function show-page(tab:int) -> bool {
         return root.leaving == tab || (Telegram.tab == tab && (!root.paging || (1 - abs(root.lag))*root.width >= 0.5phx));
@@ -1075,7 +1120,7 @@ export component TelegramPage inherits Rectangle {
     // presentation should push the screen when a profile opens or closes.
     transition := Timer { interval: 195ms; running: false; triggered => { self.stop(); } }
     property <float> remaining: root.compact && !Preferences.reduce-navigation && transition.running ? clamp(1 - (animation-tick() - root.start)/190ms,0,1) : 0;
-    property <length> shift: root.direction * 44px * root.remaining * root.remaining;
+    property <length> shift: round(root.direction * 44px * root.remaining * root.remaining / 1phx) * 1phx;
     if Telegram.ready: Rectangle {
         clip: Telegram.confirm-logout || (root.status-inset == 0px && root.navigation-inset == 0px);
         page := Rectangle {
@@ -1083,17 +1128,18 @@ export component TelegramPage inherits Rectangle {
             width: parent.width; height: parent.height;
             opacity: Metrics.mobile ? 1 : 1 - 0.45 * max(abs(root.lag),root.remaining);
         inbox := ChatsPage {
+            rail: list-rail.height>0px ? list-rail.height + 7px : 0px;
             loading: Telegram.list-loading;
             motion-active: Telegram.tab == 0 && (!root.compact || !root.chat-open)
                 && !Telegram.picker && !Telegram.call-sheet && !Telegram.confirm-logout;
             status-inset: root.status-inset;
             x: root.page-x(0) + root.list-x;
             y: -root.status-inset; width: root.master;
-            cache-rendering-hint: (root.cache-page || (root.pushing && root.small-page)) && self.visible;
+            cache-rendering-hint: (root.warming-list || root.cache-page || (root.pushing && root.small-page)) && self.visible;
             opacity: Metrics.mobile ? 1 : 1 - root.push * 0.18;
             height: parent.height + root.status-inset + root.navigation-inset;
             // Preserve scroll state but skip the covered translucent list after the transition.
-            visible: root.show-page(0) && (!root.compact || root.push < 1);
+            visible: root.show-page(0) && (root.warming-list || !root.compact || root.push < 1);
             connection: Telegram.connection; compact: root.compact;
             live: true; items: Telegram.rows; contacts: Telegram.recent;
             active-id: root.compact ? 0 : Telegram.selected;
@@ -1110,9 +1156,12 @@ export component TelegramPage inherits Rectangle {
             archive-changed(value) => { Telegram.folder-title=""; Telegram.change-list(value ? -1 : 0); }
             demand(a,b,screen,n) => { Telegram.chat-window(a,b,screen,n); }
         }
-        if Telegram.tab == 0 && Telegram.folder-title != "" && !Telegram.archive && (!root.compact || !root.chat-open): Action {
-            width: min(root.master - 32px,300px); x: (root.master - self.width)/2; y: parent.height - Metrics.toolbar-gap - Metrics.toolbar-height - 54px;
-            label: Telegram.folder-title + "  ×"; clicked => { Telegram.folder-title="";Telegram.change-list(0); }
+        list-rail:=HeaderRail {
+            visible:inbox.visible && self.height>0px;
+            x:inbox.x + 14px; y:Metrics.action-top + Metrics.action-height + 9px;
+            width:inbox.width - 28px;
+            folders:!Telegram.archive && !Telegram.chat-edit && Dock.names.length>0;
+            player:Recorder.audio-kind!=0 && !Telegram.chat-edit && (root.compact || !root.chat-open);
         }
         if Telegram.tab == 0 && !root.compact && !root.chat-open: Text {
             x: root.master; width: parent.width - self.x; text: ChatCopy.choose-chat; color: Palette.secondary;
@@ -1138,24 +1187,27 @@ export component TelegramPage inherits Rectangle {
             x: root.page-x(2); width: parent.width;
             cache-rendering-hint: root.cache-page;
         }
-        Conversation {
+        dialog:=Conversation {
+            rail:chat-rail.height>0px ? chat-rail.height + 7px : 0px;
             resting-height: root.resting-height;
             navigation-moving: root.compact && !Preferences.reduce-navigation && root.push < 1;
             x: root.compact ? root.chat-x : root.master;
             // Keep the dialog as well as the list on a temporary layer.
             // Live updates invalidate it. Avoid nesting the keyboard layer.
-            cache-rendering-hint: root.pushing && root.small-page
+            cache-rendering-hint: (root.warming-list || root.pushing) && root.small-page
                 && self.visible && !Metrics.keyboard-moving;
             width: root.compact ? parent.width : parent.width - root.master;
             status-inset: root.status-inset;
             y: -root.status-inset;
             height: parent.height + root.status-inset + root.navigation-inset;
             navigation-inset: root.navigation-inset; keyboard-visible: root.keyboard-visible;
-            visible: Telegram.tab == 0 && (root.chat-open || root.push > 0);
+            visible: Telegram.tab == 0 && (root.chat-open || root.push > 0)
+                && !(root.compact && Telegram.peer-open && !Telegram.group-chat && root.remaining <= 0);
             compact: root.compact; sidebar: root.compact ? 0px : root.master;
             my-photo: Telegram.my-photo; my-letter: Telegram.letter; group-chat: Telegram.group-chat; text-offset: Telegram.text-offset; live: true; shown: Telegram.tab==0 && root.chat-open && !Telegram.peer-open && !Telegram.confirm-logout;
             chat-id: Telegram.selected == Telegram.saved-id ? -1 : Telegram.selected; title: Telegram.title;
-            subtitle: Telegram.connection != "" ? Telegram.connection : Telegram.selected == Telegram.saved-id ? ChatCopy.saved-subtitle : Telegram.display-subtitle;
+            avatar-id: root.header-chat == Telegram.saved-id ? -1 : root.header-chat;
+            subtitle: Telegram.connection != "" ? Telegram.connection : root.header-chat == Telegram.saved-id ? ChatCopy.saved-subtitle : Telegram.display-subtitle;
             profile => {
                 if Telegram.selected == Telegram.saved-id { Telegram.drill(3); }
                 else {
@@ -1167,11 +1219,21 @@ export component TelegramPage inherits Rectangle {
             draft <=> Telegram.draft; items: Telegram.messages;
             more: Telegram.more; revision: Telegram.revision; prepend: Telegram.prepend;
             read-enabled: Telegram.read-enabled;
+            prepare-back(pressed) => { Telegram.back-preparing = pressed; }
             back => { Telegram.back(); }
             history-handle:Telegram.selected;
             seen(rev) => { return Telegram.seen(Telegram.selected,rev); }
             deliver(text) => { return Telegram.send(Telegram.selected,text); }
         }
+        chat-rail:=HeaderRail {
+            visible:dialog.visible && Pick.count==0 && self.height>0px && Pick.menu<0;
+            x:dialog.x + dialog.side;
+            y:Metrics.action-top + Metrics.action-height + 9px;
+            width:dialog.width - 2*dialog.side;
+            player:Recorder.audio-kind!=0;
+            pinned:Dock.pinned;
+        }
+
         }
 
         Rectangle {
@@ -1185,12 +1247,30 @@ export component TelegramPage inherits Rectangle {
             x: (root.master - self.width)/2;
             y: parent.height - self.height - Metrics.toolbar-gap + root.toolbar-offset * (self.height + Metrics.toolbar-gap + root.navigation-inset + 12px);
             width: min(440px,root.master - (Metrics.phone ? 24px : 40px));
-            active-tab: Telegram.tab; unread: Preferences.tab-unread-badge ? Telegram.unread : "";
-            select(index) => { Telegram.navigate(index); }
+            routes: Preferences.tab-routes;
+            active-tab: root.active-route; unread: Preferences.tab-unread-badge ? Telegram.unread : "";
+            archive-unread: Preferences.tab-unread-badge && Telegram.archive-badge > 0 ? (Telegram.archive-badge > 99 ? "99+" : "" + Telegram.archive-badge) : "";
+            select(index) => {
+                if Telegram.saving {return;}
+                if index == 6 { Telegram.open-saved(); }
+                else if index == 3 { if Telegram.tab != 3 { Telegram.drill(3); } }
+                else if index == 5 || index == 0 {
+                    Telegram.navigate(0);
+                    if (index == 5) != Telegram.archive || Telegram.folder-title != "" {
+                        Telegram.folder-title="";
+                        Telegram.change-list(index == 5 ? -1 : 0);
+                    }
+                } else { Telegram.navigate(index); }
+            }
         }
         }
     }
     if root.compact && root.push > 0 && root.push < 1: TouchArea {}
+    PinSheet {
+        top: Metrics.mobile ? root.status-inset : 0px;
+        bottom:root.navigation-inset;
+        y:-self.top; height:parent.height + self.top + self.bottom;
+    }
     if root.chat-open && Pick.count > 0: SelectionBar {
         x: root.compact ? 0px : root.master;
         width: parent.width - self.x;
@@ -1233,6 +1313,11 @@ export component TelegramPage inherits Rectangle {
             if Telegram.group-chat && root.compact: BackButton { x: 12px; y: 12px; tapped => { Telegram.back(); } }
             if Telegram.group-chat && !root.compact: Action { x: 12px; y: 12px; width: 44px; label: "×"; clicked => { Telegram.back(); } }
         }
+    }
+    PlayQueue {
+        bottom:Metrics.mobile ? root.navigation-inset : 0px;
+        y:Metrics.mobile ? -root.status-inset : 0px;
+        height:parent.height - self.y + self.bottom;
     }
     if Telegram.picker: Directory { picker: true; }
     property <float> sheet-progress: Telegram.call-sheet ? 1 : 0;

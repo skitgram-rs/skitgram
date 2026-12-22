@@ -47,6 +47,7 @@ pub struct AndroidWindowAdapter {
     pub(crate) show_cursor_handles: Cell<bool>,
 
     pub(crate) last_drag: Cell<Option<std::time::Instant>>,
+    pub(crate) back_started: Cell<Option<std::time::Instant>>,
     pub(crate) fixture_motion: Cell<bool>,
     back_down_time: Cell<Option<i64>>,
     long_press: RefCell<Option<LongPressDetection>>,
@@ -208,6 +209,7 @@ impl AndroidWindowAdapter {
             offset: Default::default(),
             show_cursor_handles: Cell::new(false),
             last_drag: Cell::new(None),
+            back_started: Cell::new(None),
             fixture_motion: Cell::new(false),
             back_down_time: Cell::new(None),
             long_press: RefCell::default(),
@@ -216,6 +218,8 @@ impl AndroidWindowAdapter {
     }
 
     pub(crate) fn set_motion_rate(&self, rate: f32) {
+        self.java_helper.prefer_motion_rate(rate)
+            .unwrap_or_else(|e| print_jni_error(&self.app, e));
         if let Some(window) = self.app.native_window() {
             set_frame_rate(window.ptr().as_ptr().cast(), rate);
         }
@@ -402,7 +406,7 @@ impl AndroidWindowAdapter {
                         let position = position_for_event(motion_event, self.offset.get())
                             .to_logical(self.window.scale_factor());
                         crate::sample_touch(crate::TouchSample::Up, motion_event.event_time(), position.x, position.y);
-                        self.long_press.take();
+                        let tap = self.long_press.take().is_some();
 
                         WindowInner::from_pub(&self.window).process_mouse_input(
                             MouseEvent::Released {
@@ -414,7 +418,7 @@ impl AndroidWindowAdapter {
                         );
                         // PointerExited clears Slint's click counter. Keep it across
                         // taps on the active editor for word/paragraph selection.
-                        let editor_tap = WindowInner::from_pub(&self.window)
+                        let editor_tap = tap && WindowInner::from_pub(&self.window)
                             .focus_item.borrow().upgrade().is_some_and(|item| {
                                 item.downcast::<i_slint_core::items::TextInput>().is_some()
                                     && item.geometry().translate(item.map_to_window(Default::default()).to_vector())
@@ -454,6 +458,16 @@ impl AndroidWindowAdapter {
                             sq(lp.position.x - position.x) + sq(lp.position.y - position.y) > 100.
                         }) {
                             *lp = None;
+                            // The handles live in separate Android windows. A scroll
+                            // moves the editor underneath them without an IME event.
+                            #[cfg(feature = "native-activity")]
+                            if self.show_cursor_handles.replace(false)
+                                && WindowInner::from_pub(&self.window).focus_item.borrow().upgrade()
+                                    .is_some_and(|item| item.downcast::<i_slint_core::items::TextInput>().is_some())
+                            {
+                                self.java_helper.hide_input_handles()
+                                    .unwrap_or_else(|e| print_jni_error(&self.app, e));
+                            }
                         }
 
                         WindowInner::from_pub(&self.window).process_mouse_input(

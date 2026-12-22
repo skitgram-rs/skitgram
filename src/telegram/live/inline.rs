@@ -14,9 +14,14 @@ struct Current {
     key: String,
     paused: bool,
     progress: i32,
+    #[cfg(windows)]
+    seconds: i32,
     notified: bool,
     movie: bool,
     seek: Option<f32>,
+    rate: Option<f64>,
+    #[cfg(windows)]
+    gain: Option<f64>,
     frame: Option<Pixels>,
     frame_seen: bool,
     gif: bool,
@@ -56,7 +61,20 @@ pub(super) fn shutdown() {
 }
 fn stop(r: &Recorder) {
     shutdown();
+    r.set_scrubbing(false);
+    r.set_queue_open(false);
+    r.set_queue_pending(false);
+    r.set_queue(Default::default());
+    r.set_track_seconds(0);
+    r.set_queue_request(r.get_queue_request().wrapping_add(1));
     r.set_playing(Default::default());
+    r.set_audio_kind(0);
+    r.set_source_chat(0);
+    r.set_source_name(Default::default());
+    r.set_source_key(Default::default());
+    r.set_track(Default::default());
+    r.set_artist(Default::default());
+    r.set_rate(1.);
     r.set_note_image(Default::default());
     r.set_fraction(0.);
     r.set_note_paused(false);
@@ -101,10 +119,33 @@ pub(super) fn seek(f: f32) {
         }
     });
 }
+fn is_audio(t:playback::Ticket)->bool {matches!(t.kind,3|5|6)}
+pub(super) fn portable()->bool {
+    ACTIVE.with_borrow(|a|a.as_ref().and_then(|s|s.lock().unwrap().ticket).is_some_and(is_audio))
+}
+pub(super) fn gain(_value:f32) {
+    #[cfg(windows)]
+    ACTIVE.with_borrow(|a| if let Some(s)=a {
+        s.lock().unwrap().gain=Some(_value.clamp(0.,1.) as f64);
+    });
+}
+pub(super) fn speed(r:&Recorder){
+    let rate=if r.get_rate()<1.25 {1.5} else if r.get_rate()<1.75 {2.}else{1.};
+    ACTIVE.with_borrow(|a|if let Some(s)=a {
+        s.lock().unwrap().rate=Some(rate as f64);
+        #[cfg(target_os="android")]
+        android(43,&rate.to_string());
+    });
+    r.set_rate(rate);
+}
 pub(super) fn reconcile(ui: &MainWindow) {
     let ticket =
         ACTIVE.with_borrow(|slot| slot.as_ref().and_then(|state| state.lock().unwrap().ticket));
-    if ticket.is_some_and(|t| valid(ui, t).is_none()) {
+    if ticket.is_some_and(|t| {
+        // A playing audio session owns its open file after the source list
+        // is unmounted. Still reject a changed/removed item in the live chat.
+        (!is_audio(t) || (t.shelf.is_none() && valid_scope(ui,t))) && valid(ui,t).is_none()
+    }) {
         stop(&ui.global::<Recorder>());
     }
 }
@@ -115,6 +156,8 @@ pub(super) fn play(r: &Recorder, ticket: playback::Ticket, file: playback::Media
     r.set_playing(key.clone());
     let state = Arc::new(Mutex::new(Current {
         ticket: Some(ticket),
+        #[cfg(windows)]
+        gain: Some(if r.get_muted(){0.}else{r.get_volume() as f64}),
         movie: matches!(ticket.kind, 2 | 4),
         gif: file.gif,
         key: key.to_string(),
@@ -324,11 +367,12 @@ pub(super) fn tick(ui: &MainWindow) {
     let r = ui.global::<Recorder>();
     let mut s = state.lock().unwrap();
     let Some(ticket) = s.ticket else { return };
-    let valid = valid_scope(ui, ticket) && !r.get_busy() && r.get_playing() == s.key.as_str();
+    let scope=if is_audio(ticket){g.get_ready() && r.get_serial()==ticket.seq}else{valid_scope(ui,ticket)};
+    let valid = scope && !r.get_busy() && r.get_playing() == s.key.as_str();
     #[cfg(target_os = "android")]
     if valid && !s.done && !s.gif {
         let side =
-            (!s.paused && (s.movie || ticket.kind == 3)).then_some(if s.movie { 640 } else { 256 });
+            (!s.paused && (s.movie || (ticket.kind == 3 && r.get_source_chat()==g.get_selected() && g.get_tab()==0))).then_some(if s.movie { 640 } else { 256 });
         let (position, frame) = sample(side, None).unwrap_or((-2, None));
         if !s.sample(position, frame) {
             return;
@@ -338,6 +382,10 @@ pub(super) fn tick(ui: &MainWindow) {
         let failed = s.failed && valid;
         let movie = s.movie;
         drop(s);
+        if valid && !failed && ticket.kind==6 && queue::advance(&r,false,true) {
+            CLOCK.with(|clock| clock.stop());
+            return;
+        }
         stop(&r);
         if failed {
             if movie {
@@ -347,6 +395,15 @@ pub(super) fn tick(ui: &MainWindow) {
             g.invoke_show_media_notice(crate::MediaNoticeKind::PlaybackFailed)
         }
         return;
+    }
+    if ticket.kind==6 && r.get_track_seconds()<=0 {
+        #[cfg(target_os="android")]
+        let seconds = android(44,"");
+        #[cfg(windows)]
+        let seconds = s.seconds;
+        #[cfg(not(any(windows,target_os="android")))]
+        let seconds = 0;
+        if seconds>0 {r.set_track_seconds(seconds);}
     }
     let advancing = s.advanced();
     if s.frame.is_some() {
@@ -502,6 +559,7 @@ fn run(
     if state.lock().unwrap().done {
         return Ok(());
     }
+    if let Some(gain)=state.lock().unwrap().gain.take() {player.SetVolume(gain)?;}
     player.Play()?;
     let mut paused = false;
     loop {
@@ -512,6 +570,9 @@ fn run(
         if done {
             break;
         }
+        if let Some(gain)=state.lock().unwrap().gain.take() {player.SetVolume(gain)?;}
+        let rate=state.lock().unwrap().rate.take();
+        if let Some(speed)=rate {session.SetPlaybackRate(speed)?;}
         let seek = state.lock().unwrap().seek.take();
         if let Some(f) = seek {
             let mut duration = session.NaturalDuration()?;
@@ -529,7 +590,11 @@ fn run(
         if !paused {
             let duration = session.NaturalDuration()?.Duration.max(1);
             let pos = session.Position()?.Duration;
-            state.lock().unwrap().progress = (pos * 10000 / duration) as i32;
+            {
+                let mut s=state.lock().unwrap();
+                s.seconds=(duration/10_000_000) as i32;
+                if !s.paused && s.seek.is_none() {s.progress = (pos * 10000 / duration) as i32;}
+            }
             if let Some(surface) = surface
                 .as_ref()
                 .filter(|_| state.lock().unwrap().frame.is_none())

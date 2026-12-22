@@ -69,6 +69,11 @@ impl Media {
         }
         (kind, id)
     }
+    pub fn status_file(&mut self,file:&Value)->i64 {
+        let id=self.file(file);
+        if id>0 {self.tiles.insert(id,3);}
+        id
+    }
     pub fn file(&mut self, file: &Value) -> i64 {
         let Some(id) = file["id"].as_i64().filter(|n| *n > 0) else {
             return 0;
@@ -273,6 +278,7 @@ pub(super) fn avatar(path: &str, kind: i32) -> Option<Vec<u8>> {
         .ok()?
         .resize_to_fill(128, 128, image::imageops::FilterType::Triangle)
         .into_rgba8();
+    if kind==3 { return Some(img.into_raw()); } // preserve transparent emoji edges
     for (x, y, p) in img.enumerate_pixels_mut() {
         let radius = if matches!(kind, 1 | 2) { 20.0 } else { 64.0 };
         let edge = |v: u32| ((v as f32 - 63.5).abs() - (64.0 - radius)).max(0.0);
@@ -281,12 +287,32 @@ pub(super) fn avatar(path: &str, kind: i32) -> Option<Vec<u8>> {
     }
     Some(img.into_raw())
 }
-fn position(m: &mut Meta, v: &Value) {
-    if v["list"]["@type"] == "chatListMain" {
-        m.pinned = v["is_pinned"] == true
-    }
-}
 impl Inbox {
+    pub(super) fn is_pinned(&self, chat: i64) -> bool {
+        self.pinned_in.get(&chat).is_some_and(|lists| lists.contains(&self.list_id))
+    }
+
+    fn update_pin(&mut self, chat: i64, pos: &Value) {
+        let list = &pos["list"];
+        let key = match list["@type"].as_str() {
+            Some("chatListMain") => 0,
+            Some("chatListArchive") => -1,
+            Some("chatListFolder") => {
+                let Some(id) = list["chat_folder_id"].as_i64().filter(|n| *n > 0) else { return };
+                id
+            }
+            _ => return,
+        };
+        // TDLib serializes int64 order as a string. Zero removes the position.
+        if pos["is_pinned"] == true && pos["order"] != "0" && pos["order"] != 0 {
+            let lists = self.pinned_in.entry(chat).or_default();
+            if !lists.contains(&key) { lists.push(key); }
+        } else if let Some(lists) = self.pinned_in.get_mut(&chat) {
+            lists.retain(|&id| id != key);
+            if lists.is_empty() { self.pinned_in.remove(&chat); }
+        }
+    }
+
     pub fn metadata(&mut self, v: &Value) {
         let t = v["@type"].as_str().unwrap_or("");
         let c = if t == "updateNewChat" { &v["chat"] } else { v };
@@ -355,13 +381,20 @@ impl Inbox {
             // A full chat snapshot without a last message replaces the old preview.
             m.dialog_media_preview = None;
         }
-        for pos in c["positions"].as_array().into_iter().flatten() {
-            position(m, pos)
+        // A positions vector is a complete snapshot. A single position
+        // changes only that list, even when it isn't currently visible.
+        if let Some(positions) = c["positions"].as_array() {
+            self.pinned_in.remove(&id);
+            for pos in positions {
+                self.update_pin(id, pos);
+            }
         }
-        position(m, &c["position"]);
+        if t == "updateChatPosition" {
+            self.update_pin(id, &c["position"]);
+        }
         if matches!(
             t,
-            "updateChatReadOutbox" | "updateChatPhoto" | "updateChatPosition"
+            "updateChatReadOutbox" | "updateChatPhoto" | "updateChatPosition" | "updateChatDraftMessage"
         ) {
             self.dirty |= self.order.contains(&id);
         }
@@ -434,7 +467,7 @@ impl Inbox {
         }
         Some(
             json!({"@type":"sendMessage","chat_id":id,"@extra":{"send":h},
-            "input_message_content":{"@type":"inputMessageText","text":{"@type":"formattedText","text":text,"entities":[]},"clear_draft":false}}),
+            "input_message_content":{"@type":"inputMessageText","text":{"@type":"formattedText","text":text,"entities":[]},"clear_draft":!self.protected_drafts.contains(&id)}}),
         )
     }
     pub fn seen_request(&mut self, h: i32, revision: u32, visible: &[i64]) -> Option<Value> {

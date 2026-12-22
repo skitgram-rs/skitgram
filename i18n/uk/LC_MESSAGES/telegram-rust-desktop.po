@@ -1,0 +1,1975 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: SkitGram\n"
+"Language: uk\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<12 || n%100>14) ? 1 : 2);\n"
+
+msgctxt "nav.tab.contacts"
+msgid "Contacts"
+msgstr "Контакти"
+
+msgctxt "nav.tab.calls"
+msgid "Calls"
+msgstr "Дзвінки"
+
+msgctxt "nav.tab.chats"
+msgid "Chats"
+msgstr "Чати"
+
+msgctxt "nav.tab.settings"
+msgid "Settings"
+msgstr "Налаштування"
+
+msgctxt "settings.menu.profile"
+msgid "My Profile"
+msgstr "Мій профіль"
+
+msgctxt "settings.menu.saved"
+msgid "Saved Messages"
+msgstr "Збережені повідомлення"
+
+msgctxt "settings.menu.calls"
+msgid "Recent Calls"
+msgstr "Нещодавні дзвінки"
+
+msgctxt "settings.appearance.title"
+msgid "Appearance"
+msgstr "Оформлення"
+
+msgctxt "settings.folders.title"
+msgid "Chat Folders"
+msgstr "Папки чатів"
+
+msgctxt "settings.notifications.title"
+msgid "Notifications and Sounds"
+msgstr "Сповіщення та звуки"
+
+msgctxt "settings.privacy.title"
+msgid "Privacy"
+msgstr "Приватність"
+
+msgctxt "settings.data.title"
+msgid "Data and Storage"
+msgstr "Дані та сховище"
+
+msgctxt "settings.devices.title"
+msgid "Devices"
+msgstr "Пристрої"
+
+msgctxt "settings.language.title"
+msgid "Language"
+msgstr "Мова"
+
+msgctxt "settings.premium.title"
+msgid "Premium and Gifts"
+msgstr "Premium і подарунки"
+
+msgctxt "auth.action.sign-in"
+msgid "Log In"
+msgstr "Увійти"
+
+msgctxt "auth.action.wait"
+msgid "Please wait…"
+msgstr "Зачекайте…"
+
+msgctxt "auth.action.continue"
+msgid "Continue"
+msgstr "Продовжити"
+
+msgctxt "settings.language.interface"
+msgid "Interface language"
+msgstr "Мова інтерфейсу"
+
+msgctxt "settings.language.system"
+msgid "System default"
+msgstr "Як у системі"
+
+msgctxt "auth.stage.starting.heading"
+msgid "Starting TDLib"
+msgstr "Запуск TDLib"
+
+msgctxt "auth.stage.starting.description"
+msgid "Opening local storage…"
+msgstr "Відкриваємо локальне сховище…"
+
+msgctxt "auth.stage.local-database.heading"
+msgid "Local database"
+msgstr "Локальна база даних"
+
+msgctxt "auth.stage.local-database.description"
+msgid "Enter the existing passphrase for this local database. After you log in successfully, SkitGram will try to remove the extra local password."
+msgstr "Введіть попередню парольну фразу один раз. Після успішного входу SkitGram спробує видалити додатковий пароль до локальної бази даних."
+
+msgctxt "auth.stage.local-database.hint"
+msgid "Passphrase for this database"
+msgstr "Парольна фраза для цієї бази"
+
+msgctxt "auth.stage.phone.heading"
+msgid "Phone number"
+msgstr "Номер телефону"
+
+msgctxt "auth.stage.phone.description"
+msgid "SkitGram is an unofficial client that uses the Telegram API. Enter your phone number with the country code to log in to Telegram."
+msgstr "SkitGram використовує API Telegram, але не є офіційним клієнтом. Щоб увійти в Telegram, введіть номер телефону з кодом країни."
+
+msgctxt "auth.stage.phone.hint"
+msgid "+…"
+msgstr "+…"
+
+msgctxt "auth.stage.email.heading"
+msgid "Email address"
+msgstr "Електронна адреса"
+
+msgctxt "auth.stage.email.description"
+msgid "Enter your email address to confirm your login."
+msgstr "Щоб підтвердити вхід, введіть свою електронну адресу."
+
+msgctxt "auth.stage.email.hint"
+msgid "Email address"
+msgstr "Електронна адреса"
+
+msgctxt "auth.stage.email-code.heading"
+msgid "Email code"
+msgstr "Код із листа"
+
+msgctxt "auth.stage.email-code.description"
+msgid "Enter the code from your email."
+msgstr "Введіть код, який ви отримали електронною поштою."
+
+msgctxt "auth.stage.email-code.hint"
+msgid "Email code"
+msgstr "Код із листа"
+
+msgctxt "auth.stage.confirmation-code.heading"
+msgid "Confirm your login"
+msgstr "Підтвердьте вхід"
+
+msgctxt "auth.stage.confirmation-code.description"
+msgid "Check your Telegram messages on other devices or your SMS. Do not share this code with anyone."
+msgstr "Знайдіть код у SMS або в повідомленні Telegram на іншому пристрої. Нікому не передавайте цей код."
+
+msgctxt "auth.stage.confirmation-code.hint"
+msgid "Confirmation code"
+msgstr "Код підтвердження"
+
+msgctxt "auth.stage.password.heading"
+msgid "Two-step verification"
+msgstr "Двоетапна перевірка"
+
+msgctxt "auth.stage.password.description"
+msgid "Enter your Telegram cloud password."
+msgstr "Введіть свій хмарний пароль Telegram."
+
+msgctxt "auth.stage.password.hint"
+msgid "Telegram password"
+msgstr "Пароль Telegram"
+
+msgctxt "auth.stage.logging-out.heading"
+msgid "Signing out"
+msgstr "Вихід з облікового запису"
+
+msgctxt "auth.stage.logging-out.description"
+msgid "Wait for the database to close."
+msgstr "Зачекайте, поки закриється база даних."
+
+msgctxt "auth.stage.unsupported.heading"
+msgid "Additional verification"
+msgstr "Додаткова перевірка"
+
+msgctxt "auth.stage.unsupported.description"
+msgid "This login method is not supported yet. Log in to an existing account with your phone number."
+msgstr "Цей спосіб входу поки що не підтримується. Увійдіть у наявний обліковий запис за номером телефону."
+
+msgctxt "auth.stage.ended.description"
+msgid "Open Telegram to continue."
+msgstr "Щоб продовжити, відкрийте Telegram."
+
+msgctxt "settings.folders.choose-help"
+msgid "Choose a folder to open it in your chat list."
+msgstr "Виберіть папку, щоб відкрити її у списку чатів."
+
+msgctxt "settings.folders.all-chats"
+msgid "All Chats"
+msgstr "Усі чати"
+
+msgctxt "settings.notifications.account-help"
+msgid "Notification settings for private chats, groups, and channels apply to your Telegram account."
+msgstr "Лише налаштування сповіщень для особистих чатів, груп і каналів діють на рівні облікового запису Telegram."
+
+msgctxt "settings.notifications.message-heading"
+msgid "MESSAGE NOTIFICATIONS"
+msgstr "СПОВІЩЕННЯ ПРО ПОВІДОМЛЕННЯ"
+
+msgctxt "settings.notifications.system.label"
+msgid "System notifications"
+msgstr "Системні сповіщення"
+
+msgctxt "settings.notifications.system.windows-detail"
+msgid "Without message text, including when SkitGram is in the system tray"
+msgstr "Без тексту повідомлень. Сповіщення надходять і коли SkitGram у треї."
+
+msgctxt "settings.notifications.system.mobile-detail"
+msgid "While SkitGram is running"
+msgstr "Поки працює SkitGram"
+
+msgctxt "settings.notifications.permission.connected-windows"
+msgid "Connected. If banners do not appear, check Notification Center and Do Not Disturb."
+msgstr "Підключено. Якщо банери не з’являються, перевірте центр сповіщень і режим «Не турбувати»."
+
+msgctxt "settings.notifications.permission.connected-mobile"
+msgid "Connected."
+msgstr "Підключено."
+
+msgctxt "settings.notifications.permission.connecting"
+msgid "Checking…"
+msgstr "Перевірка…"
+
+msgctxt "settings.notifications.permission.portable-launcher"
+msgid "Run the original portable EXE, not the SkitGram.exe extracted from it."
+msgstr "Запустіть зовнішній EXE-файл, що містить портативну версію, а не розпакований SkitGram.exe."
+
+msgctxt "settings.notifications.permission.outdated-shortcut"
+msgid "The shortcut still points to an earlier build. Connect this copy of SkitGram."
+msgstr "Ярлик досі веде до попередньої збірки. Підключіть цю копію SkitGram."
+
+msgctxt "settings.notifications.permission.shortcut-collision"
+msgid "The Start menu already has another shortcut with this name. SkitGram will not overwrite it."
+msgstr "У меню «Пуск» уже є інший ярлик із такою назвою. SkitGram не замінить його."
+
+msgctxt "settings.notifications.permission.app-disabled"
+msgid "Notifications for SkitGram are turned off in Windows settings."
+msgstr "Сповіщення SkitGram вимкнено в налаштуваннях Windows."
+
+msgctxt "settings.notifications.permission.user-disabled"
+msgid "Notifications are turned off for this Windows user."
+msgstr "Для цього користувача Windows сповіщення вимкнено."
+
+msgctxt "settings.notifications.permission.policy-disabled"
+msgid "Windows policy blocks notifications."
+msgstr "Політика Windows блокує сповіщення."
+
+msgctxt "settings.notifications.permission.windows-refused"
+msgid "Could not check or set up Windows notifications. Check Windows settings and try again."
+msgstr "Не вдалося перевірити або налаштувати сповіщення Windows. Перегляньте налаштування системи й спробуйте ще раз."
+
+msgctxt "settings.notifications.permission.portable-connect"
+msgid "Connect this portable copy to receive notifications."
+msgstr "Щоб отримувати сповіщення, підключіть цю портативну копію."
+
+msgctxt "settings.notifications.permission.mobile-blocked"
+msgid "System notifications are blocked or not set up."
+msgstr "Системні сповіщення заблоковано або не налаштовано."
+
+msgctxt "settings.notifications.permission.mobile-permission"
+msgid "System permission is required."
+msgstr "Потрібен дозвіл системи."
+
+msgctxt "settings.notifications.action.allow-android"
+msgid "Allow in Android"
+msgstr "Дозволити в Android"
+
+msgctxt "settings.notifications.action.retry"
+msgid "Check Again"
+msgstr "Перевірити ще раз"
+
+msgctxt "settings.notifications.action.connect-windows"
+msgid "Connect in Windows"
+msgstr "Підключити у Windows"
+
+msgctxt "settings.notifications.shortcut-help"
+msgid "Connecting only creates or updates the SkitGram shortcut in the Start menu."
+msgstr "Під час підключення лише створюється або оновлюється ярлик SkitGram у меню «Пуск»."
+
+msgctxt "settings.notifications.action.open-android-settings"
+msgid "Open Android Settings"
+msgstr "Відкрити налаштування Android"
+
+msgctxt "settings.notifications.preview.label"
+msgid "Show previews"
+msgstr "Попередній перегляд"
+
+msgctxt "settings.notifications.preview.help"
+msgid "Only when allowed by Telegram. Hidden on the lock screen."
+msgstr "Лише з дозволу Telegram. Приховано на екрані блокування."
+
+msgctxt "settings.notifications.chat-scope.private"
+msgid "Private Chats"
+msgstr "Особисті чати"
+
+msgctxt "settings.notifications.chat-scope.groups"
+msgid "Groups"
+msgstr "Групи"
+
+msgctxt "settings.notifications.chat-scope.channels"
+msgid "Channels"
+msgstr "Канали"
+
+msgctxt "settings.notifications.unread.heading"
+msgid "CHATS TAB BADGE"
+msgstr "ЛІЧИЛЬНИК НА ВКЛАДЦІ «ЧАТИ»"
+
+msgctxt "settings.notifications.unread.label"
+msgid "Unread message count"
+msgstr "Число непрочитаних повідомлень"
+
+msgctxt "settings.notifications.unread.help"
+msgid "On the tab bar only"
+msgstr "Лише на панелі вкладок"
+
+msgctxt "settings.appearance.theme.classic"
+msgid "Classic"
+msgstr "Класична"
+
+msgctxt "settings.appearance.theme.twilight"
+msgid "Twilight"
+msgstr "Сутінки"
+
+msgctxt "settings.appearance.theme.ocean"
+msgid "Ocean"
+msgstr "Океан"
+
+msgctxt "settings.appearance.theme.custom"
+msgid "Custom"
+msgstr "Власна"
+
+msgctxt "settings.appearance.text-size.smaller"
+msgid "Smaller"
+msgstr "Менший"
+
+msgctxt "settings.appearance.text-size.normal"
+msgid "Normal"
+msgstr "Звичайний"
+
+msgctxt "settings.appearance.text-size.larger"
+msgid "Larger"
+msgstr "Більший"
+
+msgctxt "settings.appearance.theme.heading"
+msgid "THEME"
+msgstr "ТЕМА"
+
+msgctxt "settings.appearance.chat.heading"
+msgid "CHAT"
+msgstr "ЧАТ"
+
+msgctxt "settings.appearance.theme.label"
+msgid "Color theme"
+msgstr "Колірна тема"
+
+msgctxt "settings.appearance.colors.editor"
+msgid "Color Editor"
+msgstr "Редактор кольорів"
+
+msgctxt "settings.appearance.colors.open"
+msgid "Edit Background and Accent"
+msgstr "Тло й акцентний колір"
+
+msgctxt "settings.appearance.colors.help"
+msgid "Enter colors in #RRGGBB format. The samples on the left show the applied colors."
+msgstr "Введіть кольори у форматі #RRGGBB. Зразки ліворуч показують застосовані кольори."
+
+msgctxt "settings.appearance.colors.accent"
+msgid "Light accent"
+msgstr "Світлий акцентний колір"
+
+msgctxt "settings.appearance.colors.background"
+msgid "Dark background"
+msgstr "Темне тло"
+
+msgctxt "settings.appearance.theme.reset"
+msgid "Reset Theme"
+msgstr "Скинути тему"
+
+msgctxt "settings.appearance.text-size.current"
+msgid "Chat text size: {}"
+msgstr "Розмір тексту в чаті: {}"
+
+msgctxt "settings.data.usage.heading"
+msgid "SPACE ON DEVICE"
+msgstr "МІСЦЕ НА ПРИСТРОЇ"
+
+msgctxt "settings.data.usage.files"
+msgid "Files"
+msgstr "Файли"
+
+msgctxt "settings.data.usage.database"
+msgid "Database"
+msgstr "База даних"
+
+msgctxt "settings.data.usage.count"
+msgid "File count"
+msgstr "Кількість файлів"
+
+msgctxt "settings.data.usage.loading"
+msgid "Getting storage information…"
+msgstr "Отримуємо відомості про сховище…"
+
+msgctxt "settings.data.usage.failed"
+msgid "Could not get storage information. Try again."
+msgstr "Не вдалося отримати відомості про сховище. Спробуйте ще раз."
+
+msgctxt "settings.data.usage.estimate"
+msgid "These TDLib estimates do not show the total size of the app or how much space you could free."
+msgstr "Це оцінка TDLib, а не загальний розмір застосунку чи обсяг місця, яке можна звільнити."
+
+msgctxt "settings.devices.list.heading"
+msgid "ACTIVE SESSIONS"
+msgstr "АКТИВНІ СЕАНСИ"
+
+msgctxt "settings.devices.list.accessible"
+msgid "Active sessions"
+msgstr "Активні сеанси"
+
+msgctxt "settings.devices.list.loading"
+msgid "Getting sessions…"
+msgstr "Отримуємо список сеансів…"
+
+msgctxt "settings.devices.list.failed"
+msgid "Could not get sessions. Try again."
+msgstr "Не вдалося отримати список сеансів. Спробуйте ще раз."
+
+msgctxt "settings.devices.list.empty"
+msgid "No active sessions."
+msgstr "Немає активних сеансів."
+
+msgctxt "settings.devices.row.fallback"
+msgid "Device"
+msgstr "Пристрій"
+
+msgctxt "settings.devices.row.current"
+msgid "This session"
+msgstr "Цей сеанс"
+
+msgctxt "settings.devices.row.current-accessible"
+msgid "This session. {}"
+msgstr "Цей сеанс. {}"
+
+msgctxt "settings.devices.list.refresh"
+msgid "Refresh List"
+msgstr "Оновити список"
+
+msgctxt "action.common.close"
+msgid "Close"
+msgstr "Закрити"
+
+msgctxt "action.common.apply"
+msgid "Apply"
+msgstr "Застосувати"
+
+msgctxt "action.common.retry"
+msgid "Try Again"
+msgstr "Спробувати ще раз"
+
+msgctxt "action.common.refresh"
+msgid "Refresh"
+msgstr "Оновити"
+
+# Follow-up draft: 43 further frozen UI strings (27 chat/picker + 16 privacy), 158 total.
+msgctxt "chat.message-action.reply"
+msgid "Reply"
+msgstr "Відповісти"
+
+msgctxt "chat.message-action.copy"
+msgid "Copy"
+msgstr "Копіювати"
+
+msgctxt "chat.message-action.pin"
+msgid "Pin"
+msgstr "Закріпити"
+
+msgctxt "chat.message-action.forward"
+msgid "Forward"
+msgstr "Переслати"
+
+msgctxt "chat.message-action.edit"
+msgid "Edit"
+msgstr "Редагувати"
+
+msgctxt "chat.message-action.delete"
+msgid "Delete"
+msgstr "Видалити"
+
+msgctxt "chat.composer.placeholder"
+msgid "Message..."
+msgstr "Повідомлення…"
+
+msgctxt "chat.composer.saving-edit"
+msgid "Saving…"
+msgstr "Збереження…"
+
+msgctxt "chat.composer.editing"
+msgid "Editing Message"
+msgstr "Редагування повідомлення"
+
+msgctxt "chat.composer.reply-to"
+msgid "Replying to {}"
+msgstr "У відповідь: {}"
+
+msgctxt "chat.composer.open-picker"
+msgid "Stickers, emoji, and GIFs"
+msgstr "Стікери, емодзі та GIF"
+
+msgctxt "chat.composer.open-keyboard"
+msgid "Keyboard"
+msgstr "Клавіатура"
+
+msgctxt "action.common.cancel"
+msgid "Cancel"
+msgstr "Скасувати"
+
+msgctxt "chat.picker.tab.stickers"
+msgid "Stickers"
+msgstr "Стікери"
+
+msgctxt "chat.picker.tab.emoji"
+msgid "Emoji"
+msgstr "Емодзі"
+
+msgctxt "chat.picker.tab.gifs"
+msgid "GIFs"
+msgstr "GIF"
+
+msgctxt "chat.picker.search.gifs"
+msgid "Search saved GIFs"
+msgstr "Пошук збережених GIF"
+
+msgctxt "chat.picker.search.emoji"
+msgid "Search emoji"
+msgstr "Пошук емодзі"
+
+msgctxt "chat.picker.search.stickers"
+msgid "Search stickers"
+msgstr "Пошук стікерів"
+
+msgctxt "chat.picker.search.short"
+msgid "Search"
+msgstr "Пошук"
+
+msgctxt "chat.picker.search.clear"
+msgid "Clear search"
+msgstr "Очистити пошук"
+
+msgctxt "chat.picker.search.categories"
+msgid "Categories"
+msgstr "Категорії"
+
+msgctxt "chat.picker.sticker-packs"
+msgid "Sticker packs"
+msgstr "Набори стікерів"
+
+msgctxt "chat.picker.editing-emoji-only"
+msgid "Only emoji are available while editing."
+msgstr "Під час редагування доступні лише емодзі."
+
+msgctxt "chat.picker.premium.heading"
+msgid "Popular Premium packs"
+msgstr "Популярні набори Premium"
+
+msgctxt "chat.picker.premium.list"
+msgid "Premium packs"
+msgstr "Набори Premium"
+
+msgctxt "chat.picker.all-stickers"
+msgid "All Stickers"
+msgstr "Усі стікери"
+
+msgctxt "settings.privacy.status.loading"
+msgid "Checking…"
+msgstr "Перевірка…"
+
+msgctxt "settings.privacy.status.failed"
+msgid "Could not refresh"
+msgstr "Не вдалося оновити"
+
+msgctxt "settings.privacy.status.unknown"
+msgid "Unknown"
+msgstr "Невідомо"
+
+msgctxt "settings.privacy.status.idle"
+msgid "Not checked"
+msgstr "Не перевірено"
+
+msgctxt "settings.privacy.device.heading"
+msgid "ON THIS DEVICE"
+msgstr "НА ЦЬОМУ ПРИСТРОЇ"
+
+msgctxt "settings.privacy.auto-read.label"
+msgid "Mark as read automatically"
+msgstr "Автоматична позначка «Прочитано»"
+
+msgctxt "settings.privacy.auto-read.help"
+msgid "Mark visible incoming messages as read at the end of the active chat"
+msgstr "Видимі вхідні повідомлення в кінці активного чату"
+
+msgctxt "settings.privacy.account.heading"
+msgid "TELEGRAM ACCOUNT"
+msgstr "ОБЛІКОВИЙ ЗАПИС TELEGRAM"
+
+msgctxt "settings.privacy.phone.label"
+msgid "Who can see your phone number"
+msgstr "Хто бачить ваш номер телефону"
+
+msgctxt "settings.privacy.phone.everyone"
+msgid "Everyone"
+msgstr "Усі"
+
+msgctxt "settings.privacy.phone.contacts"
+msgid "Contacts only"
+msgstr "Лише контакти"
+
+msgctxt "settings.privacy.phone.nobody"
+msgid "Nobody"
+msgstr "Ніхто"
+
+msgctxt "settings.privacy.phone.special"
+msgid "Custom rules"
+msgstr "Власні правила"
+
+msgctxt "settings.privacy.inactivity.label"
+msgid "Account deletion after inactivity"
+msgstr "Видалення облікового запису після періоду неактивності"
+
+msgctxt "settings.privacy.inactivity.days"
+msgid "{} days"
+msgstr "{} дн."
+
+msgctxt "settings.privacy.account.read-only"
+msgid "Read-only. Values reflect the last check."
+msgstr "Лише перегляд. Дані станом на останню перевірку."
+
+# Follow-up draft: 20 frozen reply/chat-list entries, 178 total. Windows shell is not included.
+msgctxt "chat.composer.reply-to-own-message"
+msgid "Replying to your own message"
+msgstr "Відповідь на своє повідомлення"
+
+msgctxt "chat.composer.reply-to-unknown-message"
+msgid "Replying to a message"
+msgstr "Відповідь на повідомлення"
+
+msgctxt "chat.list.empty.loading"
+msgid "Loading…"
+msgstr "Завантаження…"
+
+msgctxt "chat.list.empty.archive"
+msgid "The archive is empty"
+msgstr "Архів порожній"
+
+msgctxt "chat.list.empty.search"
+msgid "No results found"
+msgstr "Нічого не знайдено"
+
+msgctxt "chat.list.empty.chats"
+msgid "No chats"
+msgstr "Немає чатів"
+
+msgctxt "chat.list.action.edit"
+msgid "Edit"
+msgstr "Змін."
+
+msgctxt "chat.list.action.done"
+msgid "Done"
+msgstr "Готово"
+
+msgctxt "chat.list.heading.archive"
+msgid "Archive"
+msgstr "Архів"
+
+msgctxt "chat.list.heading.folder"
+msgid "Folder"
+msgstr "Папка"
+
+msgctxt "chat.list.selected-chats"
+msgid "Selected {n} chat"
+msgid_plural "Selected {n} chats"
+msgstr[0] "Вибрано {n} чат"
+msgstr[1] "Вибрано {n} чати"
+msgstr[2] "Вибрано {n} чатів"
+
+msgctxt "chat.list.action.read-all"
+msgid "Mark All Read"
+msgstr "Усі як прочитані"
+
+msgctxt "chat.list.action.read"
+msgid "Mark Read"
+msgstr "Як прочитані"
+
+msgctxt "chat.list.action.unarchive"
+msgid "Unarchive"
+msgstr "З архіву"
+
+msgctxt "chat.list.action.archive"
+msgid "Archive"
+msgstr "До архіву"
+
+msgctxt "chat.conversation.empty.saved"
+msgid "Save messages and notes here"
+msgstr "Зберігайте тут повідомлення й нотатки"
+
+msgctxt "chat.conversation.empty.messages"
+msgid "No messages yet"
+msgstr "Повідомлень ще немає"
+
+msgctxt "chat.conversation.retry-load"
+msgid "Try Loading Again"
+msgstr "Повторити завантаження"
+
+msgctxt "chat.selection.selected-messages"
+msgid "Selected {}"
+msgstr "Вибрано {}"
+
+msgctxt "chat.selection.share"
+msgid "Share"
+msgstr "Поділитися"
+
+# Follow-up draft: 47 frozen Windows, settings and directory/account strings; 225 total. Not for release.
+msgctxt "native.windows.notice.new-message"
+msgid "New message"
+msgstr "Нове повідомлення"
+
+msgctxt "native.windows.tray.open-app"
+msgid "Open SkitGram"
+msgstr "Відкрити SkitGram"
+
+msgctxt "native.windows.tray.quit-app"
+msgid "Quit SkitGram"
+msgstr "Завершити роботу SkitGram"
+
+msgctxt "settings.appearance.graphics.heading"
+msgid "GRAPHICS"
+msgstr "ГРАФІКА"
+
+msgctxt "settings.appearance.graphics.quality"
+msgid "Glass quality"
+msgstr "Якість скла"
+
+msgctxt "settings.appearance.graphics.mode.auto"
+msgid "Auto"
+msgstr "Авто"
+
+msgctxt "settings.appearance.graphics.mode.basic"
+msgid "Basic"
+msgstr "Спрощена"
+
+msgctxt "settings.appearance.graphics.mode.glass"
+msgid "Glass"
+msgstr "Скло"
+
+msgctxt "settings.appearance.graphics.mode.liquid"
+msgid "Liquid Glass"
+msgstr "Рідке скло"
+
+msgctxt "settings.appearance.graphics.auto.basic"
+msgid "Auto: basic. Basic graphics use fewer resources."
+msgstr "Авто: спрощена графіка. Вона потребує менше ресурсів."
+
+msgctxt "settings.appearance.graphics.auto.glass"
+msgid "Auto: glass. Basic graphics use fewer resources."
+msgstr "Авто: скло. Спрощена графіка потребує менше ресурсів."
+
+msgctxt "settings.appearance.graphics.auto.liquid"
+msgid "Auto: liquid glass. Basic graphics use fewer resources."
+msgstr "Авто: рідке скло. Спрощена графіка потребує менше ресурсів."
+
+msgctxt "settings.appearance.graphics.blur-unavailable"
+msgid "Blur is unavailable with this renderer. You may need to restart after changing graphics settings."
+msgstr "З поточним рендерером розмиття недоступне. Після зміни налаштувань графіки може знадобитися перезапуск."
+
+msgctxt "settings.appearance.graphics.motion.label"
+msgid "Disable transition animations"
+msgstr "Вимкнути анімацію переходів"
+
+msgctxt "settings.appearance.graphics.motion.help"
+msgid "When switching tabs and opening screens"
+msgstr "Під час зміни вкладок і відкриття екранів"
+
+msgctxt "settings.data.autoplay.heading"
+msgid "AUTOPLAY IN CHATS"
+msgstr "АВТОВІДТВОРЕННЯ В ЧАТАХ"
+
+msgctxt "settings.data.autoplay.gif.help"
+msgid "Play visible GIFs automatically"
+msgstr "Автовідтворення видимих GIF"
+
+msgctxt "settings.data.autoplay.video.label"
+msgid "Video notes"
+msgstr "Круглі відео"
+
+msgctxt "settings.data.autoplay.video.help"
+msgid "Play visible video notes without sound"
+msgstr "Відтворювати видимі відео без звуку"
+
+msgctxt "settings.data.autoplay.preload.label"
+msgid "Preload video notes"
+msgstr "Передзавантаження круглих відео"
+
+msgctxt "settings.data.autoplay.preload.help"
+msgid "Load nearby video notes in advance"
+msgstr "Біля видимої частини чату"
+
+msgctxt "settings.data.autoplay.manual"
+msgid "You can still open GIFs and video notes manually."
+msgstr "GIF і круглі відео все одно можна відкривати вручну."
+
+msgctxt "settings.data.save.heading"
+msgid "SAVING FILES"
+msgstr "ЗБЕРЕЖЕННЯ ФАЙЛІВ"
+
+msgctxt "settings.data.save.destination"
+msgid "Where to save files"
+msgstr "Куди зберігати файли"
+
+msgctxt "settings.data.save.ask"
+msgid "Ask"
+msgstr "Запитувати"
+
+msgctxt "settings.data.save.downloads"
+msgid "Downloads"
+msgstr "У «Завантаження»"
+
+msgctxt "settings.data.save.help"
+msgid "Only when you click Save. Existing files in Downloads won’t be replaced."
+msgstr "Лише після натискання «Зберегти». Файли з такими самими іменами в папці «Завантаження» не буде замінено."
+
+msgctxt "settings.data.usage.no-data"
+msgid "No data"
+msgstr "Немає даних"
+
+msgctxt "directory.calls.tab.all"
+msgid "All"
+msgstr "Усі"
+
+msgctxt "directory.calls.tab.missed"
+msgid "Missed"
+msgstr "Пропущені"
+
+msgctxt "directory.calls.new"
+msgid "New Call"
+msgstr "Новий дзвінок"
+
+msgctxt "directory.calls.link.copy"
+msgid "Copy Link"
+msgstr "Копіювати посилання"
+
+msgctxt "directory.calls.link.loading"
+msgid "Creating…"
+msgstr "Створення…"
+
+msgctxt "directory.calls.link.create"
+msgid "Create Call Link"
+msgstr "Створити посилання на дзвінок"
+
+msgctxt "directory.contacts.invite"
+msgid "Invite"
+msgstr "Запросити"
+
+msgctxt "directory.calls.recent-heading"
+msgid "   RECENT CALLS"
+msgstr "   НЕЩОДАВНІ ДЗВІНКИ"
+
+msgctxt "directory.calls.empty"
+msgid "No calls"
+msgstr "Немає дзвінків"
+
+msgctxt "directory.contacts.empty"
+msgid "No contacts"
+msgstr "Немає контактів"
+
+msgctxt "directory.contacts.add.title"
+msgid "Add Contact"
+msgstr "Додати контакт"
+
+msgctxt "directory.contacts.add.action"
+msgid "Add"
+msgstr "Додати"
+
+msgctxt "directory.calls.open-chat"
+msgid "Open Chat"
+msgstr "Відкрити чат"
+
+msgctxt "account.security.remove-local-password"
+msgid "Remove Local Database Password"
+msgstr "Зняти пароль локальної бази даних"
+
+msgctxt "account.security.remove-local-password.action"
+msgid "Remove"
+msgstr "Зняти"
+
+msgctxt "account.security.remove-local-password.confirm"
+msgid "Remove the local database password? If it is removed, SkitGram won't ask for it when opening chats on this device."
+msgstr "Зняти пароль локальної бази даних? Якщо це вдасться, SkitGram більше не запитуватиме цей пароль під час відкриття чатів на цьому пристрої."
+
+msgctxt "account.session.sign-out"
+msgid "Sign Out"
+msgstr "Вийти з облікового запису"
+
+msgctxt "account.session.sign-out-device"
+msgid "Sign Out on This Device"
+msgstr "Завершити сеанс на цьому пристрої"
+
+msgctxt "account.session.sign-out.confirm"
+msgid "End your Telegram session on this device?"
+msgstr "Завершити сеанс Telegram на цьому пристрої?"
+
+# Follow-up draft: 19 profile editor and appearance preview strings; 244 total. Not for release.
+msgctxt "profile.loading"
+msgid "Loading…"
+msgstr "Завантаження…"
+
+msgctxt "profile.action.change-photo"
+msgid "Change Photo"
+msgstr "Змінити фото"
+
+msgctxt "profile.editor.first"
+msgid "First name"
+msgstr "Ім’я"
+
+msgctxt "profile.editor.last"
+msgid "Last name"
+msgstr "Прізвище"
+
+msgctxt "profile.editor.first-required"
+msgid "Enter your first name"
+msgstr "Введіть ім’я"
+
+msgctxt "profile.editor.photo-help"
+msgid "Enter your first name. You can also add a photo."
+msgstr "Введіть ім’я. За бажанням додайте фото."
+
+msgctxt "profile.editor.bio"
+msgid "Bio"
+msgstr "Про себе"
+
+msgctxt "profile.editor.birthday"
+msgid "Birthday"
+msgstr "День народження"
+
+msgctxt "profile.editor.birthday-format"
+msgid "DD.MM or DD.MM.YYYY"
+msgstr "ДД.ММ або ДД.ММ.РРРР"
+
+msgctxt "profile.editor.username"
+msgid "Username"
+msgstr "Ім’я користувача"
+
+msgctxt "profile.editor.saving"
+msgid "Saving…"
+msgstr "Збереження…"
+
+msgctxt "profile.editor.save-help"
+msgid "Use the checkmark to save changes to Telegram"
+msgstr "Натисніть галочку, щоб зберегти зміни в Telegram."
+
+msgctxt "profile.action.sign-out"
+msgid "Sign Out of Account"
+msgstr "Вийти з облікового запису"
+
+msgctxt "profile.editor.cancel-a11y"
+msgid "Cancel changes"
+msgstr "Скасувати зміни"
+
+msgctxt "profile.editor.save-a11y"
+msgid "Save changes"
+msgstr "Зберегти зміни"
+
+msgctxt "settings.common.selected"
+msgid "Selected"
+msgstr "Вибрано"
+
+msgctxt "settings.appearance.preview.title"
+msgid "Chat preview"
+msgstr "Попередній перегляд чату"
+
+msgctxt "settings.appearance.preview.greeting"
+msgid "Hi!"
+msgstr "Привіт!"
+
+msgctxt "settings.appearance.preview.sample"
+msgid "Here’s what a chat looks like"
+msgstr "Ось як виглядає чат"
+
+# Follow-up draft: 40 media viewer, settings feedback and profile gallery strings; 284 total. Not for release.
+msgctxt "media.viewer.loading"
+msgid "Loading…"
+msgstr "Завантаження…"
+
+msgctxt "media.viewer.position.gif"
+msgid "GIF {} of {}"
+msgstr "GIF {} з {}"
+
+msgctxt "media.viewer.position.video"
+msgid "Video {} of {}"
+msgstr "Відео {} з {}"
+
+msgctxt "media.viewer.position.photo"
+msgid "Photo {} of {}"
+msgstr "Фото {} з {}"
+
+msgctxt "media.viewer.action.source"
+msgid "Show Message"
+msgstr "Показати повідомлення"
+
+msgctxt "media.viewer.action.copy-profile"
+msgid "Copy"
+msgstr "Копіювати"
+
+msgctxt "media.viewer.action.copy"
+msgid "Copy"
+msgstr "Копіювати"
+
+msgctxt "media.viewer.action.save"
+msgid "Save"
+msgstr "Зберегти"
+
+msgctxt "media.viewer.action.more-from-album"
+msgid "More From Album"
+msgstr "Інші з альбому"
+
+msgctxt "media.viewer.action.more-media"
+msgid "More Photos and Videos"
+msgstr "Інші фото й відео"
+
+msgctxt "media.file.save"
+msgid "Save File"
+msgstr "Зберегти файл"
+
+msgctxt "settings.feedback.colors.invalid"
+msgid "Use two #RRGGBB colors: a light accent and a dark background."
+msgstr "Потрібні два кольори у форматі #RRGGBB: світлий акцентний колір і темне тло."
+
+msgctxt "settings.feedback.colors.contrast"
+msgid "Contrast is too low. Choose a lighter accent or a darker background."
+msgstr "Замалий контраст. Виберіть світліший акцентний колір або темніше тло."
+
+msgctxt "settings.feedback.save-failed"
+msgid "Could not save this setting. Changes were not applied."
+msgstr "Не вдалося зберегти налаштування. Зміни не застосовано."
+
+msgctxt "settings.feedback.temporary"
+msgid "Changes last until you exit."
+msgstr "Зміни діють до завершення роботи застосунку."
+
+msgctxt "profile.gallery.action.call"
+msgid "Call"
+msgstr "Дзвінок"
+
+msgctxt "profile.gallery.action.sound"
+msgid "Sound"
+msgstr "Звук"
+
+msgctxt "profile.gallery.action.sound-off"
+msgid "Sound off"
+msgstr "Без звуку"
+
+msgctxt "profile.gallery.action.search"
+msgid "Search"
+msgstr "Пошук"
+
+msgctxt "profile.gallery.action.more"
+msgid "More"
+msgstr "Ще"
+
+msgctxt "profile.gallery.tab.posts"
+msgid "Posts"
+msgstr "Публікації"
+
+msgctxt "profile.gallery.tab.gifts"
+msgid "Gifts"
+msgstr "Подарунки"
+
+msgctxt "profile.gallery.tab.archive"
+msgid "Archive"
+msgstr "Архів"
+
+msgctxt "profile.gallery.tab.media"
+msgid "Media"
+msgstr "Медіа"
+
+msgctxt "profile.gallery.tab.files"
+msgid "Files"
+msgstr "Файли"
+
+msgctxt "profile.gallery.tab.music"
+msgid "Music"
+msgstr "Музика"
+
+msgctxt "profile.gallery.tab.voice-video"
+msgid "Voice & video notes"
+msgstr "Голосові повідомлення й круглі відео"
+
+msgctxt "profile.gallery.tab.links"
+msgid "Links"
+msgstr "Посилання"
+
+msgctxt "profile.gallery.tab.gifs"
+msgid "GIFs"
+msgstr "GIF"
+
+msgctxt "profile.gallery.tab.groups"
+msgid "Groups"
+msgstr "Групи"
+
+msgctxt "profile.gallery.empty.gifts"
+msgid "No gifts"
+msgstr "Немає подарунків"
+
+msgctxt "profile.gallery.empty.stories"
+msgid "No stories"
+msgstr "Немає історій"
+
+msgctxt "profile.gallery.empty.media"
+msgid "Nothing here yet"
+msgstr "Тут поки нічого немає"
+
+msgctxt "profile.gallery.album.all-stories"
+msgid "All stories"
+msgstr "Усі історії"
+
+msgctxt "profile.gallery.album.new"
+msgid "+ Album"
+msgstr "+ Альбом"
+
+msgctxt "profile.gallery.action.add-story"
+msgid "Add story"
+msgstr "Додати історію"
+
+msgctxt "profile.gallery.badge.video"
+msgid "Video"
+msgstr "Відео"
+
+msgctxt "profile.gallery.badge.hidden"
+msgid "Hidden"
+msgstr "Приховано"
+
+msgctxt "profile.gallery.playback.pause"
+msgid "Pause"
+msgstr "Призупинити"
+
+msgctxt "profile.gallery.playback.play"
+msgid "Play"
+msgstr "Відтворити"
+
+# Follow-up draft: 29 connection, Premium and gallery popup strings; 313 total. Not for release.
+msgctxt "network.connection.waiting"
+msgid "Waiting for network…"
+msgstr "Очікування мережі…"
+
+msgctxt "network.connection.proxy"
+msgid "Connecting to proxy…"
+msgstr "З’єднання з проксі…"
+
+msgctxt "network.connection.connecting"
+msgid "Connecting…"
+msgstr "Підключення…"
+
+msgctxt "network.connection.updating"
+msgid "Updating…"
+msgstr "Оновлення…"
+
+msgctxt "network.connection.unknown"
+msgid "Connection…"
+msgstr "З’єднання…"
+
+msgctxt "settings.premium.status.active"
+msgid "Active"
+msgstr "Активний"
+
+msgctxt "settings.premium.status.inactive"
+msgid "Not active"
+msgstr "Неактивний"
+
+msgctxt "settings.premium.status.unknown"
+msgid "Status unavailable"
+msgstr "Статус недоступний"
+
+msgctxt "profile.gallery.more.wallpaper"
+msgid "Change Wallpaper"
+msgstr "Змінити шпалери"
+
+msgctxt "profile.gallery.more.secret-chat"
+msgid "Start Secret Chat"
+msgstr "Почати секретний чат"
+
+msgctxt "profile.gallery.more.send-contact"
+msgid "Send Contact"
+msgstr "Надіслати контакт"
+
+msgctxt "profile.gallery.more.send-gift"
+msgid "Send Gift"
+msgstr "Надіслати подарунок"
+
+msgctxt "profile.gallery.more.auto-delete"
+msgid "Auto-Delete Messages"
+msgstr "Автовидалення повідомлень"
+
+msgctxt "profile.gallery.more.restrict-copy"
+msgid "Restrict Copying"
+msgstr "Обмежити копіювання"
+
+msgctxt "profile.gallery.more.report"
+msgid "Report"
+msgstr "Поскаржитися"
+
+msgctxt "profile.gallery.more.clear-history"
+msgid "Clear Chat History"
+msgstr "Очистити історію чату"
+
+msgctxt "profile.gallery.more.block"
+msgid "Block Contact"
+msgstr "Заблокувати контакт"
+
+msgctxt "profile.gallery.confirm.secret-chat"
+msgid "Start a secret chat?"
+msgstr "Почати секретний чат?"
+
+msgctxt "profile.gallery.confirm.restrict-copy"
+msgid "Restrict copying?"
+msgstr "Обмежити копіювання?"
+
+msgctxt "profile.gallery.confirm.clear-history"
+msgid "Clear this chat history for me?"
+msgstr "Очистити історію цього чату лише для себе?"
+
+msgctxt "profile.gallery.confirm.block"
+msgid "Block this contact?"
+msgstr "Заблокувати цей контакт?"
+
+msgctxt "profile.gallery.more.unavailable"
+msgid "Not available yet"
+msgstr "Поки недоступно"
+
+msgctxt "profile.gallery.auto-delete.off"
+msgid "Off"
+msgstr "Вимкнути"
+
+msgctxt "profile.gallery.auto-delete.after-day"
+msgid "After 1 Day"
+msgstr "Через добу"
+
+msgctxt "profile.gallery.auto-delete.after-week"
+msgid "After 1 Week"
+msgstr "Через тиждень"
+
+msgctxt "profile.gallery.auto-delete.after-month"
+msgid "After 31 Days"
+msgstr "Через 31 день"
+
+msgctxt "profile.gallery.gifts.sort.telegram"
+msgid "Telegram Order"
+msgstr "У порядку Telegram"
+
+msgctxt "profile.gallery.gifts.sort.oldest"
+msgid "Oldest First"
+msgstr "Спочатку найдавніші"
+
+msgctxt "profile.gallery.photo.copy"
+msgid "Copy"
+msgstr "Копіювати"
+
+# Follow-up draft: 30 profile gifts/search/albums, presence and sound options; 343 total. Not for release.
+msgctxt "profile.gallery.gifts.count"
+msgid "{n} gift"
+msgid_plural "{n} gifts"
+msgstr[0] "{n} подарунок"
+msgstr[1] "{n} подарунки"
+msgstr[2] "{n} подарунків"
+
+msgctxt "profile.gallery.search.title"
+msgid "Search Messages"
+msgstr "Пошук повідомлень"
+
+msgctxt "profile.gallery.search.submit"
+msgid "Search"
+msgstr "Знайти"
+
+msgctxt "profile.gallery.search.pending"
+msgid "Searching…"
+msgstr "Пошук…"
+
+msgctxt "profile.gallery.search.empty"
+msgid "No results found"
+msgstr "Нічого не знайдено"
+
+msgctxt "profile.gallery.album.name"
+msgid "Album Name"
+msgstr "Назва альбому"
+
+msgctxt "profile.gallery.album.choose-stories"
+msgid "Choose stories from the archive"
+msgstr "Виберіть історії з архіву"
+
+msgctxt "profile.gallery.album.story-number"
+msgid "Story {}"
+msgstr "Історія {}"
+
+msgctxt "profile.gallery.album.show-more"
+msgid "Show More"
+msgstr "Показати ще"
+
+msgctxt "profile.gallery.album.create"
+msgid "Create Album"
+msgstr "Створити альбом"
+
+msgctxt "chat.presence.group.count"
+msgid "{n} member"
+msgid_plural "{n} members"
+msgstr[0] "{n} учасник"
+msgstr[1] "{n} учасники"
+msgstr[2] "{n} учасників"
+
+msgctxt "chat.presence.group.count-online"
+msgid "{n} member, {} online"
+msgid_plural "{n} members, {} online"
+msgstr[0] "{n} учасник, {} у мережі"
+msgstr[1] "{n} учасники, {} у мережі"
+msgstr[2] "{n} учасників, {} у мережі"
+
+msgctxt "chat.presence.group.unknown"
+msgid "group"
+msgstr "група"
+
+msgctxt "chat.presence.group.unknown-online"
+msgid "group, {} online"
+msgstr "група, {} у мережі"
+
+msgctxt "chat.presence.channel.count"
+msgid "{n} subscriber"
+msgid_plural "{n} subscribers"
+msgstr[0] "{n} підписник"
+msgstr[1] "{n} підписники"
+msgstr[2] "{n} підписників"
+
+msgctxt "chat.presence.channel.count-online"
+msgid "{n} subscriber, {} online"
+msgid_plural "{n} subscribers, {} online"
+msgstr[0] "{n} підписник, {} у мережі"
+msgstr[1] "{n} підписники, {} у мережі"
+msgstr[2] "{n} підписників, {} у мережі"
+
+msgctxt "chat.presence.channel.unknown"
+msgid "channel"
+msgstr "канал"
+
+msgctxt "chat.presence.channel.unknown-online"
+msgid "channel, {} online"
+msgstr "канал, {} у мережі"
+
+msgctxt "profile.gallery.sound.mute-temporary"
+msgid "Mute Temporarily…"
+msgstr "Тимчасово вимкнути сповіщення…"
+
+msgctxt "profile.gallery.sound.use-default"
+msgid "Use Default Sound"
+msgstr "Використати звук за замовчуванням"
+
+msgctxt "profile.gallery.sound.turn-off"
+msgid "Turn Off Sound"
+msgstr "Вимкнути звук"
+
+msgctxt "profile.gallery.sound.configure"
+msgid "Notification Options"
+msgstr "Налаштування сповіщень"
+
+msgctxt "profile.gallery.sound.unmute-notifications"
+msgid "Unmute Notifications"
+msgstr "Увімкнути сповіщення"
+
+msgctxt "profile.gallery.sound.mute-notifications"
+msgid "Mute Notifications"
+msgstr "Вимкнути сповіщення"
+
+msgctxt "profile.gallery.sound.mute-for-hour"
+msgid "For 1 Hour"
+msgstr "На 1 годину"
+
+msgctxt "profile.gallery.sound.mute-for-eight-hours"
+msgid "For 8 Hours"
+msgstr "На 8 годин"
+
+msgctxt "profile.gallery.sound.mute-for-day"
+msgid "For 1 Day"
+msgstr "На добу"
+
+msgctxt "profile.gallery.sound.mute-for-week"
+msgid "For 1 Week"
+msgstr "На тиждень"
+
+msgctxt "profile.gallery.sound.hide-preview"
+msgid "Hide Notification Text"
+msgstr "Приховати текст сповіщень"
+
+msgctxt "profile.gallery.sound.show-preview"
+msgid "Show Notification Text"
+msgstr "Показувати текст сповіщень"
+
+msgctxt "profile.gallery.notice.album-created"
+msgid "Album created"
+msgstr "Альбом створено"
+
+msgctxt "profile.gallery.notice.album-create-failed"
+msgid "Couldn’t create the album"
+msgstr "Не вдалося створити альбом"
+
+msgctxt "profile.gallery.notice.notification-update-failed"
+msgid "Couldn’t update notifications"
+msgstr "Не вдалося змінити сповіщення"
+
+msgctxt "profile.gallery.notice.search-failed"
+msgid "Search failed"
+msgstr "Помилка пошуку"
+
+msgctxt "profile.gallery.notice.archive-unavailable"
+msgid "Archive unavailable"
+msgstr "Архів недоступний"
+
+msgctxt "profile.gallery.notice.saved-shelves-unavailable"
+msgid "Couldn’t load sections from Saved Messages"
+msgstr "Не вдалося завантажити розділи з чату «Збережені повідомлення»"
+
+msgctxt "profile.gallery.notice.posts-unavailable"
+msgid "Posts unavailable"
+msgstr "Публікації недоступні"
+
+msgctxt "profile.gallery.notice.gifts-unavailable"
+msgid "Gifts unavailable"
+msgstr "Подарунки недоступні"
+
+msgctxt "profile.gallery.notice.shelf-load-failed"
+msgid "Couldn’t load this section"
+msgstr "Не вдалося завантажити цей розділ"
+
+msgctxt "profile.gallery.notice.playback-failed"
+msgid "Couldn’t play media"
+msgstr "Не вдалося відтворити медіа"
+
+msgctxt "auth.error.rate-limited"
+msgid "Too many attempts. Try again later."
+msgstr "Забагато спроб. Спробуйте пізніше."
+
+msgctxt "auth.error.invalid-phone"
+msgid "Check the phone number and country code."
+msgstr "Перевірте номер телефону та код країни."
+
+msgctxt "auth.error.invalid-confirmation-code"
+msgid "Check the confirmation code."
+msgstr "Перевірте код підтвердження."
+
+msgctxt "auth.error.expired-code"
+msgid "This code has expired. Start logging in again."
+msgstr "Термін дії коду минув. Почніть вхід заново."
+
+msgctxt "auth.error.invalid-password"
+msgid "Incorrect Telegram password."
+msgstr "Неправильний пароль Telegram."
+
+msgctxt "auth.error.app-credentials"
+msgid "Telegram rejected the app credentials."
+msgstr "Telegram відхилив облікові дані застосунку."
+
+msgctxt "auth.error.local-database"
+msgid "Could not open the database. Check the passphrase and folder access."
+msgstr "Не вдалося відкрити локальну базу даних. Перевірте парольну фразу й доступ до папки."
+
+msgctxt "auth.error.request-failed"
+msgid "The request failed. Check your connection and try again."
+msgstr "Не вдалося виконати запит. Перевірте з’єднання й спробуйте ще раз."
+
+msgctxt "chat.presence.user.online"
+msgid "Online"
+msgstr "у мережі"
+
+msgctxt "chat.presence.user.recently"
+msgid "Last seen recently"
+msgstr "був/була нещодавно"
+
+msgctxt "chat.presence.user.within-week"
+msgid "Last seen within a week"
+msgstr "був/була протягом останнього тижня"
+
+msgctxt "chat.presence.user.within-month"
+msgid "Last seen within a month"
+msgstr "був/була протягом останнього місяця"
+
+msgctxt "chat.presence.user.last-seen"
+msgid "Last seen {} at {}"
+msgstr "був/була {} о {}"
+
+msgctxt "chat.presence.user.offline"
+msgid "Offline"
+msgstr "не в мережі"
+
+msgctxt "chat.presence.user.bot"
+msgid "Bot"
+msgstr "бот"
+
+msgctxt "chat.presence.user.service"
+msgid "Service notifications"
+msgstr "службові сповіщення"
+
+msgctxt "settings.flash.local-storage-unavailable"
+msgid "Local storage is unavailable."
+msgstr "Локальне сховище недоступне."
+
+msgctxt "profile.gallery.channel.caption"
+msgid "CHANNEL"
+msgstr "КАНАЛ"
+
+msgctxt "chat.list.filter.all"
+msgid "All"
+msgstr "Усі"
+
+msgctxt "chat.list.filter.personal"
+msgid "Personal"
+msgstr "Особисті"
+
+msgctxt "chat.list.filter.groups"
+msgid "Groups"
+msgstr "Групи"
+
+msgctxt "chat.list.archive-row"
+msgid "Archived Chats"
+msgstr "Архів чатів"
+
+msgctxt "chat.selection.share-unavailable"
+msgid "Sharing isn’t available yet"
+msgstr "Поділитися поки не можна"
+
+msgctxt "chat.list.choose-chat"
+msgid "Choose a chat"
+msgstr "Виберіть чат"
+
+msgctxt "chat.conversation.saved-subtitle"
+msgid "personal notes"
+msgstr "особисті нотатки"
+
+msgctxt "media.file.downloading"
+msgid "Downloading…"
+msgstr "Завантаження…"
+
+msgctxt "chat.composer.check-text"
+msgid "Check the text · up to 4096 characters"
+msgstr "Перевірте текст · до 4096 символів"
+
+msgctxt "chat.composer.attachments-unavailable"
+msgid "Attachments aren’t available yet"
+msgstr "Вкладення поки недоступні"
+
+msgctxt "media.notice.copy-start-failed"
+msgid "Could not start copying this media."
+msgstr "Не вдалося почати копіювання медіа."
+
+msgctxt "media.notice.playback-failed"
+msgid "Could not play the message."
+msgstr "Не вдалося відтворити повідомлення."
+
+msgctxt "media.notice.file-load-failed"
+msgid "Could not load the file."
+msgstr "Не вдалося завантажити файл."
+
+msgctxt "media.notice.open-failed"
+msgid "Could not open the media."
+msgstr "Не вдалося відкрити медіа."
+
+msgctxt "media.notice.photo-unavailable"
+msgid "Photo unavailable."
+msgstr "Фото недоступне."
+
+msgctxt "media.notice.saved-to-downloads"
+msgid "Saved to Downloads."
+msgstr "Збережено в папці «Завантаження»."
+
+msgctxt "media.notice.downloads-save-failed"
+msgid "Could not save to Downloads."
+msgstr "Не вдалося зберегти в папці «Завантаження»."
+
+msgctxt "media.notice.save-picker-failed"
+msgid "Could not complete the save."
+msgstr "Не вдалося завершити збереження."
+
+msgctxt "media.recording.notice.storage-unavailable"
+msgid "Could not prepare the recording folder."
+msgstr "Не вдалося підготувати папку для запису."
+
+msgctxt "media.recording.notice.android-service-unavailable"
+msgid "Could not start recording on Android."
+msgstr "Не вдалося почати запис на Android."
+
+msgctxt "media.recording.notice.not-sent"
+msgid "Recording was not sent."
+msgstr "Запис не надіслано."
+
+msgctxt "media.recording.notice.capture-failed"
+msgid "Could not record. Check microphone access, and camera access for video."
+msgstr "Не вдалося зробити запис. Перевірте доступ до мікрофона, а для відео також до камери."
+
+msgctxt "chat.selection.forward.choose-chat"
+msgid "Forward to a chat"
+msgstr "Переслати в чат"
+
+msgctxt "chat.selection.delete.confirm-for-me"
+msgid "Delete {n} message for me?"
+msgid_plural "Delete {n} messages for me?"
+msgstr[0] "Видалити {n} повідомлення лише для себе?"
+msgstr[1] "Видалити {n} повідомлення лише для себе?"
+msgstr[2] "Видалити {n} повідомлень лише для себе?"
+
+msgctxt "chat.selection.forward.confirm-to"
+msgid "Forward to “{}”?"
+msgstr "Переслати в «{}»?"
+
+msgctxt "chat.selection.delete.for-me"
+msgid "Delete for me"
+msgstr "Видалити для себе"
+
+msgctxt "chat.list.confirm.clear-selected-history"
+msgid "Clear history and remove these chats from your list? Only for you. Can’t be undone."
+msgstr "Очистити історію й прибрати ці чати з вашого списку? Це стосується лише вас. Дію не можна скасувати."
+
+msgctxt "directory.calls.edit.delete-selected"
+msgid "Delete {}…"
+msgstr "Видалити {}…"
+
+msgctxt "directory.calls.edit.select-all"
+msgid "Select All Calls"
+msgstr "Вибрати всі дзвінки"
+
+msgctxt "directory.calls.link.copied"
+msgid "Call link copied"
+msgstr "Посилання на дзвінок скопійовано"
+
+msgctxt "directory.contacts.telegram-link.copied"
+msgid "Telegram link copied"
+msgstr "Посилання на Telegram скопійовано"
+
+msgctxt "directory.calls.link.send-selected"
+msgid "Send Link · {}"
+msgstr "Надіслати посилання · {}"
+
+msgctxt "directory.calls.link.create-selected"
+msgid "Create Link · {}"
+msgstr "Створити посилання · {}"
+
+msgctxt "directory.calls.edit.confirm-delete"
+msgid "Delete {n} call record? It will also be removed from your Telegram chat history."
+msgid_plural "Delete {n} call records? They will also be removed from your Telegram chat history."
+msgstr[0] "Видалити {n} запис про дзвінок? Його також буде видалено з вашої історії чатів у Telegram."
+msgstr[1] "Видалити {n} записи про дзвінки? Їх також буде видалено з вашої історії чатів у Telegram."
+msgstr[2] "Видалити {n} записів про дзвінки? Їх також буде видалено з вашої історії чатів у Telegram."
+
+msgctxt "profile.group.action.message"
+msgid "Message"
+msgstr "Написати"
+
+msgctxt "profile.photo.confirm.publish-story"
+msgid "Publish this photo centered in a 24-hour story for your contacts and keep it in your profile posts?"
+msgstr "Опублікувати це фото в центрі 24-годинної історії для ваших контактів і залишити історію в публікаціях профілю?"
+
+msgctxt "profile.photo.confirm.set-avatar"
+msgid "Set the selected photo as your Telegram profile picture?"
+msgstr "Зробити вибране фото аватаром вашого профілю в Telegram?"
+
+msgctxt "profile.photo.action.publish"
+msgid "Publish"
+msgstr "Опублікувати"
+
+msgctxt "profile.photo.action.set-avatar"
+msgid "Set Photo"
+msgstr "Установити фото"
+
+msgctxt "profile.gallery.gifts.inspect-hint"
+msgid "Select a gift to take a closer look."
+msgstr "Виберіть подарунок, щоб роздивитися його зблизька."
+
+msgctxt "media.viewer.credit.you"
+msgid "You"
+msgstr "Ви"
+
+msgctxt "media.viewer.credit.line"
+msgid "{} · {}"
+msgstr "{} · {}"
+
+msgctxt "chat.list.preview.voice-note"
+msgid "🎙 Voice message {}"
+msgstr "🎙 Голосове повідомлення {}"
+
+msgctxt "chat.list.preview.video-note"
+msgid "Video note"
+msgstr "Кругле відео"
+
+msgctxt "media.viewer.album.type.photo"
+msgid "Photo"
+msgstr "Фото"
+
+msgctxt "media.viewer.album.type.video"
+msgid "Video"
+msgstr "Відео"
+
+msgctxt "media.viewer.album.row.shelf"
+msgid "{} · {}"
+msgstr "{} · {}"
+
+msgctxt "media.viewer.album.row.chat"
+msgid "{} · {}  {}"
+msgstr "{} · {}  {}"
+
+msgctxt "settings.appearance.other.heading"
+msgid "OTHER"
+msgstr "ІНШЕ"
+
+msgctxt "settings.appearance.media.tap-edges.label"
+msgid "Tap to Browse Media"
+msgstr "Гортати медіа натисканням"
+
+msgctxt "settings.appearance.media.tap-edges.help"
+msgid "Tap or click near either edge while viewing media to open the adjacent item."
+msgstr "Під час перегляду торкніться екрана або клацніть мишею біля лівого чи правого краю, щоб відкрити сусідній файл."
+
+msgctxt "chat.notice.inbox-loading"
+msgid "Loading chats…"
+msgstr "Завантаження чатів…"
+
+msgctxt "chat.notice.inbox-empty"
+msgid "No chats in the main list yet"
+msgstr "У головному списку ще немає чатів"
+
+msgctxt "chat.notice.timeline-loading"
+msgid "Loading messages…"
+msgstr "Завантаження повідомлень…"
+
+msgctxt "chat.notice.timeline-empty"
+msgid "No messages"
+msgstr "Повідомлень немає"
+
+msgctxt "chat.picker.status.loading"
+msgid "Loading…"
+msgstr "Завантаження…"
+
+msgctxt "chat.picker.status.sign-in"
+msgid "Available after signing in to Telegram"
+msgstr "Доступно після входу в Telegram"
+
+msgctxt "chat.picker.status.searching"
+msgid "Searching…"
+msgstr "Пошук…"
+
+msgctxt "chat.picker.status.search-failed"
+msgid "Could not complete the search"
+msgstr "Не вдалося виконати пошук"
+
+msgctxt "chat.picker.status.search-empty"
+msgid "No results found"
+msgstr "Нічого не знайдено"
+
+msgctxt "chat.picker.status.saved-gifs-failed"
+msgid "Could not load saved GIFs"
+msgstr "Не вдалося завантажити збережені GIF"
+
+msgctxt "chat.picker.status.saved-gifs-empty"
+msgid "No saved GIFs yet"
+msgstr "Ще немає збережених GIF"
+
+msgctxt "chat.picker.status.partial"
+msgid "Some sections are unavailable. Reopen the panel."
+msgstr "Деякі розділи недоступні. Відкрийте панель знову."
+
+msgctxt "chat.picker.status.stickers-empty"
+msgid "No stickers yet"
+msgstr "Стікерів ще немає"
+
+msgctxt "chat.picker.status.pack-failed"
+msgid "Could not load the sticker pack. Reopen the panel."
+msgstr "Не вдалося завантажити набір стікерів. Відкрийте панель знову."
+
+msgctxt "chat.picker.status.telegram-timeout"
+msgid "No response from Telegram. Check your connection or reopen the panel."
+msgstr "Немає відповіді від Telegram. Перевірте з’єднання або знову відкрийте панель."
+
+msgctxt "chat.picker.status.load-failed"
+msgid "Could not load. Check your connection."
+msgstr "Не вдалося завантажити. Перевірте з’єднання."
+
+msgctxt "chat.picker.status.emoji-empty"
+msgid "No emoji found"
+msgstr "Емодзі не знайдено"
+
+msgctxt "chat.picker.status.recent-emoji-empty"
+msgid "No recent emoji"
+msgstr "Нещодавно використаних емодзі немає"
+
+msgctxt "chat.picker.section.favorites"
+msgid "Favorites"
+msgstr "Вибране"
+
+msgctxt "chat.picker.section.recent"
+msgid "Recently Used"
+msgstr "Нещодавно використані"
+
+msgctxt "chat.picker.section.search-results"
+msgid "Search Results"
+msgstr "Результати пошуку"
+
+msgctxt "chat.picker.section.saved-gifs"
+msgid "Saved GIFs"
+msgstr "Збережені GIF"
+
+msgctxt "chat.picker.section.unavailable"
+msgid "{} · Unavailable"
+msgstr "{} · недоступно"
+
+msgctxt "chat.picker.emoji-category.recent"
+msgid "Recent"
+msgstr "Нещодавні"
+
+msgctxt "chat.picker.emoji-category.smileys"
+msgid "Smileys and Emotions"
+msgstr "Смайли й емоції"
+
+msgctxt "chat.picker.emoji-category.people"
+msgid "People and Gestures"
+msgstr "Люди й жести"
+
+msgctxt "chat.picker.emoji-category.components"
+msgid "Skin Tones and Components"
+msgstr "Відтінки шкіри й компоненти"
+
+msgctxt "chat.picker.emoji-category.nature"
+msgid "Animals and Nature"
+msgstr "Тварини й природа"
+
+msgctxt "chat.picker.emoji-category.food"
+msgid "Food and Drink"
+msgstr "Їжа й напої"
+
+msgctxt "chat.picker.emoji-category.travel"
+msgid "Travel and Places"
+msgstr "Подорожі й місця"
+
+msgctxt "chat.picker.emoji-category.activities"
+msgid "Activities and Sports"
+msgstr "Заняття й спорт"
+
+msgctxt "chat.picker.emoji-category.objects"
+msgid "Objects"
+msgstr "Предмети"
+
+msgctxt "chat.picker.emoji-category.symbols"
+msgid "Symbols"
+msgstr "Символи"
+
+msgctxt "chat.picker.emoji-category.flags"
+msgid "Flags"
+msgstr "Прапори"
+
+msgctxt "nav.tab.profile"
+msgid "Profile"
+msgstr "Профіль"
+
+msgctxt "nav.tab.archive"
+msgid "Archive"
+msgstr "Архів"
+
+msgctxt "nav.tab.saved"
+msgid "Saved"
+msgstr "Збережене"
+
+msgctxt "nav.tab.title"
+msgid "Tab Bar"
+msgstr "Панель вкладок"
+
+msgctxt "nav.tab.up"
+msgid "Move up"
+msgstr "Вгору"
+
+msgctxt "nav.tab.down"
+msgid "Move down"
+msgstr "Вниз"
+
+msgctxt "nav.tab.add"
+msgid "Show"
+msgstr "Показати"
+
+msgctxt "nav.tab.hide"
+msgid "Hide"
+msgstr "Сховати"
+
+msgctxt "nav.tab.help"
+msgid "Use the arrows to reorder tabs. Chats and Settings always stay visible."
+msgstr "Змінюйте порядок стрілками. Чати й Налаштування завжди видимі."
+
+msgctxt "nav.tab.hidden"
+msgid "HIDDEN TABS"
+msgstr "ПРИХОВАНІ ВКЛАДКИ"
+
+msgctxt "nav.tab.reset"
+msgid "Restore default tabs"
+msgstr "Відновити стандартні вкладки"
+
+msgctxt "directory.call.out"
+msgid "Outgoing"
+msgstr "Вихідний"
+
+msgctxt "directory.call.missed"
+msgid "Missed"
+msgstr "Пропущений"
+
+msgctxt "directory.call.in"
+msgid "Incoming"
+msgstr "Вхідний"
+
+msgctxt "profile.field.phone"
+msgid "mobile"
+msgstr "мобільний"
+
+msgctxt "profile.field.username"
+msgid "username"
+msgstr "ім’я користувача"
+
+msgctxt "profile.field.birthday"
+msgid "birthday"
+msgstr "день народження"
+
+msgctxt "profile.field.bio"
+msgid "bio"
+msgstr "про себе"
+
+msgctxt "dock.all"
+msgid "All"
+msgstr "Усі"
+
+msgctxt "dock.circle"
+msgid "Video message"
+msgstr "Відеоповідомлення"
+
+msgctxt "dock.voice"
+msgid "Voice message"
+msgstr "Голосове повідомлення"
+
+msgctxt "dock.pin"
+msgid "Pinned message"
+msgstr "Закріплене повідомлення"
+
+msgctxt "dock.more"
+msgid "Show earlier messages"
+msgstr "Показати попередні"
+
+msgctxt "dock.empty"
+msgid "No pinned messages found"
+msgstr "Закріплених повідомлень не знайдено"
+
+msgctxt "dock.count"
+msgid "Pinned {}"
+msgstr "Закріплено {}"
+
+msgctxt "dock.confirm"
+msgid "Confirm unpin all"
+msgstr "Відкріпити всі?"
+
+msgctxt "dock.clear"
+msgid "Unpin all messages"
+msgstr "Відкріпити всі повідомлення"
+
+msgctxt "dock.find"
+msgid "Search pinned messages"
+msgstr "Пошук серед закріплених"

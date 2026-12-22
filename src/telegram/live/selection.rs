@@ -272,7 +272,7 @@ pub(super) fn bind(ui: &MainWindow, pipe: Rc<RefCell<Channel>>) {
         let menu_key = pick.get_menu_key();
         let rows = if menu_key.is_empty() {
             selected(&model)
-        } else if action.starts_with("react:") {
+        } else if action.starts_with("react:") || action == "swipe-reply" {
             // A tap must not clone every other row in a long conversation.
             menu_key.parse::<i64>().ok()
                 .and_then(|id| CACHE.with_borrow(|c| c.message_rows.get(&id).copied()))
@@ -305,8 +305,15 @@ pub(super) fn bind(ui: &MainWindow, pipe: Rc<RefCell<Channel>>) {
                 }
                 return s.into();
             }
-            "reply" if rows.len() == 1 => {
+            "reply" | "swipe-reply" if rows.len() == 1 && !pick.get_saving_edit() => {
                 let row = &rows[0];
+                if action == "swipe-reply" {
+                    if !pick.get_edit_key().is_empty() || pick.get_count() != 0 || row.service {
+                        return Default::default();
+                    }
+                    #[cfg(target_os = "android")]
+                    super::notifications_android::reply_haptic();
+                }
                 pick.set_reply(row.key.clone());
                 pick.set_reply_author(reply_author(row.outgoing, &row.sender));
                 let s = text();
@@ -316,12 +323,13 @@ pub(super) fn bind(ui: &MainWindow, pipe: Rc<RefCell<Channel>>) {
                     s.split_whitespace().collect::<Vec<_>>().join(" ").into()
                 });
             }
-            "edit" if rows.len() == 1 && rows[0].outgoing => {
+            "edit" if rows.len() == 1 && rows[0].outgoing && !pick.get_saving_edit() => {
                 let s = text();
                 if s.is_empty() {
                     return Default::default();
                 }
                 pick.set_reply("".into());
+                pick.set_edit_snippet(s.split_whitespace().collect::<Vec<_>>().join(" ").into());
                 pick.set_edit_text(s.into());
                 pick.set_edit_key(rows[0].key.clone());
             }
@@ -400,7 +408,7 @@ pub(super) fn bind(ui: &MainWindow, pipe: Rc<RefCell<Channel>>) {
             }
             _ => return Default::default(),
         }
-        update(&model, None);
+        if pick.get_count() > 0 { update(&model, None); }
         pick.set_panel(0);
         pick.set_count(0);
         Default::default()

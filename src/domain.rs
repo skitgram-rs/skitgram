@@ -35,6 +35,10 @@ pub struct Preview {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MessageView {
+    pub service: bool,
+    pub pin_target: Option<MessageId>,
+    pub pin_label: &'static str,
+    pub media_album_id: i64,
     // Emoji, total count and whether this account reacted.
     pub reactions: Vec<(String, i32, bool)>,
     // Shared within the worker. Never copied into Slint or the recent cache.

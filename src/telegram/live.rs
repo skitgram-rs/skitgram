@@ -25,6 +25,7 @@ mod attachments;
 mod decoders;
 mod stickers;
 mod dialogs;
+mod dock;
 mod downloads;
 mod gallery;
 mod heights;
@@ -71,6 +72,10 @@ enum GallerySearchOutcome {
 }
 
 enum Command {
+    Queue(i32, i64, i32),
+    QueuePlay(i32, i64, i32),
+    SaveDraft(i32, u64, String),
+    Pins(i32,String,String),
     Unlock(String),
     Submit(State, String),
     Refresh,
@@ -87,6 +92,7 @@ enum Command {
     Listened(playback::Ticket),
     Recorded(i32, PathBuf, bool, i32, bool, Option<i64>),
     Peer(i32),
+    Photos(i32, u64, Vec<PathBuf>, Option<i64>),
     Send(i32, String, Option<i64>),
     Manage(i32, Vec<i64>, Option<i32>),
     Message(i32, i64, MessageOp),
@@ -127,6 +133,10 @@ enum MessageOp {
     React(String, bool, u64),
 }
 enum Update {
+    Queue(i32, Vec<music::Track>),
+    QueueFile(i32, Option<(music::Track,String)>),
+    Draft(i32, String),
+    DraftResult(i32, u64, bool),
     Status(i32, presence::Subtitle, bool),
     Thumb(u64, attachments::Key, image::RgbaImage, decoders::Permit),
     Evict(u64, Vec<attachments::Key>),
@@ -136,7 +146,11 @@ enum Update {
     Profile(Profile),
     Save(bool, &'static str),
     Alert(i32, bool),
-    Folders(Vec<String>),
+    Folders(Vec<String>,Vec<i64>),
+    FolderCount(i64,i32),
+    Pinned(i32,String,bool,i32,bool,Vec<dock::Pin>),
+    PinFailure(i32),
+    Statuses(Vec<(i32,i64)>),
     Calls(Vec<(i32, String, String, i64, i64, i64, bool, bool)>),
     Contacts(Vec<(i32, String, Option<presence::PrivatePresence>, i64)>),
     CallLink(String),
@@ -315,6 +329,9 @@ impl Handles {
             .copied()
     }
 }
+mod service;
+mod drafts;
+mod music;
 fn message_body(m: &Value) -> String {
     let c = &m["content"];
     let name = |v: &Value| v.as_str().unwrap_or("").trim().to_owned();
@@ -343,6 +360,7 @@ fn message_body(m: &Value) -> String {
     body(m)
 }
 fn body(m: &Value) -> String {
+    if let Some(action) = service::action(m) { return action; }
     if m["content"]["@type"] == "messageAnimatedEmoji" {
         return m["content"]["emoji"].as_str().unwrap_or("❤️").into();
     }
@@ -483,6 +501,13 @@ fn message(v: &Value, chat_id: i64, names: &HashMap<i64, String>) -> Option<Mess
         .then(|| attachments::describe(&v["content"]))
         .flatten();
     Some(MessageView {
+        service: service::action(v).is_some(),
+        pin_target: (v["content"]["@type"] == "messagePinMessage")
+            .then(|| v["content"]["message_id"].as_i64()).flatten(),
+        pin_label: service::label(&v["content"]),
+        media_album_id: if matches!(v["content"]["@type"].as_str(),Some("messagePhoto" | "messageVideo")) {
+            v["media_album_id"].as_i64().or_else(|| v["media_album_id"].as_str()?.parse().ok()).unwrap_or_default()
+        } else { 0 },
         #[cfg(feature = "animated-tgs")]
         builtin_emoji: builtin_emoji::candidate(v),
         #[cfg(all(target_os = "android", feature = "animated-tgs"))]
@@ -547,11 +572,15 @@ fn player_file(t: playback::Ticket, inbox: &Inbox, gallery: &gallery::Gallery) -
 
 #[derive(Default)]
 struct Inbox {
+    protected_drafts: std::collections::HashSet<i64>,
     bots: std::collections::HashSet<i64>,
     statuses: HashMap<i64, Value>,
     online_until: HashMap<i64, i64>,
     composing: HashMap<i64, std::collections::BTreeMap<i64, Instant>>,
     list_index: i32,
+    // UI indices can move. Pins are keyed by TDLib's stable list ID.
+    list_id: i64,
+    pinned_in: HashMap<i64, Vec<i64>>,
     list_open: u64,
     dialogs: dialogs::Sent,
     own_user: i64,
@@ -802,6 +831,7 @@ impl Inbox {
                     { m.builtin_emoji = allowed.then(|| builtin_emoji::candidate(&edited)).flatten(); }
                     #[cfg(all(target_os = "android", feature = "animated-tgs"))]
                     { m.regular_tgs = allowed && builtin_emoji::native_tgs(&edited); }
+                    m.pin_label = service::label(&v["new_content"]);
                     m.text = message_body(&json!({"content":v["new_content"]}));
                     self.history_dirty = true;
                 }
@@ -889,6 +919,7 @@ impl Inbox {
         if self.history_dirty {
             if let Some(id) = self.selected {
                 self.revision = self.revision.wrapping_add(1);
+                service::resolve_pins(&mut self.messages);
                 let outbox = self.meta.get(&id).map_or(0, |m| m.outbox);
                 for m in &mut self.messages {
                     m.sender_photo = self
@@ -1045,6 +1076,8 @@ fn run(
     let mut notice_account = None;
     let mut configured_notices = None;
     let mut first_connection_ready = false;
+    let mut pins=dock::Pins::default();
+    let mut statuses=dock::Statuses::default();
     let mut folder = 0i64;
     let mut users = Handles::default();
     let mut call_keys = std::collections::HashSet::new();
@@ -1070,8 +1103,31 @@ fn run(
     let mut reorder: Option<Instant> = None;
     // Everything received so far has reached the UI.
     let mut settled = true;
+    #[cfg(target_os = "android")]
+    let mut foreground = None;
+    #[cfg(target_os = "android")]
+    let mut network = None;
     loop {
         reports.waker().disarm();
+        #[cfg(target_os = "android")]
+        if !offline && stage == State::Ready {
+            let active = notifications_android::app_in_foreground();
+            let kind = notifications_android::network();
+            if network != Some(kind) || (active && foreground == Some(false)) {
+                let name = match kind {
+                    0 => "networkTypeNone",
+                    1 => "networkTypeWiFi",
+                    2 => "networkTypeMobile",
+                    _ => "networkTypeOther",
+                };
+                client.send(json!({"@type":"setNetworkType","type":{"@type":name}}));
+                network=Some(kind);
+            }
+            if foreground != Some(active) {
+                client.send(json!({"@type":"setOption","name":"online","value":{"@type":"optionValueBoolean","value":active}}));
+                foreground = Some(active);
+            }
+        }
         let command = rx.try_recv();
         let drained = command.is_ok();
         match command {
@@ -1169,6 +1225,7 @@ fn run(
             Ok(Command::Saved) if stage==State::Ready && account.id!=0=>client.send(json!({"@type":"createPrivateChat","user_id":account.id,"force":false,"@extra":"open-chat"})),
             Ok(Command::List(i,open)) if stage==State::Ready=>{
                 folder=if i<=0{i as i64}else{account.folders.get((i-1) as usize).copied().unwrap_or(0)};
+                inbox.list_id=folder;
                 inbox.list_index=i; inbox.list_open=open; inbox.awaiting_list=true;
                 reorder=None;
                 inbox.order.clear();inbox.dirty=true;pages=0;limit=100;
@@ -1177,8 +1234,8 @@ fn run(
             Ok(Command::Batch(kind,handles,delta)) if stage==State::Ready=>{
                 let ids=handles.into_iter().filter_map(|h|inbox.handles.resolve(h)).collect::<Vec<_>>();
                 match kind{
-                    crate::ChatAction::Reorder if !ids.is_empty() && folder==0=>{
-                        let mut pinned=inbox.order.iter().copied().filter(|id|inbox.meta.get(id).is_some_and(|m|m.pinned)).collect::<Vec<_>>();
+                    crate::ChatAction::Reorder if !ids.is_empty() && !inbox.awaiting_list=>{
+                        let mut pinned=inbox.order.iter().copied().filter(|id|inbox.is_pinned(*id)).collect::<Vec<_>>();
                         if let Some(pos)=pinned.iter().position(|id|*id==ids[0]){
                             pinned.remove(pos);pinned.insert((pos as i32+delta).clamp(0,pinned.len() as i32) as usize,ids[0]);
                             client.send(json!({"@type":"setPinnedChats","chat_list":scope(folder),"chat_ids":pinned,"@extra":"batch"}))
@@ -1315,6 +1372,48 @@ fn run(
                 if let Some(q)=inbox.message_request(h,id,&op) {client.send(q)}
                 else {emit(Update::Notice("Сообщение недоступно. Откройте чат заново."))}
             }
+            Ok(Command::Photos(h,open,files,reply)) => {
+                if let Some(chat) = inbox.selected.filter(|chat| stage == State::Ready
+                    && open == inbox.generation && Some(*chat) == inbox.handles.resolve(h)
+                    && (1..=10).contains(&files.len()) && files.iter().all(|p|p.is_file())) {
+                    let mut contents = files.iter().map(|p|json!({
+                        "@type":"inputMessagePhoto","photo":{"@type":"inputFileLocal","path":p}
+                    })).collect::<Vec<_>>();
+                    let mut q = if contents.len() == 1 {
+                        json!({"@type":"sendMessage","input_message_content":contents.remove(0)})
+                    } else {
+                        json!({"@type":"sendMessageAlbum","input_message_contents":contents})
+                    };
+                    q["chat_id"]=json!(chat);
+                    q["@extra"]=json!("composer-media");
+                    if let Some(id)=reply {
+                        q["reply_to"]=json!({"@type":"inputMessageReplyToMessage","message_id":id});
+                    }
+                    client.send(q);
+                } else {
+                    emit(Update::Notice("Не удалось отправить фотографии. Проверьте выбранный чат и файлы."));
+                }
+            }
+            Ok(Command::Queue(h, id, seq)) if stage==State::Ready => {
+                if let Some(chat)=inbox.handles.resolve(h) {
+                    client.send(music::search(chat,id,seq));
+                }
+            }
+            Ok(Command::QueuePlay(h,id,seq)) if stage==State::Ready => {
+                if let Some(chat)=inbox.handles.resolve(h) {
+                    client.send(json!({"@type":"getMessage","chat_id":chat,"message_id":id,
+                        "@extra":{"music_play":seq,"chat":chat,"id":id}}));
+                } else {emit(Update::QueueFile(seq,None));}
+            }
+            Ok(Command::SaveDraft(h, seq, text)) if stage == State::Ready => {
+                if let Some(id) = inbox.handles.resolve(h)
+                    .filter(|id| !inbox.protected_drafts.contains(id) && text.chars().count()<=4096)
+                {
+                    client.send(drafts::request(id, h, seq, &text));
+                } else {
+                    emit(Update::DraftResult(h, seq, false));
+                }
+            }
             Ok(Command::Send(h, text, reply)) if stage == State::Ready => {
                 if let Some(mut q) = inbox.send_request(h, &text) {
                     if let Some(id)=reply {
@@ -1342,6 +1441,7 @@ fn run(
                     client.send(q)
                 }
             }
+            Ok(Command::Pins(h,what,value)) if stage==State::Ready=>pins.command(&client,h,&what,value),
             Ok(Command::History(h,open,around)) if stage == State::Ready => {
                 if let Some(id) = inbox.handles.resolve(h) {
                     if let Some(old) = inbox.selected {
@@ -1369,6 +1469,8 @@ fn run(
                     player=None;
                     lane.cancel_original();
                     presence.open(&client,id,h);
+                    pins.open(&client,id,h,String::new());
+                    statuses.refresh(&client,&mut inbox,&emit);
                     thumbs=Default::default();
                     client.send(json!({"@type":"openChat","chat_id":id}));
                     if let Some(q) = if let Some(id) = around { inbox.jump(id) } else { inbox.fetch() } {
@@ -1391,6 +1493,7 @@ fn run(
                 inbox.history_dirty=true;
             }
             Ok(Command::Back) => {
+                pins.open(&client,0,0,String::new());
                 if let Some(old) = inbox.selected {
                     client.send(json!({"@type":"closeChat","chat_id":old}));
                 }
@@ -1481,6 +1584,8 @@ fn run(
         if let Some(band) = mail.chats.filter(|b| {
             b.list == inbox.list_index && b.open == inbox.list_open && stage == State::Ready
         }) {
+            let peers=band.peers.iter().filter_map(|&h|inbox.handles.resolve(h)).collect();
+            statuses.band(&client,peers,&mut inbox,&emit);
             let files = band
                 .peers
                 .into_iter()
@@ -1629,6 +1734,7 @@ fn run(
             continue;
         }
         settled = false;
+        if music::handle(&v,&client,&emit) {continue;}
         if storage::owns(&v) {
             if let Some(snapshot) = storage.reply(&v, Instant::now()) {
                 emit(Update::Storage(snapshot));
@@ -1771,6 +1877,12 @@ fn run(
             }
             continue;
         }
+        if pins.event(&client,&v,&inbox,&emit) || statuses.event(&client,&v,&mut inbox,&emit) {continue;}
+        if v["@type"]=="updateUnreadChatCount" {
+            if let Some(id)=v["chat_list"]["chat_folder_id"].as_i64() {
+                emit(Update::FolderCount(id,v["unread_count"].as_i64().unwrap_or_default() as i32));
+            }
+        }
         if v["@type"] == "updateUnreadChatCount" && v["chat_list"]["@type"] == "chatListArchive" {
             emit(Update::ArchiveCount(
                 v["total_count"].as_i64().unwrap_or(0) as i32,
@@ -1854,6 +1966,20 @@ fn run(
         }
         if v["@extra"]["status"].is_number() {
             continue;
+        }
+        if let Some(seq) = v["@extra"]["draft_seq"].as_u64() {
+            if let Some(h) = v["@extra"]["handle"].as_i64() {
+                emit(Update::DraftResult(h as i32, seq, v["@type"] == "ok"));
+            }
+            continue;
+        }
+        if let Some((id, draft)) = drafts::incoming(&v) {
+            if let Some(text) = draft {
+                inbox.protected_drafts.remove(&id);
+                emit(Update::Draft(inbox.handles.insert(id), text.into()));
+            } else {
+                inbox.protected_drafts.insert(id);
+            }
         }
         if let Some(seq) = v["@extra"]["request"].as_u64() {
             if let Some((h, s)) = submissions.remove(&seq) {
@@ -2230,14 +2356,7 @@ fn run(
                         let missed = !outgoing
                             && (reason == Some("callDiscardReasonMissed")
                                 || (duration == 0 && reason.is_none()));
-                        let mut label = if outgoing {
-                            "Исходящий"
-                        } else if missed {
-                            "Пропущенный"
-                        } else {
-                            "Входящий"
-                        }
-                        .to_owned();
+                        let mut label = String::new();
                         if duration > 0 {
                             label.push_str(&format!(" ({}:{:02})", duration / 60, duration % 60));
                         }
@@ -2285,7 +2404,7 @@ fn run(
             }
             if matches!(
                 v["@type"].as_str(),
-                Some("updateChatPosition" | "updateChatLastMessage")
+                Some("updateChatPosition" | "updateChatLastMessage" | "updateChatDraftMessage")
             ) {
                 reorder.get_or_insert_with(Instant::now);
             }
@@ -2538,6 +2657,34 @@ mod tests {
         assert!(!legacy_error_text(kind).contains("sensitive"));
     }
     #[test]
+    fn chat_pins_follow_the_list_id_not_the_folder_slot() {
+        let mut i = Inbox::default();
+        i.receive(&json!({"@type":"updateNewChat","chat":{"id":17,"title":"Test","positions":[
+            {"list":scope(0),"order":"35","is_pinned":true},
+            {"list":scope(47),"order":"36","is_pinned":false},
+            {"list":scope(12),"order":"37","is_pinned":true}
+        ]}}));
+        i.receive(&json!({"@type":"chats","chat_ids":[17]}));
+        fn check(i: &mut Inbox, slot: i32, id: i64, pinned: bool) {
+            i.list_index = slot;
+            i.list_id = id;
+            i.list_open += 1;
+            assert_eq!(i.dialog_patch().unwrap().changes[0].2.pinned, pinned);
+        }
+        check(&mut i, 0, 0, true);
+        check(&mut i, 1, 47, false);
+        check(&mut i, 2, 12, true);
+        check(&mut i, 1, 12, true);
+        i.receive(&json!({"@type":"updateChatPosition","chat_id":17,
+            "position":{"list":scope(12),"order":"0","is_pinned":true}}));
+        assert!(!i.dialog_patch().unwrap().changes[0].2.pinned);
+        check(&mut i, 0, 0, true);
+        i.receive(&json!({"@type":"updateChatDraftMessage","chat_id":17,
+            "positions":[{"list":scope(-1),"order":"15","is_pinned":true}]}));
+        check(&mut i, 0, 0, false);
+        check(&mut i, -1, -1, true);
+    }
+    #[test]
     fn switching_list_waits_for_matching_rows() {
         let mut inbox = Inbox::default();
         inbox.list_index = -1;
@@ -2551,6 +2698,18 @@ mod tests {
             sent.set(true);
         });
         assert!(sent.get());
+    }
+    #[test]
+    fn media_album_identity_is_exact_and_only_for_visual_media() {
+        let names=HashMap::new();
+        let mut v=json!({"id":11,"chat_id":4,"media_album_id":"9007199254740993",
+            "content":{"@type":"messagePhoto"}});
+        assert_eq!(message(&v,4,&names).unwrap().media_album_id,9007199254740993);
+        v["content"]["@type"]=json!("messageVideo");
+        v["media_album_id"]=json!(123);
+        assert_eq!(message(&v,4,&names).unwrap().media_album_id,123);
+        v["content"]["@type"]=json!("messageText");
+        assert_eq!(message(&v,4,&names).unwrap().media_album_id,0);
     }
     #[test]
     fn preview_without_mime_and_reply_quote() {

@@ -1,6 +1,24 @@
-import { Palette, Metrics, Graphics, Glass, Motion, SelectionPill, GlassThumb } from "theme.slint";
+import { Preferences, Palette, Metrics, Graphics, Glass, Motion, SelectionPill, GlassThumb } from "theme.slint";
 
 import { NavStrings } from "navigation-strings.slint";
+
+export global TabCatalog {
+    out property <[string]> titles: [NavStrings.tabs[2],NavStrings.tabs[1],NavStrings.tabs[3],
+        @tr("nav.tab.profile" => "Profile"),NavStrings.tabs[0],@tr("nav.tab.archive" => "Archive"),@tr("nav.tab.saved" => "Saved")];
+    out property <[image]> icons: [@image-url("icons/chats.svg"),@image-url("icons/phone.svg"),
+        @image-url("icons/gear.svg"),@image-url("icons/person.svg"),@image-url("icons/person.svg"),
+        @image-url("icons/archive.svg"),@image-url("icons/bookmark.svg")];
+    public pure function index(ids:[int], id:int) -> int {
+        if ids.length > 0 && ids[0] == id {return 0;}
+        if ids.length > 1 && ids[1] == id {return 1;}
+        if ids.length > 2 && ids[2] == id {return 2;}
+        if ids.length > 3 && ids[3] == id {return 3;}
+        if ids.length > 4 && ids[4] == id {return 4;}
+        if ids.length > 5 && ids[5] == id {return 5;}
+        if ids.length > 6 && ids[6] == id {return 6;}
+        return -1;
+    }
+}
 
 component NavDestination inherits Rectangle {
     in property <int> tab-index;
@@ -36,14 +54,13 @@ component NavDestination inherits Rectangle {
                     width: Metrics.phone ? 26px : 30px; height: self.width;
                     Image {
                         width: Metrics.phone ? 26px : 30px; height: self.width;
-                        source: [@image-url("icons/chats.svg"), @image-url("icons/phone.svg"),
-                            @image-url("icons/gear.svg"), @image-url("icons/person.svg"), @image-url("icons/person.svg")][root.tab-index];
+                        source: TabCatalog.icons[root.tab-index];
                         colorize: root.is-active ? Palette.accent : #fafafa;
                     }
-                    if (root.tab-index == 0 && root.unread != ""): Rectangle {
-                        x: Metrics.phone ? 20px : 24px; y: -5px; height: 20px;
+                    if root.unread != "": Rectangle {
+                        x:min(parent.width - 6px,(root.width + parent.width)/2 - self.width);y:-4px;height:17px;
                         width: max(20px, count.preferred-width + 8px);
-                        border-radius: 10px; background: #ff453a;
+                        border-radius: 10px; background: root.tab-index == 5 ? #777780 : #ff453a;
                         count := Text { text: root.unread; color: white; font-size: Metrics.phone ? 11px : 12px; font-weight: 700;
                             horizontal-alignment: center; vertical-alignment: center; }
                     }
@@ -52,7 +69,7 @@ component NavDestination inherits Rectangle {
             Text {
                 text: root.label; wrap: no-wrap; overflow: elide;
                 color: root.is-active ? Palette.accent : #fafafa;
-                font-size: Metrics.phone ? 11px : 12px; font-weight: 600;
+                font-size: root.width < 64px ? 9px : Metrics.phone ? 11px : 12px; font-weight: 600;
                 horizontal-alignment: center;
             }
         }
@@ -63,6 +80,8 @@ export component MainToolbar inherits Rectangle {
     in property <int> active-tab;
     in property <string> unread;
     in property <color> marker;
+    in property <string> archive-unread;
+    in property <[int]> routes: [4,1,0,2];
     callback select(int);
     height: Metrics.toolbar-height;
     // Frosted: the tint moves to a child above the blurred backdrop.
@@ -90,10 +109,8 @@ export component MainToolbar inherits Rectangle {
         width: root.width; height: root.height; border-radius: root.height/2;
         background: Glass.contour; border-width: 1px; border-color: Glass.rim;
     }
-    property <float> position: clamp((touch.mouse-x - 4px - root.slot/2)/(root.slot + 4px),0,3);
-    // Visual slots are independent of stable route ids.
-    property <[int]> routes: [4,1,0,2];
-    property <int> selected-slot: [2,1,3,3,0][root.active-tab];
+    property <float> position: clamp((touch.mouse-x - 4px - root.slot/2)/(root.slot + 4px),0,max(0,root.routes.length - 1));
+    property <int> selected-slot: max(0,TabCatalog.index(root.routes,root.active-tab));
     property <int> destination: root.routes[round(root.position)];
     // Keep both branches in pixels so an integer tab index cannot quantize the drag.
     property <length> finger: root.position * (root.slot + 4px);
@@ -104,15 +121,7 @@ export component MainToolbar inherits Rectangle {
         duration: root.direct ? 0ms : Metrics.mobile ? 235ms : 145ms;
         easing: Graphics.liquid ? Motion.spring : Motion.glide;
     }
-    property <length> slot: (self.width - 20px) / 4;
-    if Graphics.liquid: GlassThumb {
-        inset: 4px;
-        first-center: 4px + root.slot/2;
-        last-center: root.width - 4px - root.slot/2;
-        home: self.first-center + root.selected-slot * (root.slot + 4px);
-        home-width: root.slot; hover-width: root.slot;
-        pointer: touch.mouse-x; origin: touch.pressed-x; held: root.direct || (touch.pressed && root.destination == root.active-tab);
-    }
+    property <length> slot: max(1px,(self.width - 4px) / max(1,root.routes.length) - 4px);
     if !Graphics.liquid: SelectionPill {
         x: 4px + root.cursor - root.lift*8px;
         y: 4px - root.lift*8px;
@@ -120,16 +129,24 @@ export component MainToolbar inherits Rectangle {
         height: root.height - 2*self.y;
         lifted: touch.pressed;
     }
-    for name[index] in NavStrings.tabs: NavDestination {
-        x: 4px + index * (root.slot + 4px);
-        y: 4px;
-        width: root.slot;
-        tab-index: root.routes[index];
-        label: name;
-        unread: root.unread;
-        marker: root.marker;
-        active-tab: root.direct ? root.destination : root.active-tab;
-        hovering: touch.pressed && root.destination == root.routes[index];
+    GlassThumb {
+        inset: 4px;
+        first-center: 4px + root.slot/2;
+        last-center: root.width - 4px - root.slot/2;
+        home: self.first-center + root.selected-slot * (root.slot + 4px);
+        home-width: root.slot; hover-width: root.slot;
+        pointer: touch.mouse-x; origin: touch.pressed-x; held: root.direct || (touch.pressed && root.destination == root.active-tab);
+        for route[index] in root.routes: NavDestination {
+            x: 4px + index * (root.slot + 4px);
+            y: 4px;
+            width: root.slot;
+            tab-index: root.routes[index];
+            label: TabCatalog.titles[route];
+            unread: route == 0 ? root.unread : route == 5 ? root.archive-unread : "";
+            marker: root.marker;
+            active-tab: root.direct ? root.destination : root.active-tab;
+            hovering: touch.pressed && root.destination == root.routes[index];
+        }
     }
     touch := TouchArea {
         moved => {

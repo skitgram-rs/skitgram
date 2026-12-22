@@ -576,6 +576,17 @@ mod desktop_tray;
 #[cfg(all(windows, feature = "private-client"))]
 mod desktop_instance;
 
+fn configure_text_fallbacks() {
+    // Mathematical alphanumerics include the decorative script letters
+    // often used in Telegram names. Only use families installed on this OS.
+    i_slint_renderer_skia::add_system_text_fallbacks(&[
+        "Noto Sans Math", "Cambria Math", "Noto Sans Symbols 2", "Noto Sans Symbols",
+        "Segoe UI Symbol", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP",
+        "Noto Sans CJK KR", "Microsoft YaHei", "Microsoft JhengHei", "Yu Gothic",
+        "Malgun Gothic", "SimSun-ExtB",
+    ]);
+}
+
 #[cfg(not(target_os = "android"))]
 pub fn run_desktop() -> Result<(), slint::PlatformError> {
     let local = std::env::var_os("LOCALAPPDATA").map(std::path::PathBuf::from);
@@ -600,6 +611,7 @@ pub fn run_desktop() -> Result<(), slint::PlatformError> {
     telegram::live::notifications_windows::bind_process_identity();
     let app_dir = local.as_ref().map(|p| p.join("SkitGram"));
     let frost = graphics::select_renderer(app_dir.as_deref());
+    configure_text_fallbacks();
     let ui = MainWindow::new()?;
     presentation::bind(&ui);
     preferences::bind(&ui, app_dir.clone());
@@ -655,6 +667,7 @@ fn android_main(app: slint::android::AndroidApp) {
     slint::platform::set_platform(Box::new(i_slint_backend_android_activity::AndroidPlatform::new_with_event_listener(
         app,telegram::live::emoji_lifecycle
     ))).expect("failed to initialize Slint Android backend");
+    configure_text_fallbacks();
     let ui = MainWindow::new().expect("failed to create main window");
     {
         use i_slint_backend_android_activity::{
@@ -663,6 +676,12 @@ fn android_main(app: slint::android::AndroidApp) {
         let weak = ui.as_weak();
         observe_back(move |layer| {
             if let Some(ui) = weak.upgrade() {
+                let nav = ui.global::<Telegram>();
+                if layer <= 0 {
+                    nav.set_back_preparing(layer < 0 && ui.get_app_back_layer() == 3);
+                    return;
+                }
+                nav.set_back_preparing(false);
                 ui.invoke_commit_back(layer);
             }
         });
@@ -715,6 +734,7 @@ fn android_main(app: slint::android::AndroidApp) {
             match phase {
                 TouchSample::Down => {
                     speed.down(time, x, y);
+                    metrics.set_touch_start_x(x);
                     metrics.set_touch_start_y(y);
                     metrics.set_touch_axis(0);
                     metrics.set_gesture(metrics.get_gesture().wrapping_add(1));

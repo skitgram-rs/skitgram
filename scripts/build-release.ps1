@@ -60,16 +60,8 @@ try {
     $env:PATH = "$env:USERPROFILE\.cargo\bin;$env:JAVA_HOME\bin;$env:PATH"
 
     # Optional explicit MSVC paths for shells without a developer environment.
-    if ($localBuild.Msvc) {
-        $vc = $localBuild.Msvc
-        $kit = $localBuild.WindowsKit
-        $v = $localBuild.WindowsKitVersion
-        Require-ReleaseFile "$vc\bin\Hostx64\x64\link.exe"
-        Require-ReleaseFile "$kit\Lib\$v\um\x64\kernel32.lib"
-        $env:PATH = "$vc\bin\Hostx64\x64;$kit\bin\$v\x64;$env:PATH"
-        $env:LIB = "$vc\lib\x64;$kit\Lib\$v\um\x64;$kit\Lib\$v\ucrt\x64"
-        $env:INCLUDE = "$vc\include;$kit\Include\$v\ucrt;$kit\Include\$v\shared;$kit\Include\$v\um;$kit\Include\$v\winrt"
-    }
+    . "$PSScriptRoot\windows-toolchain.ps1"
+    Set-SkitGramWindowsToolchain $localBuild
     Require-ReleaseFile '.secrets'
     Require-ReleaseFile 'target\tdlib\lib\libtdjson.so'
     if (!$AndroidOnly) {

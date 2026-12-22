@@ -1,0 +1,22 @@
+<resources>
+    <string name="notice_channel_messages">Messages</string>
+    <string name="notice_channel_quiet">Messages silencieux</string>
+    <string name="notice_new_message">Nouveau message</string>
+    <string name="notice_reply">Répondre</string>
+    <string name="notice_read">Marquer comme lu</string>
+    <string name="notice_working">Traitement en cours…</string>
+    <string name="notice_check_action">Vérifiez le résultat dans SkitGram</string>
+    <string name="notice_action_failed">Impossible de terminer l’action. Ouvrez SkitGram.</string>
+    <string name="notice_photo">Photo</string>
+    <string name="notice_video">Vidéo</string>
+    <string name="notice_voice">Message vocal</string>
+    <string name="notice_video_note">Note vidéo</string>
+    <string name="notice_sticker">Autocollant</string>
+    <string name="notice_gif">GIF</string>
+    <string name="notice_file">Fichier</string>
+    <string name="notice_audio">Audio</string>
+    <string name="notice_poll">Sondage</string>
+    <string name="notice_location">Localisation</string>
+    <string name="notice_contact">Contact</string>
+    <string name="notice_attachment">Pièce jointe</string>
+</resources>

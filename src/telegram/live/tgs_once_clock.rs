@@ -32,14 +32,16 @@ impl OnceClock {
         Self::new_native(count,count,fps)
     }
 
-    /// The validated vector and rlottie may differ by one frame, as permitted
-    /// by the existing Native::open contract. Always hold the actual last index.
+    /// TGS uses an exclusive out point. Some rlottie versions also expose
+    /// that boundary, where the main layers may already be hidden.
     pub(crate) fn new_native(declared: u16, count: u16, fps: f64) -> Option<Self> {
         ((1..=360).contains(&declared) && (1..=360).contains(&count)
             && declared.abs_diff(count) <= 1 && (1.0..=60.0).contains(&fps)
             && f64::from(declared) / fps <= 6.0)
-            .then_some(Self { count, fps, phase: Phase::NeedZero, offered: None })
+            .then_some(Self { count: count.min(declared), fps, phase: Phase::NeedZero, offered: None })
     }
+
+    pub(super) fn last(&self) -> u16 { self.count - 1 }
 
     fn boundary(&self, index: u16) -> Duration {
         // Round toward the future, so a scheduled wake at this boundary can
@@ -158,6 +160,18 @@ mod tests {
             }
             assert_eq!(indices,(0..count).collect::<Vec<_>>(),"{fps}");
             assert_eq!(c.plan(origin+ms(7000)),FramePlan::Complete);
+        }
+    }
+
+    #[test]
+    fn terminal_sample_stays_inside_both_timelines() {
+        for (native, last) in [(179,178), (180,179), (181,179)] {
+            let mut clock = OnceClock::new_native(180, native, 60.).unwrap();
+            assert_eq!(clock.last(), last);
+            assert!(clock.offered(0) && clock.displayed(0, ms(100)));
+            assert_eq!(clock.plan(ms(3200)), still(last, true));
+            assert!(clock.offered(last) && clock.displayed(last, ms(3200)));
+            assert_eq!(clock.plan(ms(4000)), FramePlan::Complete);
         }
     }
 

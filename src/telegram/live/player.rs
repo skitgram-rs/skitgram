@@ -10,11 +10,17 @@ pub(super) fn observe_emoji(ui:&MainWindow,view:&planner::Viewport,on:bool){
     emoji_once::observe(ui,view,on);
 }
 #[cfg(all(target_os = "android", feature = "animated-tgs"))]
+pub(super) fn emoji_rows_updated(ui:&MainWindow) {
+    emoji_once::rows_updated(ui);
+}
+#[cfg(all(target_os = "android", feature = "animated-tgs"))]
 pub(super) fn held_emoji(ui:&MainWindow,m:&crate::domain::MessageView)->Option<ModelRc<Image>> {
     emoji_once::held(ui,m)
 }
 #[path = "inline.rs"]
 mod inline;
+#[path="queue.rs"]
+pub(super) mod queue;
 #[path = "picker_motion.rs"]
 pub(super) mod picker_motion;
 #[path = "viewer.rs"]
@@ -88,7 +94,7 @@ fn stop_previews() {
     cancel_preview(wait);
 }
 
-fn can_preview(ui: &MainWindow) -> bool {
+fn preview_surface(ui: &MainWindow) -> bool {
     let g = ui.global::<Telegram>();
     let r = ui.global::<Recorder>();
     g.get_ready()
@@ -99,10 +105,15 @@ fn can_preview(ui: &MainWindow) -> bool {
         && !r.get_showing()
         && !r.get_busy()
         && r.get_loading().is_empty()
-        && r.get_playing().is_empty()
+}
+fn can_preview(ui: &MainWindow) -> bool {
+    preview_surface(ui) && ui.global::<Recorder>().get_playing().is_empty()
 }
 pub(super) fn allow_builtin_emoji(ui: &MainWindow) -> bool {
-    can_preview(ui)
+    let r = ui.global::<Recorder>();
+    preview_surface(ui)
+        && !r.get_queue_open()
+        && (r.get_playing().is_empty() || (cfg!(target_os = "android") && matches!(r.get_audio_kind(), 5 | 6)))
         && ui.window().is_visible()
         && !ui.window().is_minimized()
         && i_slint_core::window::WindowInner::from_pub(ui.window()).active()
@@ -434,6 +445,15 @@ fn cancel_waiting() {
         });
     }
 }
+pub(super) fn leave_chat(ui:&MainWindow) {
+    if !inline::portable() {reset(ui);return;}
+    #[cfg(all(target_os="android", feature="animated-tgs"))]
+    emoji_once::reset();
+    picker_motion::reset(ui,-1);
+    stop_previews();
+    WAVES.with_borrow_mut(|waves|waves.clear());
+    SHELF_ROW.set(None);
+}
 pub(super) fn reset(ui: &MainWindow) {
     #[cfg(all(target_os = "android", feature = "animated-tgs"))]
     emoji_once::reset();
@@ -530,6 +550,12 @@ fn open_shelf(ui: &MainWindow, raw: SharedString) {
             entry.chat,
             MessageItem {
                 kind: entry.kind,
+                text: entry.title.clone(),
+                sender: if entry.kind == 6 {
+                    entry.detail.rsplit_once(" · ").map(|(artist, _)| artist).unwrap_or_default().into()
+                } else {
+                    entry.title.clone()
+                },
                 caption: entry.title,
                 ..Default::default()
             },
@@ -541,7 +567,7 @@ fn open_shelf(ui: &MainWindow, raw: SharedString) {
     if chat == 0 {
         return;
     }
-    if v.get_owner() == 0 {
+    if v.get_owner() == 0 && row.sender.is_empty() && row.kind != 6 {
         row.sender = "Избранное".into();
     }
     let t = playback::Ticket {
@@ -599,6 +625,23 @@ pub(super) fn reconcile(ui: &MainWindow) {
     inline::reconcile(ui);
     viewer::reconcile(ui);
 }
+// message_body formats audio as "performer — title". The music shelf
+// already has separate fields and the song title itself may include a dash.
+fn track_labels<'a>(text: &'a str, shelf_artist: Option<&'a str>) -> (&'a str, &'a str) {
+    let line = text.lines().next().unwrap_or_default().trim();
+    if let Some(artist) = shelf_artist {
+        return (line, artist);
+    }
+    line.split_once(" — ").map_or((line, ""), |(artist, song)| (song, artist))
+}
+
+#[test]
+fn player_labels_preserve_title_and_artist() {
+    assert_eq!(track_labels("Band — A — B", None), ("A — B", "Band"));
+    assert_eq!(track_labels("A — B", Some("Singer")), ("A — B", "Singer"));
+    assert_eq!(track_labels("Track.mp3", None), ("Track.mp3", ""));
+}
+
 pub(super) fn upgrade(ui: &MainWindow, row: &MessageItem) {
     viewer::upgrade(ui, row)
 }
@@ -630,7 +673,25 @@ pub(super) fn open(
         return;
     }
     if matches!(kind, 3 | 5 | 6) && !file.path.is_empty() {
+        let row=valid(ui,t).unwrap_or_default();
         inline::play(&r, t, file);
+        let source=if t.shelf.is_some() {ui.global::<crate::Vault>().get_owner()} else {t.chat};
+        r.set_source_chat(if source==0 {g.get_saved_id()}else{source});
+        r.set_source_name(if source==0 {"Избранное".into()}else if source==g.get_selected(){g.get_title()}else{row.sender.clone()});
+        r.set_audio_kind(kind);
+        let name=if row.sender.is_empty(){r.get_source_name()}else{row.sender.clone()};
+        let mut title=name;
+        let mut subtitle=SharedString::default();
+        if kind==6 {
+            let (song, artist) = track_labels(&row.text, t.shelf.map(|_| row.sender.as_str()));
+            title = song.into();
+            subtitle = if artist.is_empty() { r.get_source_name() } else { artist.into() };
+        }
+        r.set_track(title);
+        r.set_artist(subtitle);
+        r.set_source_key(t.message.to_string().into());
+        r.set_track_seconds(row.duration);
+        if kind==6 { queue::start(&r,t.message); }
         inline::start_clock(ui);
         return;
     }
@@ -788,7 +849,40 @@ pub(super) fn bind(ui: &MainWindow, channel: Rc<RefCell<Channel>>, base: Option<
     let r = ui.global::<Recorder>();
     let weak = ui.as_weak();
     viewer::bind(ui);
+    queue::bind(ui);
     r.on_seek(inline::seek);
+    let scrub_ui = ui.as_weak();
+    r.on_scrub_pause(move || {
+        if let Some(ui) = scrub_ui.upgrade() {
+            let r = ui.global::<Recorder>();
+            let key = r.get_playing();
+            if !key.is_empty() { inline::tap(&r, &key); }
+        }
+    });
+    let audio_weak=ui.as_weak();
+    let audio_pipe=channel.clone();
+    r.on_transport(move |action|{
+        let Some(ui)=audio_weak.upgrade() else{return};
+        let r=ui.global::<Recorder>();
+        let g=ui.global::<Telegram>();
+        if r.get_audio_kind()==0 {return;}
+        match action {
+            0=>{inline::tap(&r,"");}
+            1=>{if !r.get_scrubbing() && !r.get_queue_pending(){inline::tap(&r,&r.get_playing());}}
+            4 | 5=>{queue::advance(&r,action==4,false);}
+            2=>inline::speed(&r),
+            3=>{
+                let chat=r.get_source_chat();
+                let key=r.get_source_key();
+                if chat<=0 || g.get_saving() || !ui.global::<Pick>().get_edit_key().is_empty(){return;}
+                g.invoke_navigate(0);
+                if g.get_selected()==chat {
+                    ui.global::<crate::Timeline>().invoke_jump(key);
+                }else{select_chat(&ui,&audio_pipe,chat,r.get_source_name(),key.parse().ok());}
+            }
+            _=>{}
+        }
+    });
     r.on_waveform(cached_wave);
     let pipe = channel.clone();
     let weak_share = ui.as_weak();
@@ -807,6 +901,7 @@ pub(super) fn bind(ui: &MainWindow, channel: Rc<RefCell<Channel>>, base: Option<
         if r.get_busy() || g.get_selected() == 0 {
             return;
         }
+        if r.get_source_chat()!=0 && r.get_source_chat()!=g.get_selected(){inline::tap(&r,"");}
         if inline::tap(&r, &key) {
             return;
         }
@@ -859,6 +954,11 @@ pub(super) fn bind(ui: &MainWindow, channel: Rc<RefCell<Channel>>, base: Option<
     let current = active.clone();
     let weak = ui.as_weak();
     r.on_stop(move |keep| {
+        // The composer calls stop(false) whenever its page becomes hidden.
+        // That is a microphone cancellation, not a player transport command.
+        if current.borrow().is_none() {
+            return;
+        }
         let Some(ui) = weak.upgrade() else { return };
         let r = ui.global::<Recorder>();
         cancel_waiting();
@@ -1185,6 +1285,8 @@ fn late_preview_cannot_replace_a_new_request_or_an_edited_file() {
     };
     a.clips.push(Clip {
         ticket: playback::Ticket { seq: 0, ..current },
+        sticker: false,
+        first_frame: None,
         visible: true,
         frames: Default::default(),
         file: None,

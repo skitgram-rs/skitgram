@@ -10,17 +10,20 @@ export global Metrics {
     in property <bool> touching;
     in-out property <bool> keyboard-moving;
     in property <length> touch-y;
+    in property <length> touch-start-x;
     in property <length> touch-start-y;
     in property <int> touch-axis;
     in property <int> release-gesture: -1;
     in property <float> release-speed;
     in property <int> release-ms;
-    out property <length> toolbar-height: phone ? 60px : 70px;
+    out property <bool> compact-controls: mobile && Preferences.compact-controls;
+    out property <length> toolbar-height: compact-controls ? 57px : phone ? 60px : 70px;
     out property <length> toolbar-gap: phone ? 8px : 22px;
     out property <length> action-top: phone ? 8px : 16px;
-    out property <length> action-height: phone ? 44px : 50px;
-    out property <length> edit-width: phone ? 66px : 76px;
-    out property <length> menu-row: phone ? 52px : 60px;
+    out property <length> composer-height: compact-controls ? 38px : phone ? 40px : 42px;
+    out property <length> action-height: compact-controls ? 41px : phone ? 44px : 50px;
+    out property <length> edit-width: compact-controls ? 62px : phone ? 66px : 76px;
+    out property <length> menu-row: compact-controls ? 49px : phone ? 52px : 60px;
     out property <length> group-gap: phone ? 21px : 27px;
     out property <length> fact-row: phone ? 63px : 73px;
 }
@@ -58,8 +61,8 @@ export global Glass {
     public pure function elastic(d: length, limit: length) -> length {
         return d * 0.55 / (1 + abs(d) * 0.55 / limit);
     }
-    out property <brush> rim: Graphics.liquid ? @linear-gradient(180deg, #ffffff56 0%, #ffffff16 12%, #00000055 38%, #00000055 62%, #ffffff12 88%, #ffffff4a 100%) : @linear-gradient(180deg, #ffffff66 0%, #ffffff1e 32%, #ffffff0c 62%, #ffffff30 100%);
-    out property <brush> rim-pressed: Graphics.liquid ? @linear-gradient(180deg,#ffffff95 0%,#ffffff22 20%,#00000038 50%,#ffffff22 80%,#ffffff85 100%) : @linear-gradient(180deg, #ffffff99 0%, #ffffff40 40%, #ffffff26 70%, #ffffff55 100%);
+    out property <brush> rim: Graphics.liquid ? @linear-gradient(180deg, #ffffff65 0%, #ffffff12 14%, #00000032 40%, #00000032 60%, #ffffff10 86%, #ffffff54 100%) : @linear-gradient(180deg, #ffffff66 0%, #ffffff1e 32%, #ffffff0c 62%, #ffffff30 100%);
+    out property <brush> rim-pressed: Graphics.liquid ? @linear-gradient(180deg,#ffffffad 0%,#ffffff39 18%,#00000050 50%,#ffffff39 82%,#ffffff98 100%) : @linear-gradient(180deg, #ffffff99 0%, #ffffff40 40%, #ffffff26 70%, #ffffff55 100%);
     out property <brush> sheen: @linear-gradient(180deg, #ffffff17 0%, #ffffff06 46%, #ffffff00 70%, #ffffff09 100%);
     // Frosted backdrop request for the Skia renderer (vendor/slint-skia):
     // transparent, blue 167 is the tag, red the blur sigma and green the
@@ -75,7 +78,7 @@ export global Glass {
     out property <color> frost: Graphics.liquid ? rgba(12, 1 + root.quality-flag, 167, 0) : rgba(12, root.quality-flag, 167, 0);
     out property <color> panel: Graphics.liquid ? rgba(14, 3 + root.quality-flag, 167, 0) : root.frost;
     // How much of a glass tint to drop over a blurred backdrop.
-    out property <float> thin: Graphics.liquid ? 0.24 : 0.30;
+    out property <float> thin: Graphics.liquid ? 0.31 : 0.30;
     // Selected segment at rest: a matte, strongly frosted patch, no lens.
     out property <color> matte: rgba(6, root.quality-flag, 167, 0);
     // Body of matte glass (GlassSurface.matte): opaque enough to need no
@@ -105,6 +108,12 @@ export global Preferences {
     in-out property <bool> gifs: true;
     in-out property <bool> animate-picker-previews: true;
     callback stop-picker-previews;
+    in-out property <[int]> tab-routes: [4,1,0,2];
+    in-out property <bool> album-grid: true;
+    in-out property <int> emoji-scale: 2;
+    out property <length> emoji-side: emoji-scale == 0 ? 76px : emoji-scale == 1 ? 116px : 156px;
+    in-out property <bool> compact-controls: true;
+    in-out property <bool> emoji-autoplay: true;
     in-out property <bool> circles: true;
     in-out property <bool> prefetch: true;
     in-out property <bool> tap-media-edges: false;
@@ -192,7 +201,7 @@ export component GroupCard inherits Rectangle {
 // Port of rust-glass animation.rs (underdamped Spring::step_within).
 // MIT license and upstream revision in vendor/slint-skia/rust_glass.
 // The clock sleeps at rest. Retargeting keeps velocity, including on release.
-component GlassSpring inherits Rectangle {
+export component GlassSpring inherits Rectangle {
     width: 0px; height: 0px;
     in property <float> goal;
     in property <float> response;
@@ -426,17 +435,17 @@ export component SelectionPill inherits Rectangle {
     property <length> radius: self.height / 2;
     // The mobile parent already blurred this strip. Only a lifted thumb
     // needs a separate sample of the content under the selection.
-    if Graphics.frosted && (root.lifted || (!root.switch-thumb && !Metrics.mobile)): Rectangle {
+    if (Graphics.frosted || Graphics.liquid) && (root.lifted || (!root.switch-thumb && !Metrics.mobile)): Rectangle {
         width: root.width; height: root.height; border-radius: root.radius;
         border-color: root.lifted ? Glass.lens : Glass.matte;
     }
     Rectangle {
         width: root.width; height: root.height; border-radius: root.radius;
         // Matte: one even, slightly milky dark tone with no gloss or rim.
-        background: root.switch-thumb ? (root.lifted ? #ffffff22 : white)
-            : root.lifted ? (Graphics.frosted ? #ffffff12 : Graphics.lit ? #5c5c64e6 : #62626ab8)
+        background: root.switch-thumb ? (root.lifted ? transparent : white)
+            : root.lifted ? (Graphics.frosted ? transparent : Graphics.lit ? #5c5c64e6 : #62626ab8)
             : (Graphics.frosted ? #0a0a0cb0 : #0c0c0ede);
-        animate background { duration: root.switch-thumb && Preferences.reduce-navigation ? 0ms : 140ms; easing: ease-out; }
+        animate background { duration: root.switch-thumb && Preferences.reduce-navigation ? 0ms : root.lifted ? 45ms : 140ms; easing: ease-out; }
         border-color: Glass.contour;
     }
     Rectangle {
@@ -582,11 +591,19 @@ export component GlassThumb inherits Rectangle {
     animate span {duration: 155ms; easing: ease-out;}
     property <float> up: clamp(lift.value + abs(travel.speed) / 1800,0,1.08);
     property <length> flex: min(span * 0.10,abs(travel.speed)*0.0045px);
-    SelectionPill {
-        width: root.span + root.up * root.inset * 4 + root.flex;
-        height: root.height - 2*root.inset + root.up * root.inset * 4 - root.flex * 0.35;
+    // The matte sits behind the labels. The active lens samples the
+    // composited icons and text above it, without a second copy of either.
+    property <bool> floating: root.held || root.up > 0.25;
+    if Graphics.liquid && !root.floating: SelectionPill {
+        width:root.span; height:root.height - root.inset * 2;
+        x:travel.value * 1px - self.width/2; y:root.inset;
+    }
+    @children
+    if Graphics.liquid && root.floating: SelectionPill {
+        width: root.span + root.up * root.inset * (Metrics.mobile ? 6 : 6.5) + root.flex;
+        height: root.height - 2*root.inset + root.up * root.inset * 5.5 - root.flex * 0.35;
         x: travel.value * 1px - self.width/2;
         y: (root.height - self.height)/2;
-        lifted: root.held || root.up > 0.25;
+        lifted: true;
     }
 }

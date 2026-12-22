@@ -65,8 +65,8 @@ fn estimate(m: &MessageItem, a: &ReadArea) -> f32 {
             .min(limit);
         (w / aspect.max(0.01)).clamp(32., limit) + 8. + if m.caption.is_empty() { 0. } else { 36. }
     } else if m.emoji > 0 {
-        if m.emoji == 3 {
-            90.
+        if m.emoji == 3 || glyph {
+            (width * 0.83 - 6.).clamp(24.,a.emoji_side.max(76.)) + 22.
         } else {
             55.
         }
@@ -160,7 +160,7 @@ impl State {
             pinned,
             locked: a.locked,
             #[cfg(feature = "animated-tgs")]
-            emoji_scope: a.autoplay,
+            emoji_scope: if cfg!(target_os = "android") { a.emoji_ready } else { a.autoplay },
         };
         if !a.shown
             || !pinned
@@ -177,6 +177,7 @@ impl State {
         }
         // The visible set changes much less often than the scroll offset.
         let changed = self.rect.autoplay != a.autoplay
+            || self.rect.emoji_ready != a.emoji_ready
             || self.view.as_ref().is_none_or(|v| {
                 v.visible != report.visible
                     || v.near != report.near
@@ -374,7 +375,7 @@ fn viewport(ui: &MainWindow, mut a: ReadArea) {
         }
         let prev = &s.rect;
         if (prev.w - a.w).abs() > 0.5
-            || prev.font != a.font
+            || prev.font != a.font || prev.emoji_side != a.emoji_side || prev.album_grid != a.album_grid
             || prev.scale != a.scale
             || prev.group != a.group
             || prev.compact != a.compact
@@ -539,7 +540,7 @@ pub(super) fn bind(ui: &MainWindow, channel: Rc<RefCell<Channel>>) {
             g.invoke_show_notice("Клиент занят. Повторите попытку.".into());
             return;
         }
-        player::reset(&ui);
+        player::leave_chat(&ui);
         reset(&ui);
         CACHE.with_borrow_mut(|c| {
             c.open = open;

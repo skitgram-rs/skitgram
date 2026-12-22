@@ -1,3 +1,4 @@
+import { TabCatalog } from "toolbar.slint";
 import { CommonActions } from "common-action-strings.slint";
 import { Palette, Preferences, Graphics, GroupCard, ContinuousFill, Metrics, SelectionPill, SettingsIndicator, SettingsIndicatorKind, PreferencesFeedback } from "theme.slint";
 
@@ -115,13 +116,14 @@ export component SettingsSwitch inherits Rectangle {
                 height: root.track-height; width: root.track-width;
                 border-radius: self.height / 2;
                 background: (tap.axis == 1 && root.lifted ? root.cursor >= root.track-width / 2 : root.value)
-                    ? #30d158 : #48484c;
+                    ? (root.lifted && Graphics.liquid ? #30d158dd : #30d158)
+                    : (root.lifted && Graphics.liquid ? #48484cbb : #48484c);
                 animate background { duration: Preferences.reduce-navigation ? 0ms : 100ms; easing: ease-out; }
                 SelectionPill {
-                    // 58 x 44 while held: visibly wider than the thumb and
+                    // 66 x 48 while held: visibly wider than the thumb and
                     // taller than the track, but still inside the shortest row.
-                    width: root.lifted ? root.thumb-width + 16px : root.thumb-width;
-                    height: root.lifted ? root.thumb-height + 16px : root.thumb-height;
+                    width: root.lifted ? root.thumb-width + (Metrics.mobile ? 24px : 26px) : root.thumb-width;
+                    height: root.lifted ? root.thumb-height + 20px : root.thumb-height;
                     x: root.lens-center - self.width / 2; y: (parent.height - self.height) / 2;
                     lifted: root.lifted; switch-thumb: true;
                     animate width, height {
@@ -481,6 +483,22 @@ export component AppearanceSettings inherits VerticalLayout {
         }
     }
 
+    if root.live: AppearanceGroup {
+        title: @tr("settings.appearance.chat.heading" => "CHAT MESSAGES");
+        SettingsSwitch {
+            control-id:"settings-album-grid";
+            label:@tr("settings.appearance.chat.grid" => "Photo and video mosaic");
+            detail:@tr("settings.appearance.chat.help" => "Show albums in rows of two or three");
+            value:Preferences.album-grid;
+            activate=>{Preferences.change("album-grid",self.value ? 0 : 1,"");}
+        }
+        SettingsDropdown {
+            label:@tr("settings.appearance.chat.emoji" => "Single emoji size");
+            choices:["76 px","116 px","156 px"]; selected:Preferences.emoji-scale;
+            choose(i)=>{Preferences.change("emoji-scale",i,"");}
+        }
+    }
+
     AppearanceGroup {
         title: @tr("settings.appearance.graphics.heading" => "GRAPHICS");
         SettingsDropdown {
@@ -498,6 +516,14 @@ export component AppearanceSettings inherits VerticalLayout {
         }
         if Graphics.lit && !Graphics.frost: SettingsCaption {
             text: @tr("settings.appearance.graphics.blur-unavailable" => "Blur is unavailable with this renderer. You may need to restart after changing graphics settings.");
+        }
+        if root.live && Metrics.mobile: SettingsSwitch {
+            control-id: "settings-compact-controls";
+            fit-copy: true;
+            label: @tr("settings.appearance.compact.label" => "Compact controls");
+            detail: @tr("settings.appearance.compact.help" => "Smaller buttons, toolbars and message field");
+            value: Preferences.compact-controls;
+            activate => { Preferences.change("compact-controls", self.value ? 0 : 1, ""); }
         }
         if root.live: SettingsSwitch {
             control-id: "settings-reduce-navigation";
@@ -606,6 +632,13 @@ export component DataSettings inherits VerticalLayout {
 
     AppearanceGroup {
         title: @tr("settings.data.autoplay.heading" => "AUTOPLAY IN CHATS");
+        if Metrics.mobile: SettingsSwitch {
+            control-id: "settings-autoplay-emoji";
+            label: @tr("settings.data.autoplay.emoji.label" => "Animated emoji");
+            detail: @tr("settings.data.autoplay.emoji.help" => "Play once after sending");
+            value: Preferences.emoji-autoplay;
+            activate => { Preferences.change("emoji-autoplay", self.value ? 0 : 1, ""); }
+        }
         SettingsSwitch {
             control-id: "settings-autoplay-gif";
             label: "GIF"; detail: @tr("settings.data.autoplay.gif.help" => "Play visible GIFs automatically");
@@ -655,3 +688,58 @@ export component DataSettings inherits VerticalLayout {
     if Preferences.feedback != PreferencesFeedback.none: SettingsCaption { text: Preferences.feedback-text(Preferences.feedback); }
 }
 
+
+component TabAction inherits Rectangle {
+    in property <string> label;
+    in property <string> action;
+    in property <int> route;
+    in property <bool> available:true;
+    width:42px;height:44px;
+    accessible-role:button;
+    accessible-label:root.label + " · " + TabCatalog.titles[root.route];
+    accessible-action-default => { if root.available { Preferences.change("toolbar",root.route,root.action); } }
+    opacity: root.available ? 1 : 0.18;
+    background:hit.pressed ? Palette.divider : transparent;
+    border-radius:12px;
+    if root.action=="up" || root.action=="down": Image {
+        source:root.action=="up" ? @image-url("icons/chevron-up.svg") : @image-url("icons/chevron-down.svg");
+        width:18px;height:18px;colorize:Palette.accent;
+    }
+    if root.action=="hide" || root.action=="add": Text {
+        text:root.action=="add" ? "+" : "−";
+        font-size:24px;color:root.action=="add" ? Palette.accent : #ff6961;
+        horizontal-alignment:center;vertical-alignment:center;
+    }
+    hit:=TouchArea {enabled:root.available;clicked=>{Preferences.change("toolbar",root.route,root.action);}}
+}
+
+component ToolbarRow inherits Rectangle {
+    in property <int> route;
+    in property <int> slot:-1;
+    height:50px;border-radius:14px;background:Palette.group;
+    Image {x:12px;width:22px;height:22px;colorize:Palette.accent;source:TabCatalog.icons[root.route];}
+    Text {x:44px;width:max(1px,buttons.x - 46px);text:TabCatalog.titles[root.route];color:white;
+        font-size:15px;overflow:elide;vertical-alignment:center;}
+    buttons:=HorizontalLayout {
+        width:self.preferred-width; x:parent.width - self.width - 4px;alignment:center;
+        if root.slot>=0: TabAction {route:root.route;action:"up";available:root.slot>0;label:@tr("nav.tab.up" => "Move up");}
+        if root.slot>=0: TabAction {route:root.route;action:"down";available:root.slot+1<Preferences.tab-routes.length;label:@tr("nav.tab.down" => "Move down");}
+        if root.route!=0 && root.route!=2: TabAction {
+            route:root.route;action:root.slot<0 ? "add" : "hide";
+            label:root.slot<0 ? @tr("nav.tab.add" => "Show") : @tr("nav.tab.hide" => "Hide");
+        }
+        if root.route==0 || root.route==2: Rectangle {width:42px;}
+    }
+}
+
+export component ToolbarEditor inherits VerticalLayout {
+    spacing:5px;
+    SettingsCaption {text:@tr("nav.tab.help" => "Use the arrows to reorder tabs. Chats and Settings always stay visible.");}
+    for id[i] in Preferences.tab-routes: ToolbarRow {route:id;slot:i;}
+    if Preferences.tab-routes.length<7: SettingsCaption {text:@tr("nav.tab.hidden" => "HIDDEN TABS");}
+    for id in [4,1,5,6,3]: VerticalLayout {
+        if TabCatalog.index(Preferences.tab-routes,id)<0: ToolbarRow {route:id;}
+    }
+    SettingsButton {label:@tr("nav.tab.reset" => "Restore default tabs");accent:true;activate=>{Preferences.change("toolbar",0,"reset");}}
+    if Preferences.feedback!=PreferencesFeedback.none: SettingsCaption {text:Preferences.feedback-text(Preferences.feedback);}
+}

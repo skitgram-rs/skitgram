@@ -4,11 +4,12 @@ import { PresenceSubtitleKind, PresenceSubtitleView, PresenceCopy } from "presen
 import { ChatCopy } from "chat-copy.slint";
 import { CommonActions } from "common-action-strings.slint";
 import { HorizontalRailArea } from "horizontal-rail.slint";
+import { HeaderRail } from "rails.slint";
 import { Recorder } from "conversation.slint";
 import { Avatar, ColoredTitle, ChatScroll } from "chats.slint";
-import { GlassSurface, BackButton, Palette, Metrics, Graphics, ContinuousFill, Preferences } from "theme.slint";
+import { GlassSpring, GlassSurface, BackButton, Palette, Metrics, Graphics, ContinuousFill, Preferences } from "theme.slint";
 
-export struct Tile { date:int, sender:string, portrait:image, key:string, sid:int, pic:image, title:string, albums:string, hidden:bool, video:bool, message:string, chat:string, kind:int, ratio:int, exportable:bool, outgoing:bool }
+export struct Tile { collectible:bool, featured:bool, date:int, sender:string, portrait:image, key:string, sid:int, pic:image, title:string, albums:string, hidden:bool, video:bool, message:string, chat:string, kind:int, ratio:int, exportable:bool, outgoing:bool }
 export struct Album { key:string, title:string }
 // One row of the files, music, voice, links or groups shelf of a profile.
 export struct Entry { key:string, title:string, detail:string, pic:image, pic-key:string, chat:string, message:string, kind:int }
@@ -104,6 +105,7 @@ export global Vault {
     callback search(string);
     pure callback toggle(string,int) -> string;
     pure callback marked(string,int) -> bool;
+    pure callback featured-gifts(int)->[int];
     pure callback gift-order(int) -> [int];
     pure callback subset([Tile],string) -> [Tile];
 }
@@ -203,12 +205,61 @@ component Line inherits VerticalLayout {
     Text { text:root.value; color:root.link && (!Vault.premium || Vault.themed) ? Palette.accent : white; font-size:18px; wrap:word-wrap; }
     Rectangle { height: 13px; }
 }
+// The stationary hit container is outside the profile Flickable. It keeps
+// the grab while the spring follows the pointer, even beyond the avatar.
+component GiftDrop inherits Rectangle {
+    in property<image> art;
+    in property<int> slot;
+    in property<bool> moving;
+    callback inspect;
+    property<angle> phase: root.moving && !Preferences.reduce-navigation ? mod(animation-tick()/1ms,4800)*0.075deg + root.slot*113deg : 0deg;
+    sx:=GlassSpring {goal:drag.pressed ? clamp((drag.mouse-x - drag.pressed-x)/1px,-480,480) : 0;response:drag.pressed ? 0.105 : 0.39;damping:drag.pressed ? 0.84 : 0.52;precision:0.1;}
+    sy:=GlassSpring {goal:drag.pressed ? clamp((drag.mouse-y - drag.pressed-y)/1px,-800,800) : 0;response:drag.pressed ? 0.105 : 0.39;damping:drag.pressed ? 0.84 : 0.52;precision:0.1;}
+    lift:=GlassSpring {goal:drag.pressed && !Preferences.reduce-navigation ? 1 : 0;response:0.27;damping:0.71;}
+    property<float> stretch: Preferences.reduce-navigation ? 0 : min(0.23,sqrt(sx.speed*sx.speed + sy.speed*sy.speed)/5700);
+    property<angle> tilt: atan2(sy.speed,sx.speed);
+    property<float> squash: 0.016*sin(root.phase) + root.stretch;
+    Rectangle {
+        width:root.width*(1 + 1.12*max(0,lift.value));height:self.width;
+        x:(root.width - self.width)/2 + sx.value*1px;
+        y:(root.height - self.height)/2 + sy.value*1px + 1.7px*sin(root.phase);
+        transform-rotation:root.tilt;
+        transform-scale-x:1 + root.squash;transform-scale-y:1/(1 + root.squash);
+        border-radius:self.height/2;
+        background:@radial-gradient(circle,#ffffff0a 40%,#f0fcff26 80%,#fff5 98%);
+        border-width:1px;border-color:@linear-gradient(155deg,#ffffffa6,#ffffff0c 55%,#ffffff66);
+        Rectangle {
+            transform-rotation:-root.tilt;
+            Image {width:parent.width*0.65;height:self.width;source:root.art;image-fit:contain;
+                transform-rotation:clamp(sx.speed/110,-14,14)*1deg;}
+            Rectangle {x:parent.width*(0.21 - clamp(sx.speed/13500,-0.09,0.09));y:parent.height*0.12;
+                width:parent.width*0.24;height:parent.height*0.06;border-radius:self.height/2;
+                background:@linear-gradient(90deg,#ffffff00,#ffffffce,#ffffff00);transform-rotation:-26deg;}
+        }
+    }
+    drag:=TouchArea {
+        clicked=>{if abs(self.mouse-x - self.pressed-x)<6px && abs(self.mouse-y - self.pressed-y)<6px {root.inspect();}}
+    }
+}
+
 // Profile grid of stories, gifts or archive. While the first page is on its
 // way it shows six static placeholder tiles, without scheduling animation frames.
+component LoadingSurface inherits Rectangle {
+    in property <length> radius:14px;
+    background:#38383c;
+    border-radius:root.radius;clip:true;
+    in property <bool> moving;
+    if !Preferences.reduce-navigation && !root.moving && !Metrics.touching: Rectangle {
+        width:parent.width * 0.6;height:parent.height;
+        x:mod(animation-tick() / 1ms,1350) / 1350 * (parent.width + self.width) - self.width;
+        background:@linear-gradient(100deg, transparent 0%, #ffffff23 50%, transparent 100%);
+    }
+}
+
 // Display-only helper: the Android bridge publishes at most seven positive
 // keys. Do not iterate or allocate a model on each animation frame.
 global ShelfSweepKeys {
-    pure function contains(keys: [string], key: string) -> bool {
+    public pure function contains(keys: [string], key: string) -> bool {
         return key != "" && key != "0"
             && ((keys.length > 0 && key == keys[0]) || (keys.length > 1 && key == keys[1])
                 || (keys.length > 2 && key == keys[2]) || (keys.length > 3 && key == keys[3])
@@ -284,6 +335,7 @@ component TileGrid inherits Rectangle {
     // The active mobile Media/GIF grid owns the only stored range. The
     // other TileGrid callers keep the original lazy range and order paths.
     in property <bool> retained-media-window;
+    in property <bool> moving;
     in property <length> media-origin;
     private property <bool> media-window-known;
     private property <int> stored-first;
@@ -302,7 +354,7 @@ component TileGrid inherits Rectangle {
     private property <bool> retained:root.retained-media-window && root.media-window-known
         && root.same-media-context(root.stored-context,root.media-context);
     private property <int> effective-first:root.retained ? root.stored-first : root.first;
-    private property <int> effective-count:root.retained ? root.stored-count : root.end - root.first;
+    private property <int> effective-count:!root.visible ? 0 : root.retained ? root.stored-count : root.end - root.first;
     // Scroll calls this synchronously after position updates. Worker-driven
     // geometry/context changes fall through to the original range until
     // their changed callback can safely republish the two integer values.
@@ -341,28 +393,45 @@ component TileGrid inherits Rectangle {
     callback open(int);
     in property <length> window-top;
     in property <length> window-height;
-    property <int> first: clamp((floor(root.window-top / max(1px, root.side + 8px)) - 1) * 3, 0, root.rows.length);
-    property <int> end: clamp((ceil((root.window-top + root.window-height) / max(1px, root.side + 8px)) + 1) * 3, root.first, root.rows.length);
+    // Keep a constant pool through partial rows. Each index owns a slot
+    // modulo the pool size, so only the incoming row changes its textures.
+    private property <length> pitch:max(1px,root.side + 8px);
+    private property <int> pool:min(root.rows.length,3 * (ceil(root.window-height / root.pitch) + 3));
+    property <int> first:clamp((floor(root.window-top / root.pitch) - 1) * 3,0,root.rows.length - root.pool);
+    property <int> end:root.first + root.pool;
     property <bool> waiting: root.loading && root.rows.length == 0;
-    property <float> pulse: root.waiting ? 0.62 : 1;
     height: root.waiting ? 2 * (root.side + 8px) : ceil(root.rows.length/3)*(root.side + 8px);
-    if root.waiting: Rectangle {
+    if root.waiting && root.visible: Rectangle {
         for k in 6: Rectangle {
             width:root.side;height:root.side;x:mod(k,3)*(self.width + 8px);y:floor(k/3)*(self.height + 8px);
-            ContinuousFill {radius:14px;fill:root.card;opacity:root.pulse;}
+            LoadingSurface { moving:root.moving; }
         }
     }
     for index in root.effective-count: cell := Rectangle {
-        property <int> row-index: root.effective-first + index;
+        property <int> stride:max(1,root.effective-count);
+        property <int> row-index: root.effective-first + mod(index + self.stride - mod(root.effective-first,self.stride),self.stride);
         property <int> source-index: self.row-index < root.order.length ? root.order[self.row-index] : self.row-index;
         property <Tile> tile: root.rows[self.source-index];
+        // Changing the ring origin dirties row bindings even in stationary
+        // slots. Publish only actual pixel changes to Skia's item cache.
+        property <image> requested-picture: self.tile.pic;
+        property <image> picture;
+        init => { self.picture = self.requested-picture; }
+        changed requested-picture => { self.picture = self.requested-picture; }
         width:root.side;height:root.side;x:mod(self.row-index,3)*(self.width + 8px);y:floor(self.row-index/3)*(self.height + 8px);
+        // Outside the viewport retain the model slot but skip its image,
+        // labels and rounded clip in the render pass.
+        visible:self.y + self.height >= root.window-top - 8px && self.y <= root.window-top + root.window-height + 8px;
         border-radius:14px;clip:true;
         // The live Media/GIF shelf writes a positive thumbnail ID or "0".
         // No image is a paint state, not evidence that a download is pending.
         property <bool> neutral-thumb: root.neutral-media-thumbs && self.tile.pic.width==0
             && self.tile.key!="" && self.tile.key!="0";
-        ContinuousFill {radius:14px;fill:cell.neutral-thumb ? #303030 : root.card;}
+        // A loaded photo/video covers the tile. Painting a rounded card
+        // underneath every thumbnail adds another full screen of overdraw.
+        // Gifts and placeholders still need their backing.
+        background: cell.neutral-thumb ? #38383c
+            : Metrics.mobile && !root.gift && cell.picture.width>0 ? transparent : root.card;
         if cell.neutral-thumb && floor(cell.row-index/3) == root.sweep-row
             && ShelfSweepKeys.contains(root.sweep-pending,cell.tile.key): Rectangle {
             x:0px;y:max(0px,root.sweep-top - cell.y);width:cell.width;
@@ -375,12 +444,18 @@ component TileGrid inherits Rectangle {
                 background:@linear-gradient(90deg,transparent 0%,#ffffff12 48%,transparent 100%);
             }
         }
-        if cell.tile.pic.width>0: Image {width:parent.width * (root.gift ? 0.83 : 1);height:self.width;source:cell.tile.pic;image-fit:root.gift ? contain : cover;}
+        if cell.tile.pic.width>0: Image {width:parent.width * (root.gift ? 0.83 : 1);height:self.width;source:cell.picture;image-fit:root.gift ? contain : cover;}
         // A picture still on its way: a quiet tile instead of "…".
-        if cell.tile.pic.width==0 && cell.tile.title=="" && !cell.neutral-thumb: ContinuousFill {radius:14px;fill:#ffffff08;}
+        if cell.tile.pic.width==0 && cell.tile.title=="" && !root.neutral-media-thumbs && root.loading: LoadingSurface { moving:root.moving; }
         if cell.tile.pic.width==0 && cell.tile.title!="": Text {text:cell.tile.title;font-size:21px;color:white;overflow:elide;horizontal-alignment:center;vertical-alignment:center;}
         if cell.tile.portrait.width>0: Image { x:5px;y:5px;width:21px;height:21px;source:cell.tile.portrait; }
-        if cell.tile.video || cell.tile.hidden: Text {y:parent.height - 21px;x:6px;text:cell.tile.video ? @tr("profile.gallery.badge.video" => "Video") : @tr("profile.gallery.badge.hidden" => "Hidden");color:white;font-size:12px;}
+        // One cached draw for the disc and glyph in every visible video.
+        if Metrics.mobile && cell.tile.video && !cell.tile.hidden: Image {
+            x:6px; y:parent.height - 24px; width:18px; height:18px;
+            source:@image-url("icons/gallery-video.svg");
+            accessible-role: image; accessible-label:@tr("profile.gallery.badge.video" => "Video");
+        }
+        if (!Metrics.mobile && cell.tile.video) || cell.tile.hidden: Text {y:parent.height - 21px;x:6px;text:cell.tile.video ? @tr("profile.gallery.badge.video" => "Video") : @tr("profile.gallery.badge.hidden" => "Hidden");color:white;font-size:12px;}
         TouchArea {clicked=>{root.open(cell.source-index);}}
     }
 }
@@ -414,7 +489,7 @@ component EntryList inherits Rectangle {
     }
     private property <bool> context-current:root.context-known && root.same-context(root.context-now,root.stored-context);
     private property <int> effective-first:root.context-current ? root.stored-first : root.first;
-    private property <int> effective-count:root.context-current ? root.stored-count : root.end - root.first;
+    private property <int> effective-count:!root.visible ? 0 : root.context-current ? root.stored-count : root.end - root.first;
     function sync-window(){
         let window=root.desired-window;
         let count=window.end - window.first;
@@ -432,17 +507,21 @@ component EntryList inherits Rectangle {
     callback open(string);
     in property <length> window-top;
     in property <length> window-height;
-    property <int> first: clamp(floor(root.window-top / 64px) - 1, 0, Vault.entries.length);
-    property <int> end: clamp(ceil((root.window-top + root.window-height) / 64px) + 1, root.first, Vault.entries.length);
+    private property <int> pool:min(Vault.entries.length,ceil(root.window-height / 64px) + 3);
+    property <int> first:clamp(floor(root.window-top / 64px) - 1,0,Vault.entries.length - root.pool);
+    property <int> end:root.first + root.pool;
     property <bool> waiting: root.loading && Vault.entries.length == 0;
-    property <float> pulse: root.waiting ? 0.62 : 1;
     property <image> glyph: root.kind == 1 ? @image-url("icons/folder.svg") : root.kind == 2 ? @image-url("icons/media-play.svg")
         : root.kind == 3 ? @image-url("icons/microphone.svg") : root.kind == 4 ? @image-url("icons/clip.svg") : @image-url("icons/people.svg");
     height: (root.waiting ? 3 : Vault.entries.length) * 64px;
-    if root.height > 0px: ContinuousFill {fill:root.card;opacity:root.pulse;}
+    if root.height > 0px && !root.waiting: ContinuousFill {fill:root.card;}
+    if root.waiting && root.visible: Rectangle {
+        for k in 3: LoadingSurface {y:k * 64px;height:60px;}
+    }
     if !root.waiting: Rectangle {
         for slot in root.effective-count: entry := Rectangle {
-            property <int> i: root.effective-first + slot;
+            property <int> stride:max(1,root.effective-count);
+            property <int> i: root.effective-first + mod(slot + self.stride - mod(root.effective-first,self.stride),self.stride);
             property <Entry> e: Vault.entries[entry.i];
             property <bool> audio: root.kind == 2 || root.kind == 3;
             property <bool> can-play: entry.audio && entry.e.kind > 0 && entry.e.message != "";
@@ -508,9 +587,10 @@ export component GalleryPage inherits Rectangle {
     property <bool> mine: owner == 0;
     // Reserve room on both sides so the story control never sits on the photo.
     property <length> avatar-room: root.width - 2 * (Metrics.edit-width + Metrics.action-height + 26px);
-    property <length> avatar-y: root.mine && root.avatar-room < 88px ? Metrics.action-height + 16px : Metrics.mobile ? 27px : 24px;
-    property <length> avatar-size: root.mine && root.avatar-room >= 88px ? min(root.avatar-room,Metrics.phone ? 122px : 130px) : Metrics.phone ? 122px : 130px;
-    property <length> action-size: clamp(content.width * 0.15,44px,64px);
+    // Keep the photo centred on the same baseline on both profile pages.
+    property <length> avatar-y: root.avatar-room < root.avatar-size ? Metrics.action-height + 12px : Metrics.mobile ? 27px : 24px;
+    property <length> avatar-size: Metrics.phone ? clamp(root.width * 0.308,90px,122px) : 130px;
+    property <length> action-size: clamp(content.width * (Metrics.compact-controls ? 0.144 : 0.15),44px,64px);
     property <color> profile-glass: Vault.themed ? (Graphics.liquid ? #18212b48 : #ffffff1a) : Palette.glass;
     property <int> tab;
     property <string> posts-tab-label: @tr("profile.gallery.tab.posts" => "Posts");
@@ -535,6 +615,7 @@ export component GalleryPage inherits Rectangle {
     property <string> draft;
     property <int> viewing;
     property <bool> compact: scroll.viewport-y < -150px;
+    property <length> player-room: Recorder.audio-kind!=0 ? 49px : 0px;
     property <bool> sticky: scroll.viewport-y + tabs.y + content.y <= root.top + 68px;
     property <color> card: Vault.premium && !Vault.themed ? #07142648 : Palette.group;
     property <[Tile]> rows: tab >= 10 ? Vault.media : tab == 1 ? Vault.gifts : tab == 2 ? Vault.archive : album > 0 ? Vault.subset(Vault.stories,Vault.albums[album - 1].key) : Vault.stories;
@@ -603,6 +684,7 @@ export component GalleryPage inherits Rectangle {
     background: Vault.premium && !Vault.themed ? @linear-gradient(165deg,Vault.top,Vault.bottom) : Palette.canvas;
     clip:true;
     if Vault.themed: Rectangle {
+        visible: self.y + self.height > 0px;
         y:min(0px,scroll.viewport-y);
         height: self.tail + max(1px, details.y + content.y - (Vault.channel == "" ? 0px : 75px));
         // Keep the color behind the name, then ease the fade over the channel card.
@@ -633,7 +715,10 @@ export component GalleryPage inherits Rectangle {
         swiped=>{if abs(self.current-position.y - self.pressed-position.y)>44px {Vault.large=self.current-position.y>self.pressed-position.y;}}
     scroll := ChatScroll {
         width:100%; height:100%; viewport-width:self.width; viewport-height:content.preferred-height;
-        moved=>{if Metrics.mobile && root.grid-shelf { media-grid.refresh-media-window(); }}
+        moved=>{
+            if Metrics.mobile && root.grid-shelf {media-grid.refresh-media-window();}
+            else if Metrics.mobile && root.tab==0 {story-grid.refresh-media-window();}
+        }
         content := VerticalLayout {
             y:0px; x:(parent.width - self.width)/2; width:min(parent.width - 32px,510px); height:self.preferred-height;
             padding-top:root.top;padding-bottom:42px + root.bottom; spacing:16px;
@@ -725,13 +810,13 @@ export component GalleryPage inherits Rectangle {
                 height:facts.preferred-height;
                 if facts.preferred-height>0px: ContinuousFill {fill:root.card;}
                 facts := VerticalLayout {
-                    if root.phone!="": Line {label:"мобильный";value:root.phone;}
-                    if root.handle!="": Line {label:"имя пользователя";value:root.handle;link:true;divider:root.phone!="";}
-                    if root.birthday!="": Line {label:"день рождения";value:root.birthday;divider:root.phone!="" || root.handle!="";}
-                    if root.bio!="": Line {label:"о себе";value:root.bio;divider:root.phone!="" || root.handle!="" || root.birthday!="";}
+                    if root.phone!="": Line {label:@tr("profile.field.phone" => "mobile");value:root.phone;}
+                    if root.handle!="": Line {label:@tr("profile.field.username" => "username");value:root.handle;link:true;divider:root.phone!="";}
+                    if root.birthday!="": Line {label:@tr("profile.field.birthday" => "birthday");value:root.birthday;divider:root.phone!="" || root.handle!="";}
+                    if root.bio!="": Line {label:@tr("profile.field.bio" => "bio");value:root.bio;divider:root.phone!="" || root.handle!="" || root.birthday!="";}
                 }
             }
-            tabs := Rectangle {height:48px;}
+            tabs := Rectangle {height:48px + root.player-room;}
             if root.tab==0: HorizontalLayout {
                 height:36px;spacing:6px;
                 Button {matte:true;height:35px;width:root.mine ? (content.width - 6px)/2 : content.width;label:root.album==0 ? @tr("profile.gallery.album.all-stories" => "All stories") : Vault.albums[root.album - 1].title;
@@ -745,12 +830,16 @@ export component GalleryPage inherits Rectangle {
             grid := Rectangle {
                 height:root.tab>=10 ? (root.grid-shelf ? media-grid.height : entry-list.height) : root.tab==1 ? gift-grid.height : root.tab==2 ? archive-grid.height : story-grid.height;
                 story-grid := TileGrid {
+                    moving:scroll.coasting;
+                    retained-media-window:Metrics.mobile && self.visible;
+                    media-origin:content.y + grid.y;
                     visible:root.tab==0;rows:root.album > 0 ? Vault.subset(Vault.stories,Vault.albums[root.album - 1].key) : Vault.stories;
                     window-top:root.grid-window-top;window-height:scroll.height;
                     side:root.side;card:root.card;loading:!Vault.loaded-stories;
                     open(i)=>{root.viewing=i;Vault.panel=1;}
                 }
                 gift-grid := TileGrid {
+                    moving:scroll.coasting;
                     visible:root.tab==1;rows:Vault.gifts;gift:true;
                     // Date order changes on page arrival, not when thumbnail pixels change.
                     order:root.reverse ? Vault.gift-order(Vault.gift-page) : [];
@@ -759,6 +848,7 @@ export component GalleryPage inherits Rectangle {
                     open(i)=>{root.viewing=i;Vault.panel=1;}
                 }
                 archive-grid := TileGrid {
+                    moving:scroll.coasting;
                     visible:root.tab==2;rows:Vault.archive;
                     window-top:root.grid-window-top;window-height:scroll.height;
                     side:root.side;card:root.card;loading:!Vault.loaded-archive;
@@ -772,10 +862,11 @@ export component GalleryPage inherits Rectangle {
                         && !Metrics.touching && !scroll.coasting && !stretch.swiping;
                     shelf-revision:Vault.shelf-generation;
                     side:root.side;rows:Vault.media;pending:Vault.media-pending-keys;
-                    visible-top:max(0px,root.grid-window-top + max(root.top + 68px,tabs.y + content.y + scroll.viewport-y) + 46px);
+                    visible-top:max(0px,root.grid-window-top + max(root.top + 68px,tabs.y + content.y + scroll.viewport-y) + 46px + root.player-room);
                     visible-bottom:max(0px,root.grid-window-top + scroll.height - root.bottom);
                 }
                 media-grid := TileGrid {
+                    moving:scroll.coasting;
                     visible:root.tab>=10 && root.grid-shelf;rows:Vault.media;
                     retained-media-window:Metrics.mobile && self.visible && Vault.shelf == root.tab - 10;
                     media-origin:content.y + grid.y;
@@ -801,12 +892,30 @@ export component GalleryPage inherits Rectangle {
             }
             if root.tab==1 && root.rows.length>0: Text {text:@tr("profile.gallery.gifts.inspect-hint" => "Select a gift to take a closer look.");color:#ffffffaa;wrap:word-wrap;horizontal-alignment:center;font-size:14px;}
         }
-        if root.compact: Rectangle {
-            y:-scroll.viewport-y;height:root.top + (root.sticky ? 148px : 98px);
+        if scroll.viewport-y < -90px: Rectangle {
+            opacity:clamp((-scroll.viewport-y - 90px)/100px,0,1);
+            y:-scroll.viewport-y;height:root.top + 98px + clamp(root.top + 93px - (scroll.viewport-y + tabs.y + content.y),0px,50px);
             background:@linear-gradient(180deg,#000a,#0006 52%,transparent);
         }
     }
     }
+        property<[int]> bubbles:Vault.featured-gifts(Vault.gift-page);
+        if root.player-room>0px: HeaderRail {
+            x:content.x;width:content.width;
+            y:max(root.top + 68px,tabs.y + content.y + scroll.viewport-y) + 54px;
+            player:true;
+        }
+        for at[i] in root.bubbles: GiftDrop {
+            slot:i;art:Vault.gifts[at].pic;
+            width:i==0 ? 49px : i==1 ? 41px : 32px;height:self.width;
+            x:root.width/2 + (mod(i,2)==0 ? 1 : -1)*(root.avatar-size/2 + self.width/2 + (i<2 ? 10px : 26px)) - self.width/2;
+            y:scroll.viewport-y + root.top + root.avatar-y + root.avatar-size*(i==0 ? 0.73 : i==1 ? 0.63 : 0.26) - self.height/2;
+            visible:self.art.width>0 && self.y + self.height>0px && root.expansion<1 && Vault.panel==0;
+            moving:self.visible && !scroll.coasting;
+            opacity:1 - root.expansion;
+            inspect=>{root.gift-preview=at;Vault.panel=21;}
+        }
+        property<int> gift-preview;
         // Keep the rail out of both vertical handlers. Slint selects a
         // Flickable before delivering a y-dominant move to its descendants.
         // This sibling receives the initial press and keeps the finger grab,
@@ -887,7 +996,7 @@ export component GalleryPage inherits Rectangle {
             }
         }
     if root.reveal<1: Rectangle {background:Palette.canvas;opacity:1 - root.reveal;TouchArea {}}
-    if root.compact: GlassSurface {y:root.top + 10px;width:min(240px,parent.width - 152px);height:Metrics.action-height;
+    if root.compact: GlassSurface {tint:Vault.themed && Graphics.liquid ? #24243394 : Palette.glass;y:root.top + 10px;width:min(240px,parent.width - 152px);height:Metrics.action-height;
         VerticalLayout { alignment:center;
             Text {text:root.title;color:white;horizontal-alignment:center;font-size:16px;font-weight:600;overflow:elide;}
             Text {text:root.tab==1 ? root.count : root.status;color:#ffffffbb;font-size:13px;horizontal-alignment:center;overflow:elide;}
@@ -996,7 +1105,7 @@ export component GalleryPage inherits Rectangle {
             }
         }
     }
-    if Vault.panel==1 || Vault.panel==2 || Vault.panel==4 || Vault.panel==6: Rectangle {
+    if Vault.panel==1 || Vault.panel==21 || Vault.panel==2 || Vault.panel==4 || Vault.panel==6: Rectangle {
         background:#000c;
         TouchArea {clicked=>{Vault.panel=0;}}
         Rectangle {
@@ -1008,6 +1117,8 @@ export component GalleryPage inherits Rectangle {
                 viewport-width:self.width;viewport-height:box.preferred-height + 36px;
                 box := VerticalLayout {
                     x:16px;y:18px;width:parent.width - 32px;height:self.preferred-height;spacing:12px;
+                    if Vault.panel==21: Image {height:min(240px,box.width);source:Vault.gifts[root.gift-preview].pic;image-fit:contain;}
+                    if Vault.panel==21: Text {text:Vault.gifts[root.gift-preview].title;color:white;horizontal-alignment:center;font-size:18px;font-weight:600;}
                     if Vault.panel==1: Image {height:min(root.height*0.52,box.width);source:root.rows[root.viewing].pic;image-fit:contain;}
                     if Vault.panel==1: Text {text:root.rows[root.viewing].title;color:white;wrap:word-wrap;horizontal-alignment:center;}
 

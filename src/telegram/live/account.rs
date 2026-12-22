@@ -238,7 +238,7 @@ impl AccountState {
                     text(&f["name"]["text"]["text"])
                 })
                 .collect();
-            emit(Update::Folders(labels));
+            emit(Update::Folders(labels,self.folders.clone()));
             return true;
         }
         false

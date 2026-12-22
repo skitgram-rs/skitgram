@@ -210,7 +210,7 @@ Use PowerShell 7 after steps 1 and 2. This does not require Java or the Android 
 pwsh -NoProfile -File .\scripts\package-private.ps1 -PublicClient -Target .\target
 ```
 
-The packager runs `--tdlib-check` and `--session-check` on both the unpacked executable and the portable launcher. With the explicit target above you get
+The packager runs `--tdlib-check` on both the unpacked executable and the portable launcher. The Private edition also runs `--session-check`. With the explicit target above you get
 
 - `target\SkitGram-Public-Portable.exe` — a single launcher with the native libraries bundled.
 - `target\SkitGram-Public-Windows-x64.zip` — extract the archive before running `SkitGram.exe`.
@@ -218,7 +218,22 @@ The packager runs `--tdlib-check` and `--session-check` on both the unpacked exe
 
 Add `-DebugBuild` for a debug client. Omitting `-PublicClient` selects the Private edition.
 
+#### Fast Windows previews
+
+For repeated UI edits, run this from the repository root in PowerShell 7. Choose a target directory with room for a separate Cargo cache and reuse it across builds.
+
+```powershell
+pwsh -NoProfile -File .\scripts\package-private.ps1 -PublicClient -Preview -Target Z:\Build\SkitGram
+& 'Z:\Build\SkitGram\Public-preview\SkitGram.exe'
+```
+
+Close the preview before rebuilding. Keep the executable beside its DLLs. The script reads the MSVC paths from `scripts/build-release.local.json` if present. For animated emoji, set `SKITGRAM_RLOTTIE_NATIVE_DIR` as described in [the TGS guide](docs/rlottie-tgs.md) and add `-AnimatedTgs`. Keep the feature flags unchanged for cache reuse.
+
+The first preview compiles dependencies. Subsequent previews use incremental compilation, skip ThinLTO and skip ZIP and Portable packaging. Preview builds still check TDLib and leave the release counter and release output alone. They default to one Cargo job on memory-constrained machines. Use a release build for frame timing and distribution.
+
 ### Direct APK builds and installation
+
+The library defaults to an rlib for desktop. The Android script uses `cargo rustc --lib --crate-type cdylib` to build just the shared library for the APK.
 
 To call [android/build.ps1](android/build.ps1) directly, set the Android environment variables in the same terminal first. The direct script uses its own arguments and environment. These commands are alternatives.
 
@@ -231,6 +246,8 @@ pwsh -NoProfile -File .\android\build.ps1 -Target .\target
 ```
 
 With this target the final files are `target\apk\SkitGram-Public-arm64.apk` and `target\apk\SkitGram-arm64.apk` respectively. The script runs `apksigner verify` and checks ZIP alignment. Install the final signed APK. `base.apk` and `aligned.apk` are intermediate files.
+
+For quick UI iterations, add `-Preview` to the direct APK command. This uses the incremental profile and writes to `target\apk-preview`. A Public preview still uses the Public application ID, signing key and build counter, so installing it updates the same app. Use a newer build number when returning to a release APK.
 
 **Keep the signing identity.** On the first Public build the script creates `public-beta.p12` and `public-beta.p12.xml` in `%LOCALAPPDATA%\SkitGram`. The XML contains a password protected by Windows DPAPI for that Windows user and machine. Keep the pair together and retain access to the original Windows profile. A newly generated key cannot update an app signed with another key. The demo has its own `demo.p12` pair.
 

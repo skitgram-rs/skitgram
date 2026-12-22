@@ -70,13 +70,16 @@ function New-SkitGramVersionResource($Release, [string]$Target) {
     # own temp source. Publish the immutable .res once (safe across simultaneous builds).
     $dir = Join-Path $Target 'resources\version'
     [void][IO.Directory]::CreateDirectory($dir)
-    $res = Join-Path $dir ("SkitGram-" + $Release.FileVersion + '.res')
+    $iconDir = Join-Path (Split-Path $PSScriptRoot) 'ui\icons'
+    $iconHash = (Get-FileHash -LiteralPath (Join-Path $iconDir 'skitgram.ico')).Hash.Substring(0,12)
+    $res = Join-Path $dir ("SkitGram-" + $Release.FileVersion + "-$iconHash.res")
     $rc = (Get-Command rc.exe -CommandType Application -ErrorAction Stop | Select-Object -First 1).Source
     $stem = Join-Path $dir ([Guid]::NewGuid().ToString('N'))
     $numeric = $Release.FileVersion.Replace('.', ',')
     $product = $Release.Version
     $productNumeric = $product.Replace('.', ',')
     $source = @"
+1 ICON "skitgram.ico"
 1 VERSIONINFO
 FILEVERSION $numeric
 PRODUCTVERSION $productNumeric,0
@@ -104,7 +107,7 @@ END
 "@
     try {
         [IO.File]::WriteAllText("$stem.rc", $source, [Text.Encoding]::ASCII)
-        & $rc /nologo /fo "$stem.res" "$stem.rc" | Out-Host
+        & $rc /nologo /i $iconDir /fo "$stem.res" "$stem.rc" | Out-Host
         if ($LASTEXITCODE -or ![IO.File]::Exists("$stem.res")) { throw 'Cannot compile SkitGram version resource.' }
         try { [IO.File]::Move("$stem.res", $res) } catch [IO.IOException] {
             if (![IO.File]::Exists($res) -or (Get-FileHash $res).Hash -ne (Get-FileHash "$stem.res").Hash) { throw }

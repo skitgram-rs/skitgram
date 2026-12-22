@@ -278,6 +278,11 @@ pub(crate) fn init(app: &slint::android::AndroidApp) {
                 &class,
                 &[
                     NativeMethod {
+                        name: "nativeNetworkChanged".into(),
+                        sig: "(I)V".into(),
+                        fn_ptr: network_changed as *mut std::ffi::c_void,
+                    },
+                    NativeMethod {
                         name: "nativeNoticeForeground".into(),
                         sig: "(Z)V".into(),
                         fn_ptr: notice_foreground as *mut std::ffi::c_void,
@@ -324,8 +329,19 @@ fn with_java<T>(
     result.ok()
 }
 
+static NETWORK: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(3);
+pub(super) fn network() -> i32 { NETWORK.load(Ordering::Acquire) }
+fn wake_worker() {
+    if let Some(reports) = ACTIONS.lock().ok().and_then(|slot|slot.as_ref().map(|s|s.wake.clone())) {
+        reports.waker().wake();
+    }
+}
+extern "system" fn network_changed(_env: JNIEnv<'_>, _class: JClass<'_>, kind: i32) {
+    if NETWORK.swap(kind,Ordering::AcqRel)!=kind {wake_worker();}
+}
 extern "system" fn notice_foreground(_env: JNIEnv<'_>, _class: JClass<'_>, foreground: jboolean) {
     FOREGROUND.store(foreground != 0, Ordering::Release);
+    wake_worker();
     CALLBACKS_READY.store(true, Ordering::Release);
     #[cfg(not(feature = "history-lab"))]
     if foreground != 0 && !SYSTEM_LOCALE_REFRESH_PENDING.swap(true, Ordering::AcqRel) {
@@ -379,6 +395,10 @@ fn activity_action(method: &str) {
         env.call_method(&activity, method, "()V", &[])?;
         Ok(())
     });
+}
+
+pub(crate) fn reply_haptic() {
+    activity_action("replyHaptic");
 }
 
 pub(crate) fn request_permission() {

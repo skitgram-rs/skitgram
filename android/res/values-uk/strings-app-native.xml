@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_share_chooser_title">Поділитися</string>
+    <string name="app_record_permission_granted">Доступ дозволено. Утримуйте кнопку для запису.</string>
+    <string name="app_record_permission_required">Для запису потрібен доступ до мікрофона. Для відео також потрібен доступ до камери.</string>
+    <string name="app_media_open_failed">Не вдалося відкрити файл.</string>
+    <string name="app_media_saved">Файл збережено.</string>
+    <string name="app_media_save_failed">Не вдалося зберегти файл.</string>
+    <string name="app_media_clipboard_label">Медіа</string>
+    <string name="app_media_copy_failed">Не вдалося скопіювати медіа.</string>
+</resources>

@@ -1,0 +1,457 @@
+import { HorizontalRailArea } from "horizontal-rail.slint";
+import { Dock, PinnedRow } from "dock.slint";
+import { Recorder, SeekArea } from "conversation.slint";
+import { ColoredTitle, ChatScroll } from "chats.slint";
+import { GlassSurface, Metrics, Palette, Preferences } from "theme.slint";
+
+component Cross inherits Rectangle {
+    width:36px;height:36px;
+    for angle in [45deg,-45deg]: Rectangle {
+        width:16px;height:1.9px;border-radius:1px;background:white;transform-rotation:angle;
+    }
+}
+component FolderTab inherits Rectangle {
+    in property<string> name;
+    in property<int> count;
+    in property<bool> selected;
+    callback choose();
+    callback reveal(length,length);
+    callback begin(length);
+    callback slide(length);
+    callback wheel(length,length)->bool;
+    accessible-role:AccessibleRole.tab;
+    accessible-label:root.name;
+    accessible-item-selectable:true;
+    accessible-item-selected:root.selected;
+    accessible-action-default=>{root.choose();root.reveal(self.x,self.width);}
+    // Only the two intrinsic text widths participate in the layout. Never
+    // read the delegate's x/width during Flickable's measurement pass.
+    property<length> extra:root.count>0 ? max(19px,num.preferred-width + 9px) + 5px : 0px;
+    min-width:max(60px,label.natural + 29px + root.extra);
+    preferred-width:self.min-width; horizontal-stretch:1;
+    background:root.selected ? #08080b9e : hit.pressed ? #ffffff18 : transparent;
+    animate background {duration:125ms;}
+    border-radius:self.height/2;
+    label:=ColoredTitle {
+        width:self.natural + 1px;
+        x:(parent.width - self.width - root.extra)/2;
+        size:15px;weight:600;centered:true;text:root.name;
+    }
+    Rectangle {
+        visible:root.count>0;
+        x:label.x + label.width + 5px;width:max(0px,root.extra - 5px);
+        height:19px;border-radius:10px;background:#ffffff34;
+        num:=Text {
+            text:root.count>999 ? "999+" : "" + root.count;
+            font-size:12px;color:white;font-weight:600;vertical-alignment:center;horizontal-alignment:center;
+        }
+    }
+    hit:=HorizontalRailArea {
+        item-x:root.x;
+        begin(x)=>{root.begin(x);}
+        slide(x)=>{root.slide(x);}
+        tap=>{root.choose();root.reveal(root.x,root.width);}
+        scroll-event(e)=>{if root.wheel(e.delta-x,e.delta-y) {return accept;} return reject;}
+    }
+}
+
+component FolderStrip inherits Flickable {
+    accessible-role:AccessibleRole.tab-list;
+    viewport-height:self.height;
+    viewport-width:max(self.width,rail.preferred-width);
+    interactive:!Metrics.mobile;
+    property<length> origin;
+    property<length> start;
+    function bounded(x:length)->length {
+        return clamp(x,min(0px,self.width - self.viewport-width),0px);
+    }
+    function wheel(dx:length,dy:length)->bool {
+        let next=self.bounded(self.viewport-x + (dx!=0px ? dx : dy));
+        if next==self.viewport-x {return false;}
+        self.viewport-x=next;
+        return true;
+    }
+    function reveal(left:length,w:length) {
+        if left + self.viewport-x < 0px || w >= self.width {
+            self.viewport-x=self.bounded(-left);
+        } else if left + w + self.viewport-x > self.width {
+            self.viewport-x=self.bounded(self.width - left - w);
+        }
+    }
+    rail:=HorizontalLayout {
+        width:root.viewport-width; height:root.height; spacing:2px;
+        for i in Dock.names.length + 1: FolderTab {
+            name:i==0 ? @tr("dock.all" => "All") : Dock.names[i - 1];
+            count:i>0 && i<=Dock.counts.length ? Dock.counts[i - 1] : 0;
+            selected:Dock.folder==i;
+            choose=>{if !self.selected {Dock.list(i);}}
+            begin(x)=>{root.origin=root.viewport-x;root.start=x + root.viewport-x;}
+            slide(x)=>{root.viewport-x=root.bounded(root.origin + x + root.viewport-x - root.start);}
+            reveal(left,w)=>{root.reveal(left,w);}
+            wheel(dx,dy)=>{return root.wheel(dx,dy);}
+        }
+    }
+}
+component Skip inherits Rectangle {
+    in property<bool> back;
+    width:37px;
+    Path {
+        width:19px;height:16px;viewbox-width:20;viewbox-height:16;
+        x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
+        commands:"M0 1 Q0 0 1 0.6 L10 7 L10 1 Q10 0 11 0.6 L19.5 7 Q20.5 8 19.5 9 L11 15.4 Q10 16 10 15 L10 9 L1 15.4 Q0 16 0 15 Z";
+        fill:tap.pressed ? Palette.secondary : white;transform-rotation:root.back ? 180deg : 0deg;
+    }
+    tap:=TouchArea {clicked=>{Recorder.transport(root.back ? 4 : 5);}}
+}
+component OrderButton inherits Rectangle {
+    width:37px;
+    in property<bool> looping;
+    property<int> mode:root.looping ? Recorder.repeat-mode : Recorder.play-order;
+    Path {
+        width:20px;height:20px;x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
+        viewbox-width:24;viewbox-height:24;stroke-width:1.9px;stroke:root.mode==0 ? #ffffff8a : Palette.accent;
+        commands:root.looping ? "M3 12 V9 Q3 5 7 5 H20 M16 1 L20 5 L16 9 M21 12 V15 Q21 19 17 19 H4 M8 15 L4 19 L8 23"
+            : root.mode==2 ? "M2 5 H5 C11 5 13 19 19 19 H22 M18 15 L22 19 L18 23 M2 19 H5 Q8 19 10 15 M14 9 Q16 5 19 5 H22 M18 1 L22 5 L18 9"
+            : "M7 21 V3 M2 8 L7 3 L12 8 M17 3 V21 M12 16 L17 21 L22 16";
+        transform-rotation:!root.looping && root.mode==1 ? 90deg : 0deg;
+    }
+    if root.looping && root.mode==2: Text {text:"1";font-size:10px;font-weight:700;color:white;vertical-alignment:center;horizontal-alignment:center;}
+    TouchArea {clicked=>{
+        if root.looping {Recorder.repeat-mode=mod(Recorder.repeat-mode + 1,3);}
+        else {Recorder.play-order=mod(Recorder.play-order + 1,3);}
+    }}
+}
+component VolumeButton inherits Rectangle {
+    width:38px;
+    property<bool> show;
+    property<bool> quiet:Recorder.muted || Recorder.volume==0;
+    if root.quiet: Image {source:@image-url("icons/muted.svg");width:20px;height:20px;}
+    if !root.quiet: Path {
+        x:9px;y:(parent.height - self.height)/2;width:20px;height:20px;
+        viewbox-width:24;viewbox-height:24;stroke:white;stroke-width:1.8px;
+        commands:"M2 9 H6 L12 4 V20 L6 15 H2 Z M15 8 Q19 12 15 16 M18 5 Q25 12 18 19";
+    }
+    speaker:=TouchArea {
+        changed has-hover=>{if self.has-hover {root.show=true;}}
+        clicked=>{if root.quiet {if Recorder.volume==0 {Recorder.volume=1;} Recorder.muted=false;}else {Recorder.muted=true;}}
+    }
+    Timer {running:root.show && !speaker.has-hover && !level.has-hover && !level.pressed;interval:270ms;triggered=>{root.show=false;}}
+    Rectangle {
+        visible:root.show;x:-116px;width:118px;height:30px;border-radius:15px;background:#28282cff;
+        Rectangle {width:94px;height:4px;border-radius:2px;background:#ffffff45;
+            Rectangle {x:0px;width:parent.width*(root.quiet ? 0 : Recorder.volume);background:white;border-radius:2px;}
+            Rectangle {x:parent.width*(root.quiet ? 0 : Recorder.volume) - 5px;width:10px;height:10px;background:white;border-radius:5px;}
+        }
+        level:=TouchArea {
+            function adjust(){Recorder.muted=false;Recorder.volume=clamp((self.mouse-x - 12px)/94px,0,1);}
+            pointer-event(e)=>{if e.kind==PointerEventKind.down {self.adjust();}}
+            moved=>{if self.pressed {self.adjust();}}
+        }
+    }
+}
+component PlayerStrip inherits Rectangle {
+    in property<bool> rounded-bottom;
+    property<bool> voice:Recorder.audio-kind==5 || Recorder.audio-kind==3;
+    property<bool> wide:!Metrics.mobile && !root.voice && self.width>=530px;
+    property<length> edge:root.voice ? min(83px,root.width*0.31) : 48px;
+    if root.wide: Skip {x:4px;back:true;}
+    if root.wide: Skip {x:80px;}
+    if root.wide: Rectangle {
+        width:138px;x:root.width - 218px;
+        Text {x:0px;width:62px;text:Recorder.stamp(floor(Recorder.progress*Recorder.track-seconds));color:#ffffffbd;
+            font-size:13px;horizontal-alignment:center;vertical-alignment:center;}
+        OrderButton {x:62px;}
+        OrderButton {x:100px;looping:true;}
+    }
+    Rectangle {
+        x:root.wide ? 41px : 4px;width:40px;
+        if Recorder.note-paused: Image {source:@image-url("icons/media-play.svg");width:22px;height:22px;}
+        if !Recorder.note-paused: Rectangle {
+            width:12px;height:17px;
+            for k in 2: Rectangle {x:k*7px;width:5px;height:17px;background:white;border-radius:1.5px;}
+        }
+        TouchArea {clicked=>{Recorder.transport(1);}}
+    }
+    Rectangle {
+        x:root.wide ? 124px : root.edge;
+        width:max(1px,root.width - self.x - (root.wide ? 220px : !Metrics.mobile && !root.voice ? 84px : root.edge));
+        ColoredTitle {y:3px;height:19px;text:Recorder.track;size:14px;weight:500;centered:true;}
+        Text {y:21px;height:17px;text:root.voice ? (Recorder.audio-kind==3 ? @tr("dock.circle" => "Video message") : @tr("dock.voice" => "Voice message")) : Recorder.artist;
+            color:#ffffffa8;font-size:12px;overflow:elide;horizontal-alignment:center;vertical-alignment:center;}
+        name-hit:=TouchArea {
+            function show(hover:bool) {
+                Recorder.queue-x=root.absolute-position.x + root.width/2;
+                Recorder.queue-y=root.absolute-position.y + root.height;
+                Recorder.queue-hover=hover;
+                Recorder.queue-open=true;
+            }
+            Timer {running:name-hit.has-hover && !Metrics.mobile && !root.voice && !Recorder.queue-open;
+                interval:340ms;triggered=>{name-hit.show(true);}}
+            clicked=>{
+                if root.voice {Recorder.transport(3);}
+                else if Recorder.queue-open && !Recorder.queue-hover {Recorder.queue-open=false;}
+                else {self.show(false);}
+            }
+        }
+    }
+    if !Metrics.mobile && !root.voice: VolumeButton {x:root.width - 81px;}
+    if root.voice: Rectangle {
+        x:parent.width - 81px;width:39px;
+        for k in 2: Rectangle {
+            y:k==0 ? 9px : parent.height - 10px;height:1.3px;width:22px;
+            for n in 3: Rectangle {x:n*8px;width:6px;border-radius:1px;background:#ffffff80;}
+        }
+        Text {text:Recorder.rate + "×";color:#ffffffce;horizontal-alignment:center;vertical-alignment:center;font-size:12px;font-weight:600;}
+        TouchArea {clicked=>{Recorder.transport(2);}}
+    }
+    Rectangle {x:parent.width - 43px;width:40px;Cross{} TouchArea {clicked=>{Recorder.transport(0);}}}
+    Rectangle {
+        x:root.rounded-bottom ? 23px : 2px; width:max(1px,parent.width - self.x*2);
+        y:parent.height - 2px;height:2px;background:#ffffff0b;
+        Rectangle {x:0px;width:parent.width*Recorder.progress;background:white;animate width {duration:Recorder.scrubbing ? 0ms : 38ms;easing:linear;}}
+        SeekArea {y:-6px;height:8px;}
+    }
+}
+component PinnedStrip inherits Rectangle {
+    property<int> index;
+    property<string> newest:Dock.head.key;
+    changed newest=>{self.index=0;}
+    property<int> slot: Dock.query=="" && root.index<Dock.rows.length ? root.index : 0;
+    property<string> key: root.slot==0 ? Dock.head.key : Dock.rows[root.slot].key;
+    for i in min(4,Dock.total): Rectangle {
+        x:17px;height:34px/min(4,max(1,Dock.total)) - 1px; y:8px + i*(self.height + 1px);
+        width:2px;border-radius:1px;background:i==min(root.slot,3) ? white : #ffffff66;
+    }
+    Text {x:27px;y:5px;height:20px;width:parent.width - 72px;text:@tr("dock.pin" => "Pinned message");color:white;font-weight:600;overflow:elide;font-size:15px;vertical-alignment:center;}
+    Text {x:27px;y:25px;height:20px;width:parent.width - 72px;text:root.slot==0 ? Dock.head.body : Dock.rows[root.slot].body;color:#ffffffe8;font-size:15px;overflow:elide;vertical-alignment:center;wrap:no-wrap;}
+    TouchArea {
+        x:0px;width:parent.width - 44px;
+        clicked=>{
+            Dock.pins("jump",root.key);
+            if Dock.rows.length>1 {root.index=mod(root.slot + 1,Dock.rows.length);}
+        }
+    }
+    Rectangle {
+        x:parent.width - 45px;width:42px;
+        if Dock.total<=1: Cross {}
+        if Dock.total>1: Image {source:@image-url("icons/pin-list.svg");width:23px;height:23px;}
+        TouchArea {clicked=>{
+            if Dock.total<=1 {Dock.hidden=true;}
+            else {Dock.pins("dismiss","");Dock.panel=true;}
+        }}
+    }
+}
+
+export component HeaderRail inherits GlassSurface {
+    in property<bool> folders;
+    in property<bool> player;
+    in property<bool> pinned;
+    property<length> first:root.folders ? 41px : 0px;
+    property<length> second:root.player ? 41px : 0px;
+    height:root.first + root.second + (root.pinned ? 50px : 0px);
+    visible:self.height>0px;radius:min(23px,self.height/2);
+    TouchArea {}
+    if root.folders: Rectangle {x:0px;y:0px;height:41px;clip:true;border-radius:20px;FolderStrip {x:3px;y:3px;width:parent.width - 6px;height:parent.height - 6px;}}
+    if root.player: PlayerStrip {rounded-bottom:!root.pinned;x:0px;y:root.first;height:41px;}
+    if root.folders && root.player: Rectangle {x:4px;width:parent.width - 8px;y:40px;height:1px;background:#ffffff10;}
+    if root.pinned: PinnedStrip {x:0px;y:root.second;height:50px;}
+}
+
+component MusicNote inherits Path {
+    viewbox-width:24;viewbox-height:24;
+    commands:"M8 5 Q8 4 9 3.8 L20 1.6 Q21 1.4 21 2.5 V16 C21 20 14 21 14 17 C14 15 16 14 19 14 V7 L10 8.8 V18 C10 22 3 23 3 19 C3 17 5 16 8 16 Z";
+}
+export component PlayQueue inherits Rectangle {
+    in property<length> bottom;
+    property<float> reveal:Recorder.queue-open && Recorder.audio-kind==6 ? 1 : 0;
+    animate reveal {duration:Preferences.reduce-navigation ? 0ms : 180ms;easing:ease-out;}
+    visible:root.reveal>0;
+    background:Metrics.mobile ? rgba(0,0,0,0.52*root.reveal) : transparent;
+    outside:=TouchArea {clicked=>{Recorder.queue-open=false;}}
+    Timer {running:Recorder.queue-hover && !Metrics.mobile && outside.has-hover;
+        interval:370ms;triggered=>{Recorder.queue-open=false;}}
+    if root.reveal>0: GlassSurface {
+        property<length> anchor:Recorder.queue-y - root.absolute-position.y;
+        property<length> below:root.height - self.anchor - 14px;
+        property<bool> up:self.below<min(self.height,290px) && self.anchor>root.height/2;
+        width:Metrics.mobile ? min(550px,root.width) : min(440px,root.width - 18px);
+        height:min(root.height - 20px, root.bottom + min(550px,217px + max(1,Recorder.queue.length)*54px));
+        x:Metrics.mobile ? (root.width - self.width)/2 : clamp(Recorder.queue-x - root.absolute-position.x - self.width/2,9px,root.width - self.width - 9px);
+        y:Metrics.mobile ? root.height - self.height*root.reveal
+            : clamp(self.up ? self.anchor - 48px - self.height : self.anchor + 6px,6px,root.height - self.height - 6px);
+        opacity:root.reveal;radius:28px;panel:true;tint:#212124f5;
+        matte:Metrics.mobile;top-only:Metrics.mobile;
+        Rectangle {
+            border-top-left-radius:28px;border-top-right-radius:28px;
+            border-bottom-left-radius:Metrics.mobile ? 0px : 28px;border-bottom-right-radius:self.border-bottom-left-radius;
+            background:#1a1a1ad9;
+        }
+        TouchArea {}
+        // Bridge the desktop gap between the track and its popover.
+        hover:=TouchArea {
+            enabled:!Metrics.mobile && Recorder.queue-hover;
+            y:parent.up ? 0px : -49px;height:parent.height + 49px;
+        }
+
+        GlassSurface {x:10px;y:7px;width:40px;height:40px;Cross {} TouchArea {clicked=>{Recorder.queue-open=false;}}}
+        Text {y:7px;height:40px;width:parent.width - 100px;text:Preferences.language-tag=="ru" ? "Ваш плейлист" : "Playlist";
+            color:white;font-size:17px;font-weight:650;horizontal-alignment:center;vertical-alignment:center;}
+        Rectangle {y:50px;x:20px;width:parent.width - 40px;height:48px;
+            Rectangle {x:0px;width:46px;height:46px;border-radius:12px;background:#ffffff20;
+                MusicNote {x:9px;y:9px;width:28px;height:28px;fill:white;}}
+            ColoredTitle {x:58px;y:1px;height:22px;width:parent.width - 58px;text:Recorder.track;size:16px;}
+            ColoredTitle {x:58px;y:24px;height:19px;width:parent.width - 58px;text:Recorder.artist;size:14px;weight:400;ink:#ffffffab;}
+            TouchArea {clicked=>{Recorder.queue-open=false; Recorder.transport(3);}}
+        }
+        SeekArea {
+            y:100px;height:28px;width:parent.width - 48px;
+            Rectangle {height:5px;border-radius:2.5px;background:#ffffff45;
+                Rectangle {x:0px;width:parent.width*Recorder.progress;border-radius:2.5px;background:white;}
+                Rectangle {x:parent.width*Recorder.progress - self.width/2;width:parent.width>0px ? 11px : 0px;height:self.width;border-radius:6px;background:white;}
+            }
+        }
+        for side in 2: Text {
+            x:22px;width:parent.width - 44px;y:126px;height:17px;
+            text:Recorder.stamp(side==0 ? floor(Recorder.progress*Recorder.track-seconds) : Recorder.track-seconds);
+            font-size:12px;color:#ffffffaa;horizontal-alignment:side==0 ? left : right;
+        }
+        HorizontalLayout {
+            y:145px;height:52px;x:14px;width:parent.width - 28px;
+            OrderButton {} Rectangle {} Skip {back:true;} Rectangle {}
+            Rectangle {
+                width:50px;
+                if Recorder.queue-pending: Text {text:"…";color:white;font-size:20px;horizontal-alignment:center;vertical-alignment:center;}
+                if !Recorder.queue-pending && Recorder.note-paused: Image {source:@image-url("icons/media-play.svg");width:32px;height:32px;}
+                if !Recorder.queue-pending && !Recorder.note-paused: Rectangle {
+                    width:22px;height:26px;
+                    for k in 2: Rectangle {x:k*13px;width:9px;height:26px;background:white;border-radius:2px;}
+                }
+                TouchArea {clicked=>{Recorder.transport(1);}}
+            }
+            Rectangle {} Skip {} Rectangle {} OrderButton {looping:true;}
+        }
+        Rectangle {x:16px;y:201px;height:1px;width:parent.width - 32px;background:#ffffff20;}
+        ChatScroll {
+            x:10px;y:205px;width:parent.width - 20px;height:max(1px,parent.height - 217px - root.bottom);
+            viewport-width:self.width;viewport-height:max(self.height,Recorder.queue.length*54px);
+            for item[i] in Recorder.queue: Rectangle {
+                x:0px;width:parent.width;y:i*54px;height:54px;border-radius:15px;
+                property<bool> current:item.key==Recorder.source-key;
+                background:self.current ? #ffffff18 : hit.has-hover && !Metrics.mobile ? #ffffff0a : transparent;
+                if item.key==Recorder.source-key: MusicNote {x:12px;y:16px;width:21px;height:21px;fill:Palette.accent;}
+                if item.key!=Recorder.source-key: Text {x:5px;width:35px;text:"" + (i + 1);font-size:14px;color:Palette.secondary;
+                    horizontal-alignment:center;vertical-alignment:center;}
+                ColoredTitle {x:44px;width:parent.width - 106px;y:7px;height:20px;text:item.title;size:14px;ink:parent.current ? Palette.accent : white;}
+                ColoredTitle {x:44px;width:parent.width - 106px;y:28px;height:17px;text:item.artist;size:12px;weight:400;ink:#ffffffaa;}
+                Text {x:parent.width - 58px;width:48px;text:parent.current && Recorder.track-seconds>0 ? Recorder.stamp(Recorder.track-seconds) : item.seconds>0 ? Recorder.stamp(item.seconds) : "–:–";font-size:12px;color:#ffffffa8;horizontal-alignment:right;vertical-alignment:center;}
+                hit:=TouchArea {clicked=>{Recorder.queue-select(item.key);}}
+            }
+        }
+    }
+}
+
+export component PinSheet inherits Rectangle {
+    in property<length> top;
+    in property<length> bottom;
+    property<length> bar: Metrics.composer-height;
+    property<length> gap: 8px;
+    property<string> draft;
+    changed draft=>{delay.stop();if Dock.searching && Dock.panel && root.draft!=Dock.query {delay.start();}}
+    delay:=Timer {running:false;interval:300ms;triggered=>{self.stop();if Dock.searching && Dock.panel && root.draft!=Dock.query {Dock.search(root.draft);}}}
+    property<float> reveal:Dock.panel ? 1 : 0;
+    animate reveal {duration:Preferences.reduce-navigation ? 0ms : 245ms;easing:cubic-bezier(0.22,0.74,0.2,1);}
+    visible:root.reveal>0;
+    background:rgba(0,0,0,root.reveal*0.52);
+    TouchArea {clicked=>{Dock.close();}}
+    Rectangle {
+        width:Metrics.mobile ? parent.width : min(parent.width,690px);
+        height:Metrics.mobile ? parent.height - root.top - 18px : min(parent.height - 28px,840px);
+        y:parent.height - self.height*root.reveal;
+        border-top-left-radius:30px;border-top-right-radius:30px;clip:true;
+        background:Palette.canvas;
+        TouchArea {}
+        list:=ChatScroll {
+            viewport-width:self.width;viewport-height:max(self.height,body.preferred-height);
+            // Keep the distance to the latest message when older rows appear.
+            // align() carries an active drag and its inertia into the new coordinates.
+            property<int> count:Dock.panel || root.reveal>0 ? Dock.rows.length : 0;
+            property<length> extent;
+            changed viewport-height=>{
+                if self.extent>0px && self.count>0 {
+                    self.align(self.viewport-y + self.extent - self.viewport-height);
+                }
+                self.extent=self.viewport-height;
+            }
+            changed count=>{if self.count==0 {self.rewind();}}
+            property<bool> prefetch:Dock.panel && Dock.more && !Dock.busy && self.viewport-y >= -180px;
+
+            body:=VerticalLayout {
+                width:list.width; height:max(self.preferred-height,list.height);alignment:end;
+                padding-left:12px;padding-right:12px;padding-top:74px;padding-bottom:root.bar + 2*root.gap + 6px + root.bottom;spacing:7px;
+
+                for n in list.count: line:=Rectangle {
+                    property <PinnedRow> item:Dock.rows[Dock.rows.length - n - 1];
+                    height:card.height;
+                    card:=Rectangle {
+                        width:min(parent.width - 46px,520px);
+                        x:parent.item.outgoing ? parent.width - self.width - 39px : 0px;
+                        height:stack.preferred-height + 16px;
+                        border-radius:18px;background:parent.item.outgoing ? Palette.accent.darker(35%) : Palette.group;
+                        stack:=VerticalLayout {
+                            x:12px;y:8px;width:parent.width - 24px;height:self.preferred-height;spacing:3px;
+                            if line.item.author!="": Text {text:line.item.author;color:#9aceff;font-weight:600;overflow:elide;font-size:14px;}
+                            copy:=Text {text:line.item.body;color:white;font-size:16px;wrap:word-wrap;}
+                            Text {text:line.item.stamp;font-size:12px;horizontal-alignment:right;color:#ffffffac;}
+                        }
+                    }
+                    Rectangle {x:card.x + card.width + 5px;y:parent.height - 34px;width:34px;height:34px;background:#ffffff20;border-radius:17px;
+                        Image {source:@image-url("icons/forward.svg");width:18px;height:18px;colorize:white;}}
+                    TouchArea {clicked=>{let key=parent.item.key;Dock.close();Dock.pins("jump",key);}}
+                }
+            }
+        }
+        // Defer until layout settles, particularly when opening a long list.
+        next-page:=Timer {
+            running:list.prefetch;interval:32ms;
+            triggered=>{
+                if list.prefetch {Dock.busy=true;Dock.pins("more","");}
+            }
+        }
+        property<bool> opened:Dock.panel;
+        changed opened=>{if self.opened {list.align(list.height - list.viewport-height);list.extent=list.viewport-height;}}
+        if Dock.rows.length==0: Text {
+            text:Dock.busy ? "…" : @tr("dock.empty" => "No pinned messages found");
+            color:Palette.secondary;horizontal-alignment:center;vertical-alignment:center;
+        }
+        GlassSurface { x:14px;y:13px;width:44px;height:44px;Cross{} TouchArea {clicked=>{Dock.pins("dismiss","");Dock.close();}} }
+        GlassSurface {
+            y:13px;height:44px;width:min(230px,parent.width - 128px);
+            Text {text:@tr("dock.count" => "Pinned {}" ,Dock.total);color:white;font-size:17px;font-weight:600;horizontal-alignment:center;vertical-alignment:center;overflow:elide;}
+        }
+        Rectangle {
+            y:parent.height - root.bottom - root.gap - root.bar;height:root.bar;width:parent.width - 28px;
+            if !Dock.searching: GlassSurface {
+                x:0px;width:parent.width - root.bar - root.gap;
+                Text { text:Dock.confirm ? @tr("dock.confirm" => "Confirm unpin all") : @tr("dock.clear" => "Unpin all messages");
+                    font-size:16px;font-weight:600;color:Dock.confirm ? #ff615c : white;horizontal-alignment:center;vertical-alignment:center;overflow:elide; }
+                TouchArea {clicked=>{if Dock.confirm {Dock.confirm=false;Dock.pins("clear","");}else{Dock.confirm=true;}}}
+            }
+            if Dock.searching: GlassSurface {
+                x:0px;width:parent.width - root.bar - root.gap;
+                init=>{root.draft="";field.focus();}
+                if field.text=="": Text {x:15px;text:@tr("dock.find" => "Search pinned messages");color:Palette.secondary;vertical-alignment:center;overflow:elide;}
+                field:=TextInput {
+                    x:15px;width:parent.width - 30px;single-line:true;color:white;vertical-alignment:center;font-size:16px;
+                    edited=>{root.draft=self.text;}
+                    accepted=>{Dock.search(self.text);Dock.pins("dismiss","");}
+                }
+
+            }
+            GlassSurface {x:parent.width - root.bar;width:root.bar;
+                if Dock.confirm || Dock.searching: Cross {}
+                if !Dock.confirm && !Dock.searching: Image {source:@image-url("icons/search.svg");width:20px;height:20px;colorize:white;}
+                TouchArea {clicked=>{if Dock.confirm || Dock.searching {Dock.pins("dismiss","");Dock.back();}else{Dock.searching=true;}}}
+            }
+        }
+    }
+}

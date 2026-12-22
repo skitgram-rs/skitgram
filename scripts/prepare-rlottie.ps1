@@ -26,6 +26,25 @@ New-Item -ItemType Directory -Force $base,$out | Out-Null
 # Re-extract the verified archive so a stale tree cannot be used accidentally.
 # Work is a dedicated build directory. We do not delete files or edit the NDK.
 Invoke-Native tar -xf $archivePath -C $base
+# The pinned renderer reserves 1024 points for every animated path. In
+# Telegram's heart that drops the entire second pose. Charge the largest
+# actual keyframe (including tangents) against the same global point budget.
+$item = Join-Path $source 'src/lottie/lottieitem.cpp'
+$code = [IO.File]::ReadAllText($item)
+$before = '        return size_t(kMaxPolyPoints);'
+if ([regex]::Matches($code, [regex]::Escape($before)).Count -ne 1) {
+    throw 'Unexpected rlottie path budget implementation'
+}
+$after = @'
+        // SkitGram: bound the per-frame geometry of animated paths.
+        size_t points = 1;
+        for (const auto &frame : data->mShape.animation().frames_) {
+            points = std::max(points, frame.value_.start_.mPoints.size());
+            points = std::max(points, frame.value_.end_.mPoints.size());
+        }
+        return points;
+'@
+[IO.File]::WriteAllText($item, $code.Replace($before, $after), [Text.UTF8Encoding]::new($false))
 $common = @('-S', $source, '-B', $build, '-DBUILD_SHARED_LIBS=OFF', '-DLOTTIE_MODULE=OFF',
     '-DLOTTIE_THREAD=OFF', '-DLOTTIE_CACHE=OFF','-DLOTTIE_TEST=OFF','-DLOTTIE_CCACHE=OFF',
     '-DCMAKE_POSITION_INDEPENDENT_CODE=ON','-DCMAKE_POLICY_VERSION_MINIMUM=3.5')
@@ -47,7 +66,7 @@ if ($Platform -eq 'Windows') {
         Invoke-Native cmake @common -G 'Visual Studio 17 2022' -A x64
         $lib = Join-Path $build 'MinSizeRel/rlottie.lib'
     }
-    Invoke-Native cmake --build $build --config MinSizeRel --target rlottie --parallel 2
+    Invoke-Native cmake --build $build --config MinSizeRel --target rlottie --parallel 1
 } else {
     if (!$Ndk) { throw 'Set -Ndk to a local Android NDK' }
     $ndkPath = (Resolve-Path -LiteralPath $Ndk).ProviderPath
@@ -75,7 +94,7 @@ if ($Platform -eq 'Windows') {
             '-DCMAKE_ASM_COMPILER_TARGET=aarch64-linux-android26')
     }
     Invoke-Native cmake @common @android
-    Invoke-Native cmake --build $build --target rlottie --parallel 2
+    Invoke-Native cmake --build $build --target rlottie --parallel 1
     $lib = Join-Path $build 'librlottie.a'
 }
 if (!(Test-Path -LiteralPath $lib -PathType Leaf)) { throw "Missing static rlottie archive: $lib" }

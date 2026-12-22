@@ -1,0 +1,10 @@
+<resources>
+    <string name="app_share_chooser_title">Compartir</string>
+    <string name="app_record_permission_granted">Permiso concedido. Mantén presionado el botón para grabar.</string>
+    <string name="app_record_permission_required">Se necesita acceso al micrófono y, para grabar video, también a la cámara.</string>
+    <string name="app_media_open_failed">No se pudo abrir el archivo.</string>
+    <string name="app_media_saved">Archivo guardado.</string>
+    <string name="app_media_save_failed">No se pudo guardar el archivo.</string>
+    <string name="app_media_clipboard_label">Contenido multimedia</string>
+    <string name="app_media_copy_failed">No se pudo copiar el contenido multimedia.</string>
+</resources>

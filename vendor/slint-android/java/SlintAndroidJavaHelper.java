@@ -616,6 +616,19 @@ public class SlintAndroidJavaHelper {
         return high < Float.MAX_VALUE ? high : best > 60.5f ? best : 0f;
     }
 
+    // Some devices cap the Activity window independently of the NDK
+    // surface. Request the same rate only during motion, release with 0.
+    public void preferMotionRate(float rate) {
+        mActivity.runOnUiThread(() -> {
+            if (mActivity.isDestroyed()) return;
+            android.view.Window window = mActivity.getWindow();
+            android.view.WindowManager.LayoutParams params = window.getAttributes();
+            if (params.preferredDisplayModeId != 0 || params.preferredRefreshRate == rate) return;
+            params.preferredRefreshRate = rate;
+            window.setAttributes(params);
+        });
+    }
+
     public float displayRate() {
         return mActivity.getWindowManager().getDefaultDisplay().getRefreshRate();
     }
@@ -646,9 +659,11 @@ public class SlintAndroidJavaHelper {
             return new android.window.OnBackAnimationCallback() {
                 @Override public void onBackStarted(android.window.BackEvent event) {
                     helper.gestureBackLayer = helper.snapshotBackLayer();
+                    if (helper.gestureBackLayer == 3) androidBack(-1);
                 }
 
                 @Override public void onBackCancelled() {
+                    if (helper.gestureBackLayer == 3) androidBack(0);
                     helper.gestureBackLayer = -1;
                     helper.updateBackRegistration();
                 }
@@ -742,6 +757,10 @@ public class SlintAndroidJavaHelper {
             int keyboard_top, int keyboard_left, int keyboard_bottom, int keyboard_right,
             boolean gesture_bottom);
 
+    public void hide_input_handles() {
+        mActivity.runOnUiThread(() -> mInputView.setCursorPos(0, 0, 0, 0, 0, 0));
+    }
+
     public void set_imm_data(String text, int cursor_position, int anchor_position, int preedit_start, int preedit_end,
             int cur_x, int cur_y, int anchor_x, int anchor_y, int cursor_height, int input_type,
             boolean show_cursor_handles) {
@@ -753,7 +772,7 @@ public class SlintAndroidJavaHelper {
                 int selEnd = Math.max(cursor_position, anchor_position);
                 mInputView.setText(text, selStart, selEnd, preedit_start, preedit_end, input_type);
                 int num_handles = 0;
-                if (show_cursor_handles) {
+                if (show_cursor_handles && (cur_x >= 0 || anchor_x >= 0)) {
                     num_handles = cursor_position == anchor_position ? 1 : 2;
                 }
                 if (cursor_position < anchor_position) {

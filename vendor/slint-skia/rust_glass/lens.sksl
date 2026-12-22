@@ -1,10 +1,22 @@
 // Adapted from MasterKPG/rust-glass gpu/glass.wgsl (MIT, see rust_glass/LICENSE-MIT).
 // Encode a signed displacement around 0.5 for Skia's displacement_map.
 // xy = inner and outer bevel depths, z = relative outer refraction.
+uniform float magnify;
 uniform float3 profile;
 uniform float4 box;
 uniform float3 curve;
 
 half4 main(float2 p) {
-    return half4(0.5 + 0.5 * displacement(p, box, curve, profile), 0.5, 1.0);
+    float2 bend = displacement(p, box, curve, profile);
+    if (magnify > 0.0) {
+        // At the shoulder sample past the track edge, into the surrounding
+        // surface. Keep the centre optically clear with modest magnification.
+        float2 delta = p - 0.5 * (box.xy + box.zw);
+        float2 edge = 0.5 * (box.zw - box.xy) - abs(delta);
+        float2 q = max(curve.xy - edge, float2(0.0));
+        float depth = min(min(edge.x,edge.y),min(curve.x,curve.y) - length(q));
+        float shoulder = 1.0 - smoothstep(0.0, max(1.0,profile.x * 1.35), depth);
+        bend = -bend * 0.85 - delta * magnify * (1.0 - shoulder);
+    }
+    return half4(0.5 + 0.5 * clamp(bend, -1.0, 1.0), 0.5, 1.0);
 }

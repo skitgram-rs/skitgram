@@ -1,3 +1,5 @@
+import { HeaderRail } from "rails.slint";
+import { Recorder } from "conversation.slint";
 import { GalleryPage, Vault } from "gallery.slint";
 import { Avatar, ChatScroll } from "chats.slint";
 import { SettingsMenu } from "settings-menu.slint";
@@ -90,6 +92,7 @@ export component ProfilePage inherits Rectangle {
     callback sign-out;
     in property <string> engine-label;
     in property <bool> overview;
+    in property <bool> page-active: true;
     in property <bool> show-back: true;
     in property <color> marker;
     in-out property <bool> editing;
@@ -174,6 +177,7 @@ export component ProfilePage inherits Rectangle {
         post=>{Vault.posting=true;root.choose-photo();}
     }
     scroll := ChatScroll {
+        motion-active: root.page-active;
         visible:!root.live || root.overview || root.editing;
         width: 100%; height: 100%;
         viewport-width: self.width;
@@ -207,6 +211,10 @@ export component ProfilePage inherits Rectangle {
                 Text { text: root.account.first + (root.account.last == "" ? "" : " " + root.account.last); color: white; font-size: Metrics.phone ? 27px : 32px; font-weight: 700; horizontal-alignment: center; overflow: elide; }
                 Text { text: root.overview || root.live ? root.account.handle : "в сети"; color: Palette.secondary; font-size: Metrics.phone ? 17px : 20px; horizontal-alignment: center; overflow: elide; }
                 Rectangle { height: Metrics.phone ? 32px : root.overview ? 49px : 64px; }
+            }
+            if root.overview && !root.editing && Recorder.audio-kind!=0: Rectangle {
+                height:52px;
+                HeaderRail {y:0px;player:true;}
             }
             if root.overview && !root.editing: GroupCard {
                 height: Metrics.menu-row;
@@ -253,6 +261,7 @@ export component ProfilePage inherits Rectangle {
                 Note { text: root.live ? ("    " + (root.saving ? ProfileCopy.saving : ProfileCopy.save-help)) : "    Демо · изменения сохраняются до выхода"; }
             }
             if root.overview && !root.editing: SettingsMenu {
+                live-toolbar: root.live;
                 padding-top: Metrics.group-gap;
                 select(tab) => { root.select(tab); }
                 saved => { root.saved(); }
@@ -274,10 +283,10 @@ export component ProfilePage inherits Rectangle {
                 GroupCard {
                     height: 4 * Metrics.fact-row;
                     VerticalLayout {
-                        Fact { label: "мобильный"; value: root.live ? root.phone : "Не подключён"; }
-                        Fact { link: root.account.handle != ""; label: "имя пользователя"; value: root.account.handle == "" ? "Не указано" : root.account.handle; }
-                        Fact { label: "день рождения"; value: root.account.birthday == "" ? "Не указан" : root.account.birthday; }
-                        Fact { label: "о себе"; value: root.account.bio == "" ? "Не указано" : root.account.bio; divider: false; }
+                        Fact { label: @tr("profile.field.phone" => "mobile"); value: root.live ? root.phone : "Не подключён"; }
+                        Fact { link: root.account.handle != ""; label: @tr("profile.field.username" => "username"); value: root.account.handle == "" ? "Не указано" : root.account.handle; }
+                        Fact { label: @tr("profile.field.birthday" => "birthday"); value: root.account.birthday == "" ? "Не указан" : root.account.birthday; }
+                        Fact { label: @tr("profile.field.bio" => "bio"); value: root.account.bio == "" ? "Не указано" : root.account.bio; divider: false; }
                     }
                 }
                 if !root.live: Rectangle {

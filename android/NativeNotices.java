@@ -134,9 +134,8 @@ final class NativeNotices {
     }
 
     static void setAppLocale(String tag) {
-        // Rust gates app languages. Notification resources currently ship
-        // Russian plus the default English set; unexpected tags stay Russian.
-        appLocaleTag = "en".equals(tag) ? tag : DEFAULT_NOTICE_LOCALE;
+        appLocaleTag = tag != null && tag.matches("ru|en|de|es|fr|pl|uk|be")
+            ? tag : DEFAULT_NOTICE_LOCALE;
     }
 
     private static Context noticeCopyContext(Context context) {

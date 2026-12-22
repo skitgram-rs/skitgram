@@ -1,6 +1,7 @@
 # PowerShell 7. Packages the selected Windows client and pinned native DLLs.
-param([string]$Target = $env:CARGO_TARGET_DIR, [switch]$DebugBuild, [switch]$PublicClient, [ValidateRange(1,9999)][int]$BuildNumber, [switch]$AnimatedTgs, [switch]$RequirePrebuiltSkia)
+param([string]$Target = $env:CARGO_TARGET_DIR, [switch]$DebugBuild, [switch]$PublicClient, [ValidateRange(1,9999)][int]$BuildNumber, [switch]$AnimatedTgs, [switch]$RequirePrebuiltSkia, [switch]$Preview)
 $ErrorActionPreference = 'Stop'
+if ($Preview -and ($DebugBuild -or $BuildNumber)) { throw 'Preview builds do not accept DebugBuild or BuildNumber.' }
 function Get-SkitGramPrebuiltSkia([bool]$Enabled, [bool]$Public, [bool]$Windows) {
     if (!$Enabled) { return }
     if (!$Public -or !$Windows) { throw 'RequirePrebuiltSkia is only for the Public Windows package.' }
@@ -38,8 +39,25 @@ function Get-SkitGramPrebuiltSkia([bool]$Enabled, [bool]$Public, [bool]$Windows)
     }
 }
 $skia = Get-SkitGramPrebuiltSkia $RequirePrebuiltSkia.IsPresent $PublicClient.IsPresent $IsWindows
+$previewEnv = @{}
 Push-Location (Split-Path $PSScriptRoot)
 try {
+    if ($Preview) {
+        # Keep the same MSVC setup as the release wrapper, without requiring the Android SDK.
+        foreach ($key in 'PATH','LIB','INCLUDE','RUST_MIN_STACK','CARGO_BUILD_JOBS','RAYON_NUM_THREADS') {
+            $previewEnv[$key] = [Environment]::GetEnvironmentVariable($key)
+        }
+        $config = Join-Path $PSScriptRoot 'build-release.local.json'
+        if (Test-Path -LiteralPath $config) {
+            $settings = Get-Content -LiteralPath $config -Raw | ConvertFrom-Json
+            if (!$Target) { $Target = $settings.WindowsTarget }
+            . "$PSScriptRoot\windows-toolchain.ps1"
+            Set-SkitGramWindowsToolchain $settings
+        }
+        if (!$env:RUST_MIN_STACK) { $env:RUST_MIN_STACK = '67108864' }
+        if (!$env:CARGO_BUILD_JOBS) { $env:CARGO_BUILD_JOBS = '1' }
+        if (!$env:RAYON_NUM_THREADS) { $env:RAYON_NUM_THREADS = '1' }
+    }
     if (!$Target) { $Target = 'target' }
     $Target = [IO.Path]::GetFullPath($Target)
     $edition = if ($PublicClient) {'Public'} else {'Private'}
@@ -47,22 +65,34 @@ try {
     if (!$PublicClient) { $checks += '--session-check' }
     $feature = if ($PublicClient) {'public-client'} else {'private-client'}
     if ($skia) { $feature += ",$($skia.CargoFeature)" }
-    $profile = if ($DebugBuild) { 'debug' } else { 'release' }
+    $profile = if ($Preview) { 'preview' } elseif ($DebugBuild) { 'debug' } else { 'release' }
     $rlottie = $null
     if ($AnimatedTgs) {
         . "$PSScriptRoot\rlottie-windows-notices.ps1"
         $rlottie = Get-SkitGramWindowsTgsAssets
         $feature += ',animated-tgs'
     }
-    . "$PSScriptRoot\release-version.ps1"
-    $release = Get-SkitGramRelease (Split-Path $PSScriptRoot) $BuildNumber
-    $resource = New-SkitGramVersionResource $release $Target
-    Write-Host "Windows $($release.Label), file version $($release.FileVersion)"
     $flags = @('rustc','--bin','telegram-rust-desktop','--locked','--features',$feature,'--target-dir',$Target)
-    if (!$DebugBuild) { $flags += '--release' }
+    if ($Preview) {
+        $flags += @('--profile', $profile)
+    } else {
+        . "$PSScriptRoot\release-version.ps1"
+        $release = Get-SkitGramRelease (Split-Path $PSScriptRoot) $BuildNumber
+        $resource = New-SkitGramVersionResource $release $Target
+        Write-Host "Windows $($release.Label), file version $($release.FileVersion)"
+    }
+    if ($profile -eq 'release') {
+        $flags += '--release'
+        # Split the Slint-heavy application only and reuse the dependency cache.
+        if ($env:SKITGRAM_WINDOWS_CODEGEN_UNITS) {
+            $units = [int]$env:SKITGRAM_WINDOWS_CODEGEN_UNITS
+            if ($units -lt 1 -or $units -gt 256) { throw 'Invalid SKITGRAM_WINDOWS_CODEGEN_UNITS (1..256)' }
+            $flags += @('--config', "profile.release.package.telegram-rust-desktop.codegen-units=$units")
+        }
+    }
     if ($AnimatedTgs -or $skia) { $flags += '--offline' }
     if (!(Test-Path 'target/tdlib/bin/tdjson.dll')) { throw 'Run scripts/fetch-tdlib.ps1 first' }
-    $flags += @('--','-C',"link-arg=$resource")
+    if (!$Preview) { $flags += @('--','-C',"link-arg=$resource") }
     $savedSkiaEnv = $null
     try {
         if ($skia) {
@@ -90,11 +120,12 @@ try {
             }
         }
     }
-    $out = Join-Path $Target "$edition-windows"
+    $folder = if ($Preview) { "$edition-preview" } else { "$edition-windows" }
+    $out = Join-Path $Target $folder
     New-Item -ItemType Directory -Force $out | Out-Null
     $exe = Join-Path $out 'SkitGram.exe'
     Copy-Item "$Target/$profile/telegram-rust-desktop.exe" $exe
-    Assert-SkitGramPEVersion $exe $release
+    if (!$Preview) { Assert-SkitGramPEVersion $exe $release }
     $files = @($exe)
     foreach ($dll in 'tdjson.dll','libcrypto-3-x64.dll','libssl-3-x64.dll','zlib1.dll','legacy.dll') {
         Copy-Item "target/tdlib/bin/$dll" $out
@@ -120,11 +151,18 @@ try {
         $rlottieBundle = New-SkitGramWindowsTgsNoticeBundle $rlottie $out
         $files += $rlottieBundle
     }
+    if ($Preview) {
+        Get-Item -LiteralPath $exe
+        return
+    }
     $archive = Join-Path $Target "SkitGram-$edition-Windows-x64.zip"
     Compress-Archive -LiteralPath $files -DestinationPath $archive -Force
     Get-Item $archive
 } finally {
     Pop-Location
+    foreach ($key in $previewEnv.Keys) {
+        [Environment]::SetEnvironmentVariable($key, ($previewEnv[$key] ?? [NullString]::Value))
+    }
 }
 
 # Embed a validated payload. The launcher extracts into a private, per-run folder.

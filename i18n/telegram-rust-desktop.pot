@@ -1861,3 +1861,166 @@ msgstr ""
 msgctxt "settings.data.picker.previews.help"
 msgid "Only in the sticker and GIF picker. Chat and media playback stay the same."
 msgstr ""
+
+#: ui/preferences.slint
+msgctxt "settings.data.autoplay.emoji.label"
+msgid "Animated emoji"
+msgstr ""
+
+#: ui/preferences.slint
+msgctxt "settings.data.autoplay.emoji.help"
+msgid "Play once after sending"
+msgstr ""
+
+#: ui/preferences.slint
+msgctxt "settings.appearance.compact.label"
+msgid "Compact controls"
+msgstr ""
+
+#: ui/preferences.slint
+msgctxt "settings.appearance.compact.help"
+msgid "Smaller buttons, toolbars and message field"
+msgstr ""
+
+#: ui/preferences.slint
+msgctxt "settings.appearance.chat.heading"
+msgid "CHAT MESSAGES"
+msgstr ""
+
+#: ui/preferences.slint
+msgctxt "settings.appearance.chat.grid"
+msgid "Photo and video mosaic"
+msgstr ""
+
+#: ui/preferences.slint
+msgctxt "settings.appearance.chat.help"
+msgid "Show albums in rows of two or three"
+msgstr ""
+
+#: ui/preferences.slint
+msgctxt "settings.appearance.chat.emoji"
+msgid "Single emoji size"
+msgstr ""
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.profile"
+msgid "Profile"
+msgstr ""
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.archive"
+msgid "Archive"
+msgstr ""
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.saved"
+msgid "Saved"
+msgstr ""
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.title"
+msgid "Tab Bar"
+msgstr ""
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.up"
+msgid "Move up"
+msgstr ""
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.down"
+msgid "Move down"
+msgstr ""
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.add"
+msgid "Show"
+msgstr ""
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.hide"
+msgid "Hide"
+msgstr ""
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.help"
+msgid "Use the arrows to reorder tabs. Chats and Settings always stay visible."
+msgstr ""
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.hidden"
+msgid "HIDDEN TABS"
+msgstr ""
+
+#: ui/toolbar.slint
+msgctxt "nav.tab.reset"
+msgid "Restore default tabs"
+msgstr ""
+
+msgctxt "directory.call.out"
+msgid "Outgoing"
+msgstr ""
+
+msgctxt "directory.call.missed"
+msgid "Missed"
+msgstr ""
+
+msgctxt "directory.call.in"
+msgid "Incoming"
+msgstr ""
+
+msgctxt "profile.field.phone"
+msgid "mobile"
+msgstr ""
+
+msgctxt "profile.field.username"
+msgid "username"
+msgstr ""
+
+msgctxt "profile.field.birthday"
+msgid "birthday"
+msgstr ""
+
+msgctxt "profile.field.bio"
+msgid "bio"
+msgstr ""
+
+msgctxt "dock.all"
+msgid "All"
+msgstr ""
+
+msgctxt "dock.circle"
+msgid "Video message"
+msgstr ""
+
+msgctxt "dock.voice"
+msgid "Voice message"
+msgstr ""
+
+msgctxt "dock.pin"
+msgid "Pinned message"
+msgstr ""
+
+msgctxt "dock.more"
+msgid "Show earlier messages"
+msgstr ""
+
+msgctxt "dock.empty"
+msgid "No pinned messages found"
+msgstr ""
+
+msgctxt "dock.count"
+msgid "Pinned {}"
+msgstr ""
+
+msgctxt "dock.confirm"
+msgid "Confirm unpin all"
+msgstr ""
+
+msgctxt "dock.clear"
+msgid "Unpin all messages"
+msgstr ""
+
+msgctxt "dock.find"
+msgid "Search pinned messages"
+msgstr ""
