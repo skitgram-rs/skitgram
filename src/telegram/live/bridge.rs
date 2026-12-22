@@ -569,10 +569,23 @@ fn display(ui: &MainWindow, update: Update) {
         Update::DraftResult(h,seq,ok) => draft_ui::result(&g,h,seq,ok),
         Update::Edited(open,id,attempt,ok) => {
             let pick=ui.global::<Pick>();
-            if open!=open_id() || pick.get_edit_key().parse::<i64>().ok()!=Some(id) || !pick.get_saving_edit() { return; }
+            if open!=open_id() || pick.get_edit_key().parse::<i64>().ok()!=Some(id) { return; }
             let submitted=CACHE.with_borrow_mut(|c|{
                 if c.submitted_edit.as_ref().is_some_and(|(n,_)|*n==attempt) { c.submitted_edit.take().map(|(_,s)|s) } else {None}
             });
+            // Telegram saved this message's text: the editor is done with it,
+            // even if an earlier answer for the same attempt was a failure.
+            // Only the latest attempt counts; an older one may carry older text.
+            if ok && CACHE.with_borrow(|c|c.edit_attempt==attempt) {
+                pick.set_saving_edit(false);
+                CACHE.with_borrow_mut(|c|c.submitted_edit=None);
+                pick.set_edit_key("".into());
+                pick.set_edit_text("".into());
+                pick.set_edit_snippet("".into());
+                g.set_draft(draft_ui::saved(g.get_selected()));
+                return;
+            }
+            if !pick.get_saving_edit() { return; }
             let Some(text)=submitted else {return;};
             pick.set_saving_edit(false);
             if ok {

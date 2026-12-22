@@ -28,6 +28,7 @@ fn main() {
     // SHOT_MOBILE: phone behaviour (taps, menus) in the narrow window.
     let compact = mode == "compact" || moving || keyboard || std::env::var_os("SHOT_MOBILE").is_some();
     let level: i32 = args.get(2).and_then(|s| s.parse().ok()).unwrap_or(-1);
+    skitgram_core::configure_text_fallbacks();
     let ui = MainWindow::new().unwrap();
     let _session = bind(&ui, None);
     ui.global::<skitgram_core::Metrics>().set_mobile(compact);
@@ -128,7 +129,6 @@ fn main() {
         if n == 9 && peer {
             use skitgram_core::{Tile, Vault};
             let v = ui.global::<Vault>();
-            v.set_status("в сети".into());
             v.set_themed(true);
             v.set_premium(true);
             v.set_top(slint::Color::from_rgb_u8(135, 148, 158));
@@ -139,7 +139,6 @@ fn main() {
             v.set_channel("Канал".into());
             v.set_last_post("Новая публикация для проверки переноса строки".into());
             v.set_post_time("вт".into());
-            v.set_members("200 подписчиков".into());
             v.set_song("Summer — Example".into());
             let heart =
                 slint::Image::load_from_path(std::path::Path::new("ui/icons/heart.svg")).unwrap();

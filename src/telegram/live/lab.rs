@@ -27,6 +27,8 @@ impl Feed {
                 "photo"=>String::new(),
                 _=>format!("Сообщение {i} · тест"),
             };
+            // Screenshots of exact user-reported text, e.g. rare symbols.
+            let text=match std::env::var("LAB_TEXT") { Ok(t) if i==count && !t.is_empty() => t, _ => text };
             let mut item = message(
                 &json!({"id":i,"chat_id":1,"sender_id":{"user_id":i%3+1},
               "is_outgoing":i%3==0,"date":1700000000+i,

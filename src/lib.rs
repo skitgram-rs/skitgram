@@ -576,7 +576,8 @@ mod desktop_tray;
 #[cfg(all(windows, feature = "private-client"))]
 mod desktop_instance;
 
-fn configure_text_fallbacks() {
+#[doc(hidden)]
+pub fn configure_text_fallbacks() {
     // Mathematical alphanumerics include the decorative script letters
     // often used in Telegram names. Only use families installed on this OS.
     i_slint_renderer_skia::add_system_text_fallbacks(&[
@@ -584,6 +585,11 @@ fn configure_text_fallbacks() {
         "Segoe UI Symbol", "Noto Sans CJK SC", "Noto Sans CJK TC", "Noto Sans CJK JP",
         "Noto Sans CJK KR", "Microsoft YaHei", "Microsoft JhengHei", "Yu Gothic",
         "Malgun Gothic", "SimSun-ExtB",
+    ]);
+    // Last resort on every platform, so such names never show empty boxes.
+    i_slint_renderer_skia::add_bundled_text_fallbacks(&[
+        include_bytes!("../ui/fonts/NotoSansMath-Regular.ttf"),
+        include_bytes!("../ui/fonts/NotoSerifTibetan-Regular.ttf"),
     ]);
 }
 

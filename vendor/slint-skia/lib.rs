@@ -34,6 +34,25 @@ pub fn add_system_text_fallbacks(names: &[&str]) {
         fonts.append_generic_families(GenericFamily::SystemUi, existing[original..].iter().copied());
     }
 }
+/// Register fonts shipped inside the app and try them after the system's
+/// own fallbacks. Telegram names often use letters (mathematical script,
+/// Tibetan marks) that some systems have no font for.
+pub fn add_bundled_text_fallbacks(data: &[&'static [u8]]) {
+    use sharedfontique::fontique::{Blob, GenericFamily};
+    let mut fonts = sharedfontique::get_collection();
+    let existing = fonts.generic_families(GenericFamily::SystemUi).collect::<Vec<_>>();
+    let mut added = Vec::new();
+    for bytes in data {
+        for (id, _) in fonts.register_fonts(Blob::new(Arc::new(*bytes)), None) {
+            if !existing.contains(&id) && !added.contains(&id) {
+                added.push(id);
+            }
+        }
+    }
+    if !added.is_empty() {
+        fonts.append_generic_families(GenericFamily::SystemUi, added.into_iter());
+    }
+}
 use i_slint_core::Brush;
 use i_slint_core::api::{
     GraphicsAPI, PhysicalSize as PhysicalWindowSize, RenderingNotifier, RenderingState,

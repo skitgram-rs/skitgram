@@ -167,6 +167,10 @@ export global Recorder {
 }
 
 export global Pick {
+    // A bubble is being dragged sideways for a swipe reply. The history
+    // list stops claiming the gesture, so vertical finger jitter on a phone
+    // does not cancel the swipe halfway (Telegram Android locks it the same way).
+    in-out property <bool> swiping;
     in-out property <int> count;
     in-out property <int> panel;
     in-out property <int> target;
@@ -220,7 +224,7 @@ export global Pick {
         self.anchor=-1; self.endpoint=-1; self.panel=0;
         self.target=0; self.reply=""; self.snippet=""; self.reply-author={ kind: ReplyAuthorKind.unknown, name: "" };
         self.count=0;
-        self.close-menu(); self.edit-key=""; self.edit-text=""; self.saving-edit=false;
+        self.close-menu(); self.edit-key=""; self.edit-text=""; self.saving-edit=false; self.swiping=false;
     }
 }
 
@@ -752,7 +756,7 @@ export component Bubble inherits Rectangle {
                 Pick.held=false;
                 root.moved-away=false;
                 root.selecting-text=false;
-                root.swiping=false;
+                root.swiping=false; Pick.swiping=false;
                 root.swipe-key="";
                 if Metrics.mobile {
                     if Pick.count == 0 && Pick.edit-key == "" && !Recorder.busy && root.target.key.to-float() > 0 {
@@ -771,7 +775,7 @@ export component Bubble inherits Rectangle {
                 Pick.hold(-1);
                 let reply = root.swiping && root.drag-left >= 50px && Pick.count == 0 && !Pick.held
                     && Pick.edit-key == "" && !Recorder.busy && root.swipe-key != "";
-                root.swiping=false;
+                root.swiping=false; Pick.swiping=false;
                 if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
                     if reply {
                         Pick.menu-key=root.swipe-key;
@@ -813,12 +817,14 @@ export component Bubble inherits Rectangle {
                     if Metrics.mobile && root.swipe-key != "" {
                         let dx = self.pressed-x - self.mouse-x;
                         let dy = abs(self.mouse-y - self.pressed-y);
-                        if Metrics.touch-axis == 1 || (!root.swiping && (dx <= 0px || dy > dx)) {
+                        // Once the swipe has started it keeps the gesture; before
+                        // that, a vertical intent hands it to the list.
+                        if !root.swiping && (Metrics.touch-axis == 1 || dx <= 0px || dy > dx) {
                             root.swipe-key="";
-                            root.swiping=false;
+                            root.swiping=false; Pick.swiping=false;
                         } else if root.swiping || (dx >= 9px && dx > 1.4 * dy) {
                             root.drag-left=clamp(dx,0px,145px);
-                            root.swiping=true;
+                            root.swiping=true; Pick.swiping=true;
                         }
                     }
                 }
@@ -1717,11 +1723,14 @@ export component Conversation inherits Rectangle {
         height: root.carry ? root.resting-height : parent.height;
         clip: true;
         cache-rendering-hint: root.carry && (root.width / 1phx) * (root.resting-height / 1phx) <= 4200000;
+    // A lifted finger always ends a swipe, even if its bubble was recycled.
+    property <bool> finger-down: Metrics.touching;
+    changed finger-down => { if !self.finger-down { Pick.swiping=false; } }
     history := ChatScroll {
         // Selection is not a modal layer. A fading menu snapshot must
         // never retain the scroll lock after a cancelled long press.
         motion-active: !root.live || (root.shown && !Recorder.showing && Pick.panel == 0 && Pick.menu < 0);
-        interactive: !root.live || (Metrics.mobile && self.motion-active);
+        interactive: !root.live || (Metrics.mobile && self.motion-active && !Pick.swiping);
         moved => { root.following = root.at-end && Timeline.tail; }
         changed viewport-y => {
             if root.at-end && Timeline.tail { root.following = true; }

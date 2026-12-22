@@ -991,6 +991,18 @@ enum ConnectionPhase {
     Unknown,
 }
 
+/// Telegram applied the text of the edit in flight. Its own answer to the
+/// request normally confirms first; this covers an answer that never comes.
+fn edit_confirmed(pending: &Option<(i64, i64, u64, u64, String)>, v: &Value) -> Option<Update> {
+    let (chat, id, open, token, text) = pending.as_ref()?;
+    if v["@type"] != "updateMessageContent" || v["chat_id"] != *chat || v["message_id"] != *id {
+        return None;
+    }
+    let c = &v["new_content"];
+    let now = c["text"]["text"].as_str().or_else(|| c["caption"]["text"].as_str())?;
+    (now.trim() == text.trim()).then(|| Update::Edited(*open, *id, *token, true))
+}
+
 fn connection_phase(kind: &str) -> ConnectionPhase {
     match kind {
         "connectionStateWaitingForNetwork" => ConnectionPhase::WaitingForNetwork,
@@ -1060,6 +1072,9 @@ fn run(
     #[cfg(target_os = "android")]
     let mut shelf_pending = None;
     let mut picker = stickers::Picker::default();
+    // The edit in flight: (chat, message, open, attempt, text). Telegram's own
+    // content update also confirms it, in case the request's answer is lost.
+    let mut pending_edit: Option<(i64, i64, u64, u64, String)> = None;
     #[cfg(feature = "animated-tgs")]
     let mut emoji = builtin_emoji::Resolver::default();
     let mut account = AccountState::default();
@@ -1162,9 +1177,10 @@ fn run(
             }
             Ok(Command::Edit(h,id,open,token,text)) => {
                 let result = if stage==State::Ready && open==inbox.generation {
-                    inbox.message_request(h,id,&MessageOp::Edit(text))
+                    inbox.message_request(h,id,&MessageOp::Edit(text.clone()))
                 } else {None};
                 if let Some(mut q)=result {
+                    pending_edit=q["chat_id"].as_i64().map(|chat|(chat,id,open,token,text));
                     q["@extra"]=json!({"edited":id,"open":open,"attempt":token}); client.send(q);
                 } else {emit(Update::Edited(open,id,token,false))}
             }
@@ -1734,6 +1750,10 @@ fn run(
             continue;
         }
         settled = false;
+        if let Some(done)=edit_confirmed(&pending_edit,&v) {
+            pending_edit=None;
+            emit(done);
+        }
         if music::handle(&v,&client,&emit) {continue;}
         if storage::owns(&v) {
             if let Some(snapshot) = storage.reply(&v, Instant::now()) {
@@ -1943,6 +1963,7 @@ fn run(
         }
         if picker.accept(&v,inbox.generation,&client) {continue;}
         if let (Some(id),Some(open),Some(token))=(v["@extra"]["edited"].as_i64(),v["@extra"]["open"].as_u64(),v["@extra"]["attempt"].as_u64()) {
+            if pending_edit.as_ref().is_some_and(|p|p.1==id && p.3==token) { pending_edit=None; }
             let ok=v["@type"]=="message" || v["@type"]=="ok" ||
                 (v["@type"]=="error" && v["message"]=="MESSAGE_NOT_MODIFIED");
             if open==inbox.generation && v["@type"]=="message" && v["id"]==id {
